@@ -1,0 +1,104 @@
+// Line-oriented Markdown <-> QTextDocument bridge.
+//
+// Inkling keeps one QTextBlock per line of the file, the same way a notepad
+// does, so what the user sees maps 1:1 to what lands on disk. Only the subset
+// of Markdown the editor can render is interpreted; everything else survives
+// as literal text.
+#pragma once
+
+#include <QList>
+#include <QString>
+#include <QStringList>
+#include <QTextCharFormat>
+#include <QTextBlockFormat>
+
+class QTextDocument;
+class QTextCursor;
+class QTextBlock;
+class QTextList;
+
+namespace md {
+
+enum Flag { Bold = 1, Italic = 2, Strike = 4, Code = 8 };
+constexpr int EmphasisMask = Bold | Italic | Strike;
+
+// Custom format properties stored inside the QTextDocument.
+enum Property {
+    CodeBlockProp = QTextFormat::UserProperty + 1,
+    CodeLangProp,
+    InlineCodeProp,
+};
+
+struct Run {
+    QString text;
+    int flags = 0;
+    QString href;
+    bool operator==(const Run &o) const { return text == o.text && flags == o.flags && href == o.href; }
+};
+
+struct Block {
+    enum Kind { Paragraph, Heading, ListItem, CodeLine, Rule };
+    Kind kind = Paragraph;
+    int heading = 0;   // 1..6
+    int level = 0;     // list nesting, 1-based
+    bool ordered = false;
+    int number = 1;    // ordered list item number
+    int task = -1;     // -1 = not a task, 0 = unchecked, 1 = checked
+    int quote = 0;     // blockquote depth
+    QString lang;      // code fence info string (first line of a code group)
+    QList<Run> runs;
+
+    QString plainText() const;
+};
+
+// Visual parameters used when materialising blocks into a QTextDocument.
+struct Style {
+    int lineHeight = 125;          // percent
+    QStringList monoFamilies;      // preferred monospace families
+};
+
+// --- Pure text layer -------------------------------------------------------
+QList<Block> parse(QStringView text);
+QString serialize(const QList<Block> &blocks);
+QList<Run> parseInline(QStringView text);
+QString serializeInline(const QList<Run> &runs);
+
+// --- QTextDocument layer ---------------------------------------------------
+QList<Block> extract(const QTextBlock &first, const QTextBlock &last);
+QList<Block> extract(const QTextDocument *doc);
+
+// Writes blocks at the cursor. With reuseCurrentBlock the first block replaces
+// the (empty) block under the cursor; otherwise every block is inserted after
+// it with insertBlock(). Lists join adjacent lists of the same kind.
+void build(QTextCursor &cursor, const QList<Block> &blocks, const Style &style, bool reuseCurrentBlock);
+
+void load(QTextDocument *doc, QStringView markdown, const Style &style);
+QString save(const QTextDocument *doc);
+
+// Replaces the blocks first..last (inclusive) with `blocks`. Caller wraps it in
+// an edit block when it must be a single undo step.
+void replaceBlocks(QTextDocument *doc, int firstBlock, int lastBlock,
+                   const QList<Block> &blocks, const Style &style);
+
+// --- Format helpers --------------------------------------------------------
+bool isCodeFormat(const QTextCharFormat &f);
+QTextCharFormat headingCharFormat(int level);
+QTextCharFormat codeCharFormat(const Style &style);
+QTextCharFormat linkCharFormat(const QString &href);
+QTextCharFormat runFormat(const Run &run, const QTextCharFormat &base, const Style &style);
+QTextBlockFormat blockFormat(const Block &b, const Style &style);
+QTextCharFormat blockCharFormat(const Block &b, const Style &style);
+int headingSizeAdjustment(int level);
+int headingTopMargin(int level);
+bool isOrderedStyle(int style);
+int bulletStyleForLevel(int level);
+QTextList *adjacentList(const QTextBlock &from, int level, bool ordered, bool forward);
+int listStart(const QTextList *list);
+QColor linkColor();
+QColor codeForeground();    // inline code; its rounded background is painted by the editor
+
+// Inline-level helpers shared with the editor.
+bool isBareUrl(QStringView s);
+int matchUrlAt(QStringView s, int pos);   // length of a bare URL at pos, or 0
+
+} // namespace md

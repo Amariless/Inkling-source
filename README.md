@@ -1,0 +1,161 @@
+# Inkling
+
+Bloc de notas nativo, con pestañas, rápido y que **nunca pierde lo que escribes**.
+C++20 + Qt 6 Widgets, sin WebView. Funciona en Windows 10/11 y en Linux (X11 y Wayland).
+
+- Arranque: ~25 ms hasta mostrar la ventana, binario de 1,4 MB y ~55 MB de RAM en vacío.
+- Un archivo de 23 MB (400.000 líneas) abre en ~1 s, en modo texto plano.
+
+## Funciones
+
+**Escritura**
+- Títulos, negrita, cursiva, tachado, código, enlaces, citas, bloques de código, líneas horizontales.
+- Bloques de código con resaltado de sintaxis para 28 lenguajes (C, C++, C#, Java, JavaScript, TypeScript, Python, Go, Rust, Kotlin, Swift, PHP, Ruby, SQL, HTML, CSS, JSON, YAML, Bash, PowerShell…). El lenguaje se elige en la esquina del bloque o escribiendo ```` ```python ````, y un botón copia el bloque entero.
+- Listas con viñetas, numeradas y de tareas (casillas clicables) con anidado por Tab y Shift+Tab.
+- Formato al escribir, como el Bloc de notas de Windows 11:
+  - `# ` a `###### ` crean títulos.
+  - `- `, `1. ` y `[ ] ` crean listas.
+  - `> ` crea una cita; ```` ``` ```` + Intro abre un bloque de código; `---` + Intro inserta una línea.
+  - `**negrita**`, `*cursiva*`, `~~tachado~~` y `` `código` `` se convierten al cerrar la marca.
+  - `[texto](url)` se convierte en enlace y las direcciones web se enlazan solas.
+- En listas: Intro o Shift+Intro crean el siguiente punto y Ctrl+Intro sale de la lista. Intro en un punto vacío sale de la lista (o baja un nivel) y Retroceso al inicio quita la viñeta.
+- Retroceso en un primer renglón vacío sube el renglón siguiente.
+- `----` crea una línea horizontal al instante; Retroceso en la línea siguiente la devuelve a texto.
+- Ctrl+Z deshace la última conversión automática, de modo que `- ` vuelve a ser texto.
+- Se guarda en **Markdown estándar (.md)**, una línea del archivo por línea del editor. Los `.txt` y los archivos grandes abren en **texto plano**, que también continúa listas y respeta la sangría.
+- Deshacer ilimitado agrupado por palabras. El historial se conserva aunque muevas la pestaña a otra ventana.
+- Al pegar desde la web se conserva solo lo que Markdown puede expresar; Ctrl+Shift+V pega sin formato.
+- Corrector ortográfico (Hunspell) con sugerencias, «añadir al diccionario» e «ignorar».
+
+**Pestañas y ventanas**
+- Arrastra una pestaña fuera de la ventana para convertirla en ventana propia.
+- Arrastra una pestaña sobre la barra de título o de pestañas de otra ventana para unirla allí.
+- Reordenar arrastrando, fijar pestañas, cambiar el nombre (doble clic o F2) y cerrar con clic central.
+- Con muchas pestañas, los nombres cortos se ven enteros y los largos se reparten el espacio por igual. Cuando ya no caben, la barra se desplaza con flechas o con la rueda. Al cerrar varias seguidas, las pestañas no cambian de tamaño hasta que el ratón sale de la barra.
+- Las notas sin guardar se titulan solas con su primera línea, como en el Bloc de notas.
+- Barra de título propia: `archivo — Inkling`. En Windows conserva Aero Snap y Snap Layouts.
+
+**Nunca perder nada**
+- Cada nota se escribe en disco ~400 ms después de la última tecla. La escritura es atómica y en segundo plano, aunque la nota nunca se haya guardado como archivo.
+- Al cerrar la app, cerrar sesión o apagar, todo vuelve tal cual: ventanas, pestañas, cursor, scroll y zoom.
+- Al cerrar una pestaña pregunta si hay cambios sin guardar. Si eliges «Guardar», abre Guardar como.
+- Pestañas cerradas recuperables con Ctrl+Shift+T o Archivo ▸ Cerradas recientemente: 20 durante 7 días, configurable.
+- **Historial de versiones** por nota (Ctrl+Shift+H): una copia cada 5 minutos de escritura y en cada guardado.
+- Detecta cambios hechos por otros programas. Recarga sola si no tienes cambios; si los tienes, te pregunta.
+- Si se va la luz justo después de crear una pestaña, su texto se recupera al volver a abrir.
+
+**Más**
+- Buscar con resaltado y salto (Ctrl+F, F3 / Shift+F3): mayúsculas, palabra completa y expresiones regulares.
+- Reemplazar uno o todos (Ctrl+H).
+- Ir a línea, duplicar, eliminar y mover líneas, ordenar, quitar repetidas, MAYÚSCULAS / minúsculas / Tipo Título.
+- Fecha y hora con F5.
+- Paleta de comandos (Ctrl+Shift+P), panel de esquema con los títulos, modo concentración, pantalla completa y siempre visible.
+- Zoom por pestaña: Ctrl+rueda, o arrastrar hacia arriba o abajo el indicador de zoom de la barra de estado (clic = 100 %).
+- Texto centrado en una columna que crece con la ventana, o a todo el ancho desde el borde izquierdo y sin cortar las líneas (las largas se desplazan hacia los lados). Se cambia con el botón de la barra de estado junto a «Markdown» o en Ver ▸ Márgenes de lectura.
+- Flecha arriba en la primera línea lleva al inicio del documento y flecha abajo en la última, al final (con Shift, selecciona).
+- Codificaciones UTF-8 (con o sin BOM), UTF-16, ISO-8859-1 y ANSI, y saltos de línea LF, CRLF o CR. Se detectan y se respetan al guardar.
+- Imprimir y exportar a PDF, archivos recientes, mostrar en carpeta y copiar ruta.
+- 8 temas (claro, oscuro, papel, solarizado, menta, nórdico, atardecer, medianoche). En automático siguen el modo claro u oscuro del sistema y aceptan cualquier color de acento.
+- Preferencias completas: fuente, tamaño, interlineado, ancho máximo de lectura, atajos configurables, etc.
+- Interfaz en español e inglés.
+- Instancia única: abrir un archivo desde el explorador lo añade a la ventana abierta.
+- Modo portátil: un archivo `portable` junto al ejecutable hace que los datos se guarden ahí.
+
+## Atajos principales
+
+| Acción | Atajo |
+|---|---|
+| Nueva pestaña / ventana | Ctrl+N · Ctrl+Shift+N |
+| Abrir · Guardar · Guardar como | Ctrl+O · Ctrl+S · Ctrl+Shift+S |
+| Cerrar pestaña · Reabrir cerrada | Ctrl+W · Ctrl+Shift+T |
+| Buscar · Siguiente · Anterior · Reemplazar | Ctrl+F · F3 · Shift+F3 · Ctrl+H |
+| Títulos 1–6 | Ctrl+1 … Ctrl+6 |
+| Negrita · Cursiva · Tachado · Código · Enlace | Ctrl+B · Ctrl+I · Ctrl+Shift+X · Ctrl+E · Ctrl+K |
+| Viñetas · Numerada · Tareas | Ctrl+Shift+8 · Ctrl+Shift+7 · Ctrl+Shift+9 |
+| Duplicar pestaña · Duplicar línea · Eliminar línea · Mover línea | Ctrl+D · Ctrl+Shift+D · Ctrl+Shift+K · Alt+↑/↓ |
+| Paleta · Esquema · Historial | Ctrl+Shift+P · Ctrl+Shift+O · Ctrl+Shift+H |
+| Pestaña siguiente / anterior · Ir a pestaña N | Ctrl+Tab · Ctrl+Shift+Tab · Alt+1…9 |
+| Zoom · Pantalla completa · Concentración | Ctrl+= / Ctrl+- / Ctrl+0 · F11 · Ctrl+Shift+F |
+| Preferencias | Ctrl+, |
+
+Todos se cambian en Preferencias ▸ Atajos de teclado.
+
+## Compilar
+
+### Linux
+
+Dependencias: Qt ≥ 6.5 (`qt6-base`), CMake ≥ 3.21 y un compilador C++20. Hunspell es opcional y sirve para la ortografía.
+
+```bash
+cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release
+cmake --build build
+./build/inkling
+```
+
+Para instalarlo en el sistema, con lanzador, icono y asociación de `.txt` y `.md`:
+
+```bash
+sudo cmake --install build
+```
+
+Para instalarlo solo para tu usuario, en `~/Documentos/Programas/Inkling` y con su lanzador (sin root):
+
+```bash
+packaging/linux/deploy-programas.sh
+```
+
+Formatos de distribución:
+- **Arch / CachyOS:** `cd packaging/linux && makepkg -si`
+- **AppImage** (casi cualquier distro; genéralo en la más antigua que quieras soportar, por ejemplo Ubuntu 22.04): `packaging/linux/build-appimage.sh`
+- **Flatpak:** `flatpak-builder --user --install build-flatpak packaging/flatpak/dev.inkling.Inkling.yml`
+
+Diccionarios para la ortografía: instala `hunspell-es_any` y `hunspell-en_us` (Arch) o `hunspell-es` y `hunspell-en-us` (Debian/Ubuntu). También puedes copiar archivos `.aff` y `.dic` en `~/.local/share/Inkling/dictionaries`.
+
+### Windows 10/11
+
+Requisitos: Qt 6.5+ para MSVC, Visual Studio 2022 Build Tools, CMake y Ninja. Abre un *x64 Native Tools PowerShell* y ejecuta:
+
+```powershell
+.\packaging\windows\build-windows.ps1 -QtDir C:\Qt\6.8.3\msvc2022_64
+```
+
+El resultado es una carpeta portable en `dist\Inkling` y, si tienes Inno Setup, el instalador `dist\Inkling-Setup-*.exe`.
+
+El flujo de `.github/workflows/build.yml` compila el AppImage y la versión de Windows en GitHub Actions.
+
+### Pruebas
+
+```bash
+cmake -S . -B build -DINKLING_TESTS=ON && cmake --build build
+QT_QPA_PLATFORM=offscreen ctest --test-dir build --output-on-failure
+```
+
+## Dónde se guardan los datos
+
+| | Linux | Windows |
+|---|---|---|
+| Preferencias | `~/.config/Inkling/settings.ini` | `%LOCALAPPDATA%\Inkling\settings.ini` |
+| Sesión, cerradas e historial | `~/.local/share/Inkling/` | `%APPDATA%\Inkling\` |
+
+## Arquitectura
+
+| Archivo | Qué hace |
+|---|---|
+| `src/mdcodec.*` | Markdown ↔ `QTextDocument` (una línea = un bloque), sin dependencias externas |
+| `src/textops.*` | Formato, listas, conversiones al escribir y operaciones de líneas |
+| `src/editor.*` | `RichEditor` (QTextEdit) y `PlainEditor` (QPlainTextEdit, layout perezoso para archivos enormes) |
+| `src/document.*` | Una nota: texto, archivo, codificación y saltos de línea |
+| `src/session.*` | Escritor atómico en un hilo aparte, sesión, pestañas cerradas e historial |
+| `src/app.*` | Ventanas, documentos, instancia única, vigilancia de archivos y temas |
+| `src/mainwindow.*`, `header.*`, `tabbar.*` | Ventana sin marco, barra de título y pestañas desmontables |
+| `src/winframe.*` | Integración nativa del marco en Windows (Snap, sombra, esquinas redondeadas) |
+
+## Créditos
+
+Icono de la aplicación: [Smashicons](https://www.flaticon.com/authors/smashicons) (Flaticon).
+
+## Limitaciones conocidas
+
+- **Wayland:** las aplicaciones no pueden colocar sus ventanas, así que una pestaña sacada a ventana propia aparece donde decida el compositor. Arrastrar y unir pestañas funciona igual. «Siempre visible» depende del compositor.
+- El interlineado se guarda dentro del documento; cambiarlo en Preferencias reinicia el deshacer de las notas con formato abiertas.
+- Solo se interpreta el Markdown que el editor puede mostrar. Tablas, imágenes y HTML se conservan como texto literal.

@@ -1,0 +1,25 @@
+# flatpak-builder --user --install build-flatpak packaging/flatpak/dev.inkling.Inkling.yml
+app-id: dev.inkling.Inkling
+runtime: org.kde.Platform
+runtime-version: '6.8'
+sdk: org.kde.Sdk
+command: inkling
+rename-desktop-file: inkling.desktop
+rename-icon: inkling
+rename-appdata-file: inkling.metainfo.xml
+finish-args:
+  - --share=ipc
+  - --socket=wayland
+  - --socket=fallback-x11
+  - --device=dri
+  - --filesystem=home
+  - --filesystem=/run/media
+  - --talk-name=org.freedesktop.FileManager1
+modules:
+  - name: inkling
+    buildsystem: cmake-ninja
+    config-opts:
+      - -DCMAKE_BUILD_TYPE=Release
+    sources:
+      - type: dir
+        path: ../..

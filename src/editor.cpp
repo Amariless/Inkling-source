@@ -1,0 +1,1688 @@
+#include "editor.h"
+#include "spell.h"
+#include "textops.h"
+
+#include <QAbstractTextDocumentLayout>
+#include <QClipboard>
+#include <QGuiApplication>
+#include <QTimer>
+#include <QCoreApplication>
+#include <QDesktopServices>
+#include <QKeyEvent>
+#include <QMenu>
+#include <QMimeData>
+#include <QPainter>
+#include <QScrollBar>
+#include <QStyle>
+#include <QTextBlock>
+#include <QTextDocumentFragment>
+#include <QTextList>
+#include <QToolTip>
+#include <QStyleOptionSlider>
+#include <QVariantAnimation>
+#include <memory>
+
+#define T(x) QCoreApplication::translate("Inkling", x)
+
+namespace {
+
+bool hasLocalFiles(const QMimeData *m)
+{
+    if (!m->hasUrls())
+        return false;
+    const QList<QUrl> urls = m->urls();
+    for (const QUrl &u : urls)
+        if (!u.isLocalFile())
+            return false;
+    return !urls.isEmpty();
+}
+
+QString pathsText(const QMimeData *m)
+{
+    QStringList p;
+    for (const QUrl &u : m->urls())
+        p << u.toLocalFile();
+    return p.join(u'\n');
+}
+
+// A copied line usually carries its line break (terminals, line selections).
+// Pasted in the middle of a line or on an empty one it would split the line
+// or leave a blank one, so it is dropped there; at the start of a line it
+// still pastes a whole line above.
+QString dropTrailingBreak(QString text, const QTextCursor &c)
+{
+    const bool lineAbove = !c.hasSelection() && c.atBlockStart() && c.block().length() > 1;
+    if (!lineAbove && text.endsWith(u'\n')) {
+        text.chop(1);
+        if (text.endsWith(u'\r'))
+            text.chop(1);
+    }
+    return text;
+}
+
+// Web pages often wrap a copied line in <br>s: trim them and blank edges.
+void trimDocumentEdges(QTextDocument *doc)
+{
+    auto blank = [](QChar ch) { return ch == QChar::LineSeparator || ch == QChar::ParagraphSeparator || ch.isSpace(); };
+    QTextCursor c(doc);
+    while (doc->characterCount() > 1 && blank(doc->characterAt(0)) && !doc->firstBlock().textList()) {
+        c.setPosition(0);
+        c.deleteChar();
+    }
+    while (doc->characterCount() > 1 && blank(doc->characterAt(doc->characterCount() - 2))) {
+        c.setPosition(doc->characterCount() - 1);
+        c.deletePreviousChar();
+    }
+}
+
+bool isTyping(const QKeyEvent *e)
+{
+    const QString t = e->text();
+    if (t.isEmpty() || !t.front().isPrint())
+        return false;
+    const auto m = e->modifiers();
+    // AltGr arrives as Ctrl+Alt on Windows; plain Ctrl+key is a shortcut.
+    return !(m & Qt::ControlModifier) || (m & Qt::AltModifier);
+}
+
+void stripAnchor(QTextCharFormat &f)
+{
+    if (!f.isAnchor())
+        return;
+    f.setAnchor(false);
+    f.clearProperty(QTextFormat::AnchorHref);
+    f.clearProperty(QTextFormat::FontUnderline);
+    f.clearProperty(QTextFormat::TextUnderlineStyle);
+    f.clearForeground();
+}
+
+// Thin rounded scroll bar that widens while hovered.
+class SlimScrollBar : public QScrollBar
+{
+public:
+    SlimScrollBar(Qt::Orientation o, QWidget *parent)
+        : QScrollBar(o, parent)
+    {
+        setCursor(Qt::ArrowCursor);
+        setAttribute(Qt::WA_Hover);
+        m_anim.setDuration(140);
+        m_anim.setEasingCurve(QEasingCurve::OutCubic);
+        QObject::connect(&m_anim, &QVariantAnimation::valueChanged, this, [this](const QVariant &v) {
+            m_t = v.toReal();
+            update();
+        });
+    }
+    void setHandleColor(const QColor &c)
+    {
+        m_color = c;
+        update();
+    }
+
+protected:
+    void enterEvent(QEnterEvent *e) override
+    {
+        animate(1);
+        QScrollBar::enterEvent(e);
+    }
+    void leaveEvent(QEvent *e) override
+    {
+        if (!isSliderDown())
+            animate(0);
+        QScrollBar::leaveEvent(e);
+    }
+    void mouseReleaseEvent(QMouseEvent *e) override
+    {
+        QScrollBar::mouseReleaseEvent(e);
+        if (!underMouse())
+            animate(0);
+    }
+    void paintEvent(QPaintEvent *) override
+    {
+        if (maximum() <= minimum())
+            return;
+        QStyleOptionSlider opt;
+        initStyleOption(&opt);
+        const QRect handle = style()->subControlRect(QStyle::CC_ScrollBar, &opt, QStyle::SC_ScrollBarSlider, this);
+        if (handle.isEmpty())
+            return;
+        const qreal thick = 4 + 4 * m_t;
+        const qreal gap = 3;
+        QRectF r = orientation() == Qt::Vertical
+            ? QRectF(width() - gap - thick, handle.top() + 2, thick, handle.height() - 4)
+            : QRectF(handle.left() + 2, height() - gap - thick, handle.width() - 4, thick);
+        QColor c = m_color.isValid() ? m_color : palette().color(QPalette::Text);
+        c.setAlphaF(0.26 + 0.22 * m_t);
+        QPainter p(this);
+        p.setRenderHint(QPainter::Antialiasing);
+        p.setPen(Qt::NoPen);
+        p.setBrush(c);
+        p.drawRoundedRect(r, thick / 2, thick / 2);
+    }
+
+private:
+    void animate(qreal to)
+    {
+        m_anim.stop();
+        m_anim.setStartValue(m_t);
+        m_anim.setEndValue(to);
+        m_anim.start();
+    }
+    QVariantAnimation m_anim;
+    QColor m_color;
+    qreal m_t = 0;
+};
+
+void installSlimBars(QAbstractScrollArea *a)
+{
+    a->setVerticalScrollBar(new SlimScrollBar(Qt::Vertical, a));
+    a->setHorizontalScrollBar(new SlimScrollBar(Qt::Horizontal, a));
+}
+
+void colorBars(QAbstractScrollArea *a, const QColor &c)
+{
+    for (QScrollBar *sb : {a->verticalScrollBar(), a->horizontalScrollBar()})
+        if (auto *s = dynamic_cast<SlimScrollBar *>(sb))
+            s->setHandleColor(c);
+}
+
+} // namespace
+
+// ============================================================================
+// Editor (shared)
+
+static QSet<QKeyCombination> &reservedKeys()
+{
+    static QSet<QKeyCombination> keys;
+    return keys;
+}
+
+void Editor::setReservedShortcuts(const QSet<QKeyCombination> &keys)
+{
+    reservedKeys() = keys;
+}
+
+bool Editor::isReserved(const QKeyEvent *e)
+{
+    const QKeyCombination k(e->modifiers() & ~Qt::KeypadModifier, Qt::Key(e->key()));
+    return reservedKeys().contains(k);
+}
+
+Editor::~Editor()
+{
+    delete m_hl;
+}
+
+void Editor::applyConfig(const EditorConfig &cfg)
+{
+    m_cfg = cfg;
+    applyFont();
+    applyConfigImpl();
+    updateMargins();
+    updateCurrentLine();
+    attachHighlighter();
+}
+
+void Editor::applyFont()
+{
+    QFont f = m_cfg.font;
+    const qreal base = f.pointSizeF() > 0 ? f.pointSizeF() : 11.0;
+    f.setPointSizeF(qMax<qreal>(4.0, base * m_zoom / 100.0));
+    if (widget()->font() != f)   // a font change re-lays out the whole document
+        widget()->setFont(f);
+}
+
+void Editor::setZoom(int percent)
+{
+    percent = qBound(30, percent, 400);
+    if (percent == m_zoom)
+        return;
+    m_zoom = percent;
+    applyFont();
+    applyConfigImpl();
+    updateMargins();
+    Q_EMIT m_hub.zoomChanged(m_zoom);
+}
+
+void Editor::wheelZoom(int delta)
+{
+    if (delta != 0)
+        setZoom(m_zoom + (delta > 0 ? 10 : -10));
+}
+
+void Editor::updateMargins()
+{
+    QAbstractScrollArea *a = area();
+    const int maxW = m_cfg.maxWidth > 0 ? m_cfg.maxWidth * m_zoom / 100 : 0;
+    const int sb = a->style()->pixelMetric(QStyle::PM_ScrollBarExtent);
+    const int vw = a->width() - sb;
+    // The column grows with big windows: each side margin takes at most 20%.
+    const int side = maxW > 0 && vw > maxW ? qMin((vw - maxW) / 2, vw / 5) : 0;
+    setSideMargins(side);
+}
+
+// Qt keeps the old wrap width when the viewport margins change while the
+// editor is hidden (or before its first show), so the text would run past the
+// edges until the next resize. A synthetic resize makes it lay out again.
+void Editor::refreshWrapWidth()
+{
+    QWidget *vp = area()->viewport();
+    QResizeEvent ev(vp->size(), QSize(-1, -1));
+    QCoreApplication::sendEvent(vp, &ev);
+}
+
+void Editor::updateCurrentLine()
+{
+    m_lineSel.clear();
+    const QTextCursor c = textCursor();
+    if (m_cfg.highlightLine && m_cfg.currentLine.isValid() && !c.hasSelection()) {
+        QTextEdit::ExtraSelection s;
+        s.format.setBackground(m_cfg.currentLine);
+        s.format.setProperty(QTextFormat::FullWidthSelection, true);
+        s.cursor = c;
+        m_lineSel.append(s);
+    }
+    applyExtraSelections(m_lineSel + m_searchSel);
+}
+
+void Editor::setSearchSelections(const QList<QTextEdit::ExtraSelection> &sel)
+{
+    m_searchSel = sel;
+    applyExtraSelections(m_lineSel + m_searchSel);
+}
+
+void Editor::attachHighlighter()
+{
+    // Formatted notes always get one for their code blocks; plain text only
+    // needs it for spelling.
+    const bool spell = m_cfg.spellcheck && SpellChecker::compiledIn()
+        && document()->characterCount() < m_cfg.spellLimit;
+    if (!isRich() && !spell) {
+        delete m_hl;
+        return;
+    }
+    if (!m_hl)
+        m_hl = new Highlighter(document());
+    m_hl->setOptions(spell, m_cfg.syntax);
+}
+
+void Editor::refreshSpelling()
+{
+    if (m_hl && m_hl->spellEnabled())
+        m_hl->rehighlight();
+}
+
+int Editor::scrollValue() const
+{
+    return const_cast<Editor *>(this)->area()->verticalScrollBar()->value();
+}
+
+void Editor::setScrollValue(int v)
+{
+    area()->verticalScrollBar()->setValue(v);
+}
+
+void Editor::pastePlain()
+{
+    m_plainPaste = true;
+    paste();
+    m_plainPaste = false;
+}
+
+// Up on the first line goes to the start of the document and Down on the
+// last one to the end, like most editors. At the very start or end the key
+// does nothing, instead of falling through and restarting the caret blink.
+bool Editor::edgeArrow(QKeyEvent *e)
+{
+    const auto mods = e->modifiers() & ~Qt::KeypadModifier;
+    if ((e->key() != Qt::Key_Up && e->key() != Qt::Key_Down) || (mods & ~Qt::ShiftModifier))
+        return false;
+    const bool up = e->key() == Qt::Key_Up;
+    const auto mode = (mods & Qt::ShiftModifier) ? QTextCursor::KeepAnchor : QTextCursor::MoveAnchor;
+    QTextCursor c = textCursor();
+    if (QTextCursor probe = c; probe.movePosition(up ? QTextCursor::Up : QTextCursor::Down, mode))
+        return false;
+    const int before = c.position();
+    c.movePosition(up ? QTextCursor::Start : QTextCursor::End, mode);
+    if (c.position() != before)
+        setTextCursor(c);
+    e->accept();
+    return true;
+}
+
+// A triple click selects the line plus its line break, which puts the caret on
+// the next line and drags the break into copies. Keep the line only.
+void Editor::trimLineSelection()
+{
+    QTextCursor c = textCursor();
+    if (!c.hasSelection())
+        return;
+    const QTextBlock b = document()->findBlock(c.selectionStart());
+    if (c.selectionStart() != b.position() || !b.next().isValid() || c.selectionEnd() != b.next().position())
+        return;
+    c.setPosition(b.position());
+    c.setPosition(b.position() + b.length() - 1, QTextCursor::KeepAnchor);
+    setTextCursor(c);
+}
+
+bool Editor::typingStartsGroup(QChar ch)
+{
+    const bool boundary = ch.isSpace() || ch.isPunct();
+    const bool idle = !m_lastKey.isValid() || m_lastKey.elapsed() > 1500;
+    const bool start = idle || (boundary && !m_lastWasBoundary);
+    m_lastWasBoundary = boundary;
+    m_lastKey.restart();
+    return start;
+}
+
+// Clicks and wheel turns on the side margins (outside the viewport) act on the
+// text. Only events that really land outside the viewport are forwarded: one
+// the viewport ignores (a right press, a wheel at the end of the page) comes
+// back here through propagation and must not be sent again, or it loops.
+bool Editor::forwardMarginMouse(QEvent *e)
+{
+    static bool forwarding = false;
+    QPointF pos;
+    switch (e->type()) {
+    case QEvent::MouseButtonPress:
+    case QEvent::MouseButtonRelease:
+    case QEvent::MouseButtonDblClick:
+    case QEvent::MouseMove:
+        pos = static_cast<QMouseEvent *>(e)->position();
+        break;
+    case QEvent::Wheel:
+        pos = static_cast<QWheelEvent *>(e)->position();
+        break;
+    default:
+        return false;
+    }
+    QWidget *vp = area()->viewport();
+    if (forwarding || vp->geometry().contains(pos.toPoint()))
+        return false;
+    QPointF p = vp->mapFrom(widget(), pos);
+    p.setX(qBound<qreal>(0, p.x(), vp->width() - 1));
+    p.setY(qBound<qreal>(0, p.y(), vp->height() - 1));
+    forwarding = true;
+    if (e->type() == QEvent::Wheel) {
+        auto *we = static_cast<QWheelEvent *>(e);
+        QWheelEvent ev(p, we->globalPosition(), we->pixelDelta(), we->angleDelta(), we->buttons(), we->modifiers(),
+                       we->phase(), we->inverted(), we->source());
+        QCoreApplication::sendEvent(vp, &ev);
+    } else {
+        auto *me = static_cast<QMouseEvent *>(e);
+        QMouseEvent ev(me->type(), p, me->globalPosition(), me->button(), me->buttons(), me->modifiers());
+        QCoreApplication::sendEvent(vp, &ev);
+    }
+    forwarding = false;
+    return true;
+}
+
+void Editor::addSpellActions(QMenu *menu, const QPoint &pos)
+{
+    SpellChecker *sc = SpellChecker::instance();
+    if (!m_hl || !m_hl->spellEnabled() || !sc->isReady())
+        return;
+    const QTextCursor c = cursorAt(pos);
+    const QTextBlock b = c.block();
+    int start, len;
+    if (!SpellChecker::wordAt(b.text(), c.positionInBlock(), &start, &len))
+        return;
+    const QString word = b.text().mid(start, len);
+    if (sc->check(word))
+        return;
+    QList<QAction *> acts;
+    const QStringList sugg = sc->suggest(word);
+    QTextDocument *doc = document();
+    const int from = b.position() + start;
+    for (const QString &s : sugg) {
+        auto *a = new QAction(s, menu);
+        QFont f = a->font();
+        f.setBold(true);
+        a->setFont(f);
+        QObject::connect(a, &QAction::triggered, menu, [doc, from, len, s] {
+            QTextCursor r(doc);
+            r.setPosition(from);
+            r.setPosition(from + len, QTextCursor::KeepAnchor);
+            r.insertText(s);
+        });
+        acts << a;
+    }
+    if (sugg.isEmpty()) {
+        auto *a = new QAction(T("(No suggestions)"), menu);
+        a->setEnabled(false);
+        acts << a;
+    }
+    auto *add = new QAction(T("Add \"%1\" to dictionary").arg(word), menu);
+    QObject::connect(add, &QAction::triggered, menu, [sc, word] { sc->addToPersonal(word); });
+    auto *ign = new QAction(T("Ignore"), menu);
+    QObject::connect(ign, &QAction::triggered, menu, [sc, word] { sc->ignoreWord(word); });
+    acts << add << ign;
+    auto *sep = new QAction(menu);
+    sep->setSeparator(true);
+    acts << sep;
+    menu->insertActions(menu->actions().value(0), acts);
+}
+
+// ============================================================================
+// RichEditor
+
+RichEditor::RichEditor(QTextDocument *doc, QWidget *parent)
+    : QTextEdit(parent)
+{
+    setDocument(doc);
+    setFrameShape(QFrame::NoFrame);
+    setBackgroundRole(QPalette::Base);
+    setAutoFillBackground(true);
+    setAcceptRichText(true);
+    setTabChangesFocus(false);
+    setCursor(Qt::IBeamCursor);
+    installSlimBars(this);
+    viewport()->setMouseTracking(true);
+    connect(this, &QTextEdit::cursorPositionChanged, this, [this] {
+        updateCurrentLine();
+        updatePlaceholder();
+        const QTextBlock cb = textCursor().block();
+        const int code = ops::isCodeBlock(cb) ? ops::codeGroupStart(cb).blockNumber() : -1;
+        if (code != m_caretCode) {
+            m_caretCode = code; // the code header follows the caret
+            viewport()->update();
+        }
+        Q_EMIT m_hub.cursorMoved();
+    });
+    connect(doc, &QTextDocument::contentsChanged, this, [this] { updatePlaceholder(); });
+    connect(this, &QTextEdit::selectionChanged, this, [this] { updateCurrentLine(); });
+    connect(SpellChecker::instance(), &SpellChecker::dictionariesChanged, this, [this] { refreshSpelling(); });
+}
+
+void RichEditor::applyConfigImpl()
+{
+    setLineWrapMode(m_cfg.wordWrap ? QTextEdit::WidgetWidth : QTextEdit::NoWrap);
+    setHorizontalScrollBarPolicy(m_cfg.wordWrap ? Qt::ScrollBarAlwaysOff : Qt::ScrollBarAsNeeded);
+    setWordWrapMode(QTextOption::WrapAtWordBoundaryOrAnywhere);
+    setTabStopDistance(QFontMetricsF(font()).horizontalAdvance(u' ') * m_cfg.tabWidth);
+    setCursorWidth(m_cfg.cursorWidth);
+    colorBars(this, m_cfg.scrollHandle);
+    updatePlaceholder();
+}
+
+void RichEditor::updatePlaceholder()
+{
+    // The hint only makes sense on a plain first line: on an empty heading or
+    // list item it would be drawn in the wrong size and position.
+    const QTextBlock b = document()->firstBlock();
+    const QTextBlockFormat f = b.blockFormat();
+    const bool plain = document()->blockCount() == 1 && !b.textList() && f.headingLevel() == 0
+        && !f.boolProperty(md::CodeBlockProp) && ops::quoteLevel(b) == 0 && !ops::isRule(b);
+    const QString want = plain ? m_cfg.placeholder : QString();
+    if (placeholderText() != want)
+        setPlaceholderText(want);
+}
+
+bool RichEditor::selectionIsWholeDocument() const
+{
+    const QTextCursor c = textCursor();
+    return c.hasSelection() && c.selectionStart() == 0 && c.selectionEnd() >= document()->characterCount() - 1;
+}
+
+void RichEditor::clearWholeDocument()
+{
+    // Deleting everything must also drop lists, headings and code blocks,
+    // otherwise the last block's formatting survives on the empty first line.
+    QTextCursor c = textCursor();
+    c.beginEditBlock();
+    c.removeSelectedText();
+    ops::makeParagraph(c.block(), m_cfg.style);
+    ops::setQuoteLevel(c.block(), 0);
+    c.setBlockCharFormat(QTextCharFormat());
+    c.setCharFormat(QTextCharFormat());
+    c.endEditBlock();
+    setTextCursor(c);
+    setCurrentCharFormat(QTextCharFormat());
+}
+
+void RichEditor::cut()
+{
+    if (selectionIsWholeDocument() && !isReadOnly()) {
+        copy();
+        clearWholeDocument();
+        return;
+    }
+    QTextEdit::cut();
+}
+
+void RichEditor::centerOnCursor()
+{
+    const QRect r = QTextEdit::cursorRect();
+    QScrollBar *sb = verticalScrollBar();
+    sb->setValue(sb->value() + r.center().y() - viewport()->height() / 2);
+}
+
+void RichEditor::stripLinkFromTypingFormat()
+{
+    const QTextCursor c = textCursor();
+    QTextCharFormat f = currentCharFormat();
+    if (!f.isAnchor())
+        return;
+    QTextCursor n(c);
+    const bool nextIsLink = !c.atBlockEnd() && n.movePosition(QTextCursor::NextCharacter)
+        && n.charFormat().isAnchor() && n.charFormat().anchorHref() == f.anchorHref();
+    if (!nextIsLink) {
+        stripAnchor(f);
+        setCurrentCharFormat(f);
+    }
+}
+
+void RichEditor::insertParagraph(QTextCursor &c)
+{
+    QTextBlockFormat bf = c.blockFormat();
+    bf.clearProperty(md::CodeLangProp);
+    QTextCharFormat cf = c.charFormat();
+    stripAnchor(cf);
+    c.insertBlock(bf, cf);
+}
+
+bool RichEditor::handleSpecialKey(QKeyEvent *e)
+{
+    const int key = e->key();
+    const auto mods = e->modifiers() & ~Qt::KeypadModifier;
+    QTextCursor c = textCursor();
+    QTextBlock b = c.block();
+    const md::Style &st = m_cfg.style;
+
+    if ((key == Qt::Key_Return || key == Qt::Key_Enter) && (mods & Qt::ControlModifier) && !(mods & Qt::AltModifier)) {
+        // Ctrl+Enter leaves a list, quote or code block: new plain line below.
+        m_lastWasBoundary = true;
+        c.beginEditBlock();
+        if (c.hasSelection())
+            c.removeSelectedText();
+        b = c.block();
+        if (b.length() <= 1 && (b.textList() || ops::isCodeBlock(b) || ops::quoteLevel(b) > 0 || ops::headingLevel(b) > 0)) {
+            ops::makeParagraph(b, st);
+            ops::setQuoteLevel(b, 0);
+        } else {
+            c.movePosition(QTextCursor::EndOfBlock);
+            c.insertBlock(md::blockFormat(md::Block(), st), QTextCharFormat());
+        }
+        c.endEditBlock();
+        setTextCursor(c);
+        setCurrentCharFormat(QTextCharFormat());
+        ensureCursorVisible();
+        return true;
+    }
+
+    if (key == Qt::Key_Backspace && mods == Qt::NoModifier && !c.hasSelection() && c.atBlockStart()
+        && b.previous().isValid() && ops::isRule(b.previous()) && !ops::isRule(b)) {
+        // Backspace right after a horizontal line turns it back into "---".
+        m_lastWasBoundary = true;
+        QTextBlock rule = b.previous();
+        QTextCursor r(rule);
+        r.beginEditBlock();
+        md::Block para;
+        para.quote = ops::quoteLevel(rule);
+        r.setBlockFormat(md::blockFormat(para, st));
+        r.setBlockCharFormat(QTextCharFormat());
+        r.insertText(QStringLiteral("---"), QTextCharFormat());
+        const int pos = r.position();
+        r.movePosition(QTextCursor::EndOfBlock);
+        r.deleteChar();
+        r.endEditBlock();
+        QTextCursor out(document());
+        out.setPosition(pos);
+        setTextCursor(out);
+        return true;
+    }
+
+    if ((key == Qt::Key_Backspace || key == Qt::Key_Delete) && mods == Qt::NoModifier && !c.hasSelection()) {
+        // Joining a plain line with an empty list item or quote line: Qt would
+        // keep the plain line's format and the bullet would vanish. The text
+        // moves into the item instead.
+        const bool back = key == Qt::Key_Backspace;
+        const QTextBlock item = back ? b.previous() : b;
+        const QTextBlock line = back ? b : b.next();
+        const bool atEdge = back ? c.atBlockStart() : c.atBlockEnd();
+        if (atEdge && item.isValid() && line.isValid() && item.length() <= 1
+            && (item.textList() || ops::quoteLevel(item) > 0) && !ops::isCodeBlock(item)
+            && !line.textList() && ops::quoteLevel(line) == 0 && ops::headingLevel(line) == 0
+            && !ops::isCodeBlock(line) && !ops::isRule(line)) {
+            m_lastWasBoundary = true;
+            c.beginEditBlock();
+            QTextCursor lc(line);
+            lc.setBlockFormat(item.blockFormat());
+            if (QTextList *l = item.textList())
+                l->add(line);
+            c.setPosition(item.position());
+            c.deleteChar();
+            c.endEditBlock();
+            setTextCursor(c);
+            return true;
+        }
+    }
+
+    if (selectionIsWholeDocument() && (key == Qt::Key_Backspace || key == Qt::Key_Delete)) {
+        clearWholeDocument();
+        return true;
+    }
+    if (e == QKeySequence::Cut) {
+        cut();
+        return true;
+    }
+
+    if ((key == Qt::Key_Return || key == Qt::Key_Enter) && !(mods & (Qt::ControlModifier | Qt::AltModifier | Qt::MetaModifier))) {
+        m_lastWasBoundary = true;
+        if (m_cfg.autoLinks && !c.hasSelection())
+            ops::autoLink(c, c.position());
+        c = textCursor();
+        b = c.block();
+        c.beginEditBlock();
+        if (c.hasSelection()) {
+            c.removeSelectedText();
+            b = c.block();
+        }
+        if (ops::isCodeBlock(b)) {
+            const bool lastOfGroup = !(b.next().isValid() && ops::isCodeBlock(b.next()));
+            if (b.length() <= 1 && lastOfGroup)
+                ops::makeParagraph(b, st);
+            else
+                insertParagraph(c);
+        } else if (m_cfg.autoFormat && ops::autoFenceOrRule(c, st)) {
+            c = textCursor();
+            if (ops::isRule(c.block()))
+                c.movePosition(QTextCursor::NextBlock);
+        } else if (QTextList *list = b.textList()) {
+            if (b.length() <= 1) {
+                if (list->format().indent() > 1)
+                    ops::changeListIndent(c, -1);
+                else
+                    ops::makeParagraph(b, st);
+            } else {
+                QTextBlockFormat bf = b.blockFormat();
+                if (bf.marker() != QTextBlockFormat::MarkerType::NoMarker)
+                    bf.setMarker(QTextBlockFormat::MarkerType::Unchecked);
+                QTextCharFormat cf = c.charFormat();
+                stripAnchor(cf);
+                c.insertBlock(bf, cf);
+            }
+        } else if (ops::quoteLevel(b) > 0 && b.length() <= 1) {
+            ops::setQuoteLevel(b, ops::quoteLevel(b) - 1);
+        } else if (ops::isRule(b)) {
+            c.movePosition(QTextCursor::EndOfBlock);
+            md::Block para;
+            para.quote = ops::quoteLevel(b);
+            c.insertBlock(md::blockFormat(para, st), QTextCharFormat());
+        } else if (ops::headingLevel(b) > 0 && c.atBlockEnd()) {
+            md::Block para;
+            para.quote = ops::quoteLevel(b);
+            c.insertBlock(md::blockFormat(para, st), QTextCharFormat());
+        } else {
+            insertParagraph(c);
+        }
+        c.endEditBlock();
+        setTextCursor(c);
+        ensureCursorVisible();
+        return true;
+    }
+
+    if (key == Qt::Key_Backspace && mods == Qt::NoModifier && !c.hasSelection() && c.atBlockStart()) {
+        m_lastWasBoundary = true;
+        if (b.textList() || ops::headingLevel(b) > 0 || ops::isRule(b)
+            || (ops::isCodeBlock(b) && !(b.previous().isValid() && ops::isCodeBlock(b.previous())))) {
+            c.beginEditBlock();
+            ops::makeParagraph(b, st);
+            c.endEditBlock();
+            return true;
+        }
+        if (ops::quoteLevel(b) > 0) {
+            c.beginEditBlock();
+            ops::setQuoteLevel(b, ops::quoteLevel(b) - 1);
+            c.endEditBlock();
+            return true;
+        }
+        if (!b.previous().isValid() && b.length() <= 1 && b.next().isValid()) {
+            // Backspace on an empty first line pulls the next line up, format and all.
+            c.deleteChar();
+            return true;
+        }
+        return false;
+    }
+
+    if (key == Qt::Key_Tab && mods == Qt::NoModifier) {
+        const auto [f, l] = ops::blockRange(c);
+        if (b.textList() && (c.atBlockStart() || f != l || b.length() <= 1 || c.positionInBlock() == 0)) {
+            ops::changeListIndent(c, +1);
+            return true;
+        }
+        if (ops::isCodeBlock(b)) {
+            c.insertText(m_cfg.useSpaces ? QString(m_cfg.tabWidth, u' ') : QStringLiteral("\t"));
+            return true;
+        }
+        if (b.textList()) {
+            ops::changeListIndent(c, +1);
+            return true;
+        }
+        return false;
+    }
+    if (key == Qt::Key_Backtab) {
+        if (b.textList())
+            ops::changeListIndent(c, -1);
+        return true;
+    }
+    return false;
+}
+
+void RichEditor::keyPressEvent(QKeyEvent *e)
+{
+    if (edgeArrow(e))
+        return;
+    if (isReadOnly()) {
+        QTextEdit::keyPressEvent(e);
+        return;
+    }
+    if (handleSpecialKey(e))
+        return;
+    if (isTyping(e)) {
+        if (selectionIsWholeDocument())
+            clearWholeDocument();
+        stripLinkFromTypingFormat();
+        const QChar ch = e->text().back();
+        QTextCursor c = textCursor();
+        if (typingStartsGroup(ch)) {
+            c.beginEditBlock();
+            QTextEdit::keyPressEvent(e);
+            c.endEditBlock();
+        } else {
+            QTextEdit::keyPressEvent(e);
+        }
+        if (ch == u' ') {
+            const QTextCursor now = textCursor();
+            if (m_cfg.autoLinks)
+                ops::autoLink(now, now.position() - 1);
+            if (m_cfg.autoFormat)
+                ops::autoBlock(textCursor(), m_cfg.style);
+        } else if (ch == u'-' && m_cfg.autoFormat) {
+            QTextCursor now = textCursor();
+            if (ops::autoDashRule(now, m_cfg.style)) {
+                now = textCursor();
+                now.movePosition(QTextCursor::NextBlock);
+                setTextCursor(now);
+            }
+        } else if (m_cfg.autoFormat && QStringView(u"*_~`)").contains(ch)) {
+            QTextCharFormat outside;
+            if (ops::autoInline(textCursor(), ch, m_cfg.style, &outside)) {
+                stripAnchor(outside);
+                setCurrentCharFormat(outside);
+            }
+        }
+        return;
+    }
+    m_lastWasBoundary = true;
+    QTextEdit::keyPressEvent(e);
+}
+
+bool RichEditor::checkboxAt(const QPoint &pos, QTextBlock *out) const
+{
+    const QTextCursor c = cursorForPosition(pos);
+    const QTextBlock b = c.block();
+    if (!b.textList() || b.blockFormat().marker() == QTextBlockFormat::MarkerType::NoMarker)
+        return false;
+    const QRect r = QTextEdit::cursorRect(QTextCursor(b));
+    if (pos.y() < r.top() - 2 || pos.y() > r.bottom() + 2)
+        return false;
+    if (pos.x() >= r.left() || pos.x() < r.left() - (r.height() * 2 + 8))
+        return false;
+    *out = b;
+    return true;
+}
+
+void RichEditor::mousePressEvent(QMouseEvent *e)
+{
+    const QPoint pos = e->position().toPoint();
+    if (e->button() == Qt::LeftButton && codeHeaderClick(pos, true)) {
+        e->accept();
+        return;
+    }
+    if (e->button() == Qt::LeftButton) {
+        QTextBlock b;
+        if (!isReadOnly() && checkboxAt(pos, &b)) {
+            QTextCursor tc(b);
+            QTextBlockFormat bf = b.blockFormat();
+            bf.setMarker(bf.marker() == QTextBlockFormat::MarkerType::Checked ? QTextBlockFormat::MarkerType::Unchecked
+                                                                             : QTextBlockFormat::MarkerType::Checked);
+            tc.beginEditBlock();
+            tc.setBlockFormat(bf);
+            tc.endEditBlock();
+            e->accept();
+            return;
+        }
+        if (e->modifiers() & Qt::ControlModifier) {
+            const QString a = anchorAt(pos);
+            if (!a.isEmpty()) {
+                QDesktopServices::openUrl(QUrl::fromUserInput(a));
+                e->accept();
+                return;
+            }
+        }
+    }
+    QTextEdit::mousePressEvent(e);
+    if (e->button() == Qt::LeftButton && !(e->modifiers() & Qt::ShiftModifier))
+        trimLineSelection();
+}
+
+void RichEditor::mouseDoubleClickEvent(QMouseEvent *e)
+{
+    if (e->button() == Qt::LeftButton && codeHeaderClick(e->position().toPoint(), false)) {
+        e->accept();
+        return;
+    }
+    QTextEdit::mouseDoubleClickEvent(e);
+    trimLineSelection();
+}
+
+bool RichEditor::viewportEvent(QEvent *e)
+{
+    if (e->type() == QEvent::Leave && (m_hoverCode >= 0 || m_hoverButton)) {
+        m_hoverCode = -1;
+        m_hoverButton = 0;
+        viewport()->update();
+    }
+    return QTextEdit::viewportEvent(e);
+}
+
+void RichEditor::mouseMoveEvent(QMouseEvent *e)
+{
+    const QPoint pos = e->position().toPoint();
+    if (e->buttons() == Qt::NoButton) {
+        updateCodeHover(pos);
+        if (m_hoverButton) {
+            viewport()->setCursor(Qt::PointingHandCursor);
+            QToolTip::showText(e->globalPosition().toPoint(),
+                               m_hoverButton == 1 ? T("Language of this code block: sets the colours of its syntax")
+                                                  : T("Copy code"),
+                               viewport());
+            m_tipShown = true;
+            QTextEdit::mouseMoveEvent(e);
+            return;
+        }
+    }
+    if (e->buttons() == Qt::NoButton) {
+        QTextBlock b;
+        const QString a = anchorAt(pos);
+        const bool hand = checkboxAt(pos, &b) || (!a.isEmpty() && (e->modifiers() & Qt::ControlModifier));
+        viewport()->setCursor(hand ? Qt::PointingHandCursor : Qt::IBeamCursor);
+        if (!a.isEmpty()) {
+            QToolTip::showText(e->globalPosition().toPoint(), a + u'\n' + m_cfg.linkHint, viewport());
+            m_tipShown = true;
+        } else if (m_tipShown) {
+            QToolTip::hideText();
+            m_tipShown = false;
+        }
+    }
+    QTextEdit::mouseMoveEvent(e);
+}
+
+void RichEditor::wheelEvent(QWheelEvent *e)
+{
+    if (e->modifiers() & Qt::ControlModifier) {
+        wheelZoom(e->angleDelta().y());
+        e->accept();
+        return;
+    }
+    QTextEdit::wheelEvent(e);
+}
+
+void RichEditor::paintEvent(QPaintEvent *e)
+{
+    {
+        QPainter p(viewport());
+        paintBlockDecorations(p, true);
+    }
+    QTextEdit::paintEvent(e);
+    QPainter p(viewport());
+    paintBlockDecorations(p, false);
+    paintCodeHeaders(p);
+}
+
+// Code blocks get one rounded box per group and quotes one continuous bar, so
+// neither breaks between lines the way per-block backgrounds do.
+void RichEditor::paintBlockDecorations(QPainter &p, bool background)
+{
+    const int dx = horizontalScrollBar()->value();
+    const int dy = verticalScrollBar()->value();
+    QAbstractTextDocumentLayout *lay = document()->documentLayout();
+    const qreal margin = document()->documentMargin();
+    const int vh = viewport()->height();
+    QTextBlock first = cursorForPosition(QPoint(0, 0)).block();
+    // Step back to the start of a group that begins above the viewport.
+    for (int i = 0; i < 2000 && first.previous().isValid()
+                    && (ops::isCodeBlock(first.previous()) || ops::quoteLevel(first.previous()) > 0); ++i)
+        first = first.previous();
+    p.setRenderHint(QPainter::Antialiasing);
+
+    if (background) {
+        m_codeBoxes.clear();
+        for (QTextBlock b = first; b.isValid();) {
+            const QRectF br = lay->blockBoundingRect(b);
+            if (br.top() - dy > vh)
+                break;
+            if (!ops::isCodeBlock(b)) {
+                if (m_cfg.inlineCode.isValid() && br.bottom() - dy >= 0)
+                    paintInlineCode(p, b, QPointF(-dx, -dy));
+                b = b.next();
+                continue;
+            }
+            const QTextBlock start = b;
+            const QTextBlock last = ops::codeGroupEnd(b);
+            const QRectF r0 = lay->blockBoundingRect(start), r1 = lay->blockBoundingRect(last);
+            const qreal left = margin + 18 * ops::quoteLevel(start) - dx;
+            // Without wrapping the box spans the longest line, not just the view.
+            const qreal right = qMax<qreal>(viewport()->width(), document()->size().width() - dx) - margin;
+            const QRectF box(left, r0.top() - 4 - dy, right - left, r1.bottom() - r0.top() + 8);
+            if (box.top() > vh)
+                break;
+            if (m_cfg.codeBackground.isValid()) {
+                p.setPen(QPen(m_cfg.codeBorder, 1));
+                p.setBrush(m_cfg.codeBackground);
+                p.drawRoundedRect(box.adjusted(0.5, 0.5, -0.5, -0.5), 6, 6);
+            }
+            m_codeBoxes.append({start.blockNumber(), last.blockNumber(), box});
+            b = last.next();
+        }
+        return;
+    }
+
+    if (!m_cfg.quoteBar.isValid())
+        return;
+    p.setPen(Qt::NoPen);
+    p.setBrush(m_cfg.quoteBar);
+    for (int level = 1; level <= 6; ++level) {
+        bool any = false;
+        for (QTextBlock b = first; b.isValid();) {
+            if (ops::quoteLevel(b) < level) {
+                if (lay->blockBoundingRect(b).top() - dy > vh)
+                    break;
+                b = b.next();
+                continue;
+            }
+            any = true;
+            QTextBlock last = b;
+            while (last.next().isValid() && ops::quoteLevel(last.next()) >= level)
+                last = last.next();
+            const qreal top = lay->blockBoundingRect(b).top() - dy;
+            const qreal bottom = lay->blockBoundingRect(last).bottom() - dy;
+            if (top > vh)
+                break;
+            p.drawRoundedRect(QRectF(margin + (level - 1) * 18 + 3 - dx, top + 2, 3, bottom - top - 4), 1.5, 1.5);
+            b = last.next();
+        }
+        if (!any)
+            break;
+    }
+}
+
+// Inline code gets a rounded background instead of the square one a char
+// format would paint. Adjacent code fragments (bold code...) share one box.
+void RichEditor::paintInlineCode(QPainter &p, const QTextBlock &b, const QPointF &offset)
+{
+    QTextLayout *tl = b.layout();
+    if (!tl || tl->lineCount() == 0)
+        return;
+    const QFont base = document()->defaultFont();
+    const QPointF origin = tl->position() + offset;
+    int from = -1, to = -1;
+    QFont font;
+    auto flush = [&] {
+        if (from < 0)
+            return;
+        const QFontMetricsF fm(font);
+        for (int i = 0; i < tl->lineCount(); ++i) {
+            const QTextLine line = tl->lineAt(i);
+            const int s = qMax(from, line.textStart()), e = qMin(to, line.textStart() + line.textLength());
+            if (s >= e)
+                continue;
+            qreal x1 = line.cursorToX(s), x2 = line.cursorToX(e);
+            if (x2 < x1)
+                std::swap(x1, x2);
+            const qreal baseline = origin.y() + line.y() + line.ascent();
+            p.drawRoundedRect(QRectF(origin.x() + x1 - 2.5, baseline - fm.ascent() - 1, x2 - x1 + 5, fm.ascent() + fm.descent() + 2), 4, 4);
+        }
+        from = -1;
+    };
+    p.setPen(Qt::NoPen);
+    p.setBrush(m_cfg.inlineCode);
+    for (auto it = b.begin(); !it.atEnd(); ++it) {
+        const QTextFragment fr = it.fragment();
+        const QTextCharFormat f = fr.charFormat();
+        const int s = fr.position() - b.position(), e = s + fr.length();
+        if (!f.boolProperty(md::InlineCodeProp)) {
+            flush();
+        } else if (from >= 0 && s == to) {
+            to = e;
+        } else {
+            flush();
+            from = s;
+            to = e;
+            font = f.font().resolve(base);
+        }
+    }
+    flush();
+}
+
+// The language name sits in the top right corner of every code block that
+// has one. Under the mouse or the caret it becomes a small toolbar: a
+// language picker and a copy button.
+void RichEditor::paintCodeHeaders(QPainter &p)
+{
+    m_headers.clear();
+    if (m_codeBoxes.isEmpty())
+        return;
+    const QTextBlock caret = textCursor().block();
+    m_caretCode = ops::isCodeBlock(caret) ? ops::codeGroupStart(caret).blockNumber() : -1;
+    QFont f = font();
+    f.setPointSizeF(qMax(7.0, f.pointSizeF() * 0.82));
+    const QFontMetricsF fm(f);
+    p.setFont(f);
+    p.setRenderHint(QPainter::Antialiasing);
+    const qreal h = qMax<qreal>(22, fm.height() + 8);
+    const qreal viewRight = viewport()->width() - document()->documentMargin();
+    for (const CodeBox &cb : std::as_const(m_codeBoxes)) {
+        const qreal boxRight = qMin(cb.box.right(), viewRight); // stays in view when scrolled sideways
+        const QTextBlock start = document()->findBlockByNumber(cb.first);
+        const QString fence = start.blockFormat().stringProperty(md::CodeLangProp);
+        const bool active = cb.first == m_hoverCode || cb.first == m_caretCode;
+        const QString label = fence.isEmpty() ? T("Plain text") : syntax::displayName(fence);
+        const qreal top = cb.box.top() + qMax<qreal>(1, qMin<qreal>(5, (cb.box.height() - h) / 2));
+        if (!active) {
+            if (fence.isEmpty())
+                continue;
+            const qreal w = fm.horizontalAdvance(label);
+            const QRectF r(boxRight - 12 - w, top, w, h);
+            // Out of the way of a first line that runs under it.
+            QTextCursor end(start);
+            end.movePosition(QTextCursor::EndOfLine);
+            if (QTextEdit::cursorRect(end).left() + 10 > r.left())
+                continue;
+            p.setPen(m_cfg.muted);
+            p.drawText(r, Qt::AlignVCenter | Qt::AlignRight, label);
+            continue;
+        }
+
+        const qreal langW = fm.horizontalAdvance(label) + 30, copyW = h + 4;
+        const QRectF pill(boxRight - 6 - langW - copyW, top, langW + copyW, h);
+        const QRectF langR(pill.left(), top, langW, h), copyR(langR.right(), top, copyW, h);
+        QColor fill = m_cfg.text;
+        fill.setAlphaF(0.045);
+        p.setPen(QPen(m_cfg.codeBorder, 1));
+        p.setBrush(m_cfg.codeBackground);
+        p.drawRoundedRect(pill.adjusted(0.5, 0.5, -0.5, -0.5), 6, 6);
+        p.setBrush(fill);
+        p.drawRoundedRect(pill.adjusted(0.5, 0.5, -0.5, -0.5), 6, 6);
+        if (cb.first == m_hoverCode && m_hoverButton) {
+            p.setPen(Qt::NoPen);
+            p.setBrush(m_cfg.codeBorder);
+            p.drawRoundedRect((m_hoverButton == 1 ? langR : copyR).adjusted(2, 2, -2, -2), 4, 4);
+        }
+        p.setPen(QPen(m_cfg.codeBorder, 1));
+        p.drawLine(QPointF(langR.right(), top + 5), QPointF(langR.right(), top + h - 5));
+
+        p.setPen(m_cfg.text);
+        p.drawText(langR.adjusted(9, 0, -21, 0), Qt::AlignVCenter | Qt::AlignLeft, label);
+        const QPointF ch(langR.right() - 13, top + h / 2);
+        QPen line(m_cfg.muted, 1.4);
+        line.setCapStyle(Qt::RoundCap);
+        line.setJoinStyle(Qt::RoundJoin);
+        p.setPen(line);
+        p.setBrush(Qt::NoBrush);
+        const QPointF chevron[] = {ch + QPointF(-3.5, -1.5), ch + QPointF(0, 2), ch + QPointF(3.5, -1.5)};
+        p.drawPolyline(chevron, 3);
+
+        const QPointF c = copyR.center();
+        if (cb.first == m_copiedCode) {
+            const QPointF check[] = {c + QPointF(-4.5, 0), c + QPointF(-1.5, 3), c + QPointF(4.5, -3.5)};
+            p.drawPolyline(check, 3);
+        } else {
+            p.drawRoundedRect(QRectF(c.x() - 2, c.y() - 5.5, 7.5, 8.5), 1.5, 1.5);
+            p.setBrush(m_cfg.codeBackground);
+            p.drawRoundedRect(QRectF(c.x() - 5.5, c.y() - 2.5, 7.5, 8.5), 1.5, 1.5);
+        }
+        m_headers.append({cb.first, cb.last, langR, copyR});
+    }
+}
+
+void RichEditor::updateCodeHover(const QPoint &pos)
+{
+    int code = -1, button = 0;
+    for (const CodeBox &cb : std::as_const(m_codeBoxes))
+        if (cb.box.contains(pos))
+            code = cb.first;
+    for (const CodeHeader &h : std::as_const(m_headers)) {
+        if (h.lang.contains(pos))
+            code = h.first, button = 1;
+        else if (h.copy.contains(pos))
+            code = h.first, button = 2;
+    }
+    if (code != m_hoverCode || button != m_hoverButton) {
+        m_hoverCode = code;
+        m_hoverButton = button;
+        viewport()->update();
+    }
+}
+
+bool RichEditor::codeHeaderClick(const QPoint &pos, bool act)
+{
+    for (const CodeHeader &h : std::as_const(m_headers)) {
+        if (h.lang.contains(pos)) {
+            if (act)
+                chooseCodeLanguage(h.first, viewport()->mapToGlobal(h.lang.bottomLeft().toPoint() + QPoint(0, 2)));
+            return true;
+        }
+        if (h.copy.contains(pos)) {
+            if (act)
+                copyCodeGroup(h.first, h.last);
+            return true;
+        }
+    }
+    return false;
+}
+
+void RichEditor::chooseCodeLanguage(int firstBlock, const QPoint &globalPos)
+{
+    if (isReadOnly())
+        return;
+    const QString current = document()->findBlockByNumber(firstBlock).blockFormat().stringProperty(md::CodeLangProp);
+    const int known = syntax::findLanguage(current);
+    QMenu menu(this);
+    auto add = [&menu](const QString &text, const QString &id, bool checked) {
+        QAction *a = menu.addAction(text);
+        a->setCheckable(true);
+        a->setChecked(checked);
+        a->setData(id);
+    };
+    add(T("Plain text"), QString(), current.isEmpty());
+    if (known < 0 && !current.isEmpty())
+        add(current, current, true); // a fence name Inkling does not know
+    menu.addSeparator();
+    for (int i = 0; i < syntax::languageCount(); ++i)
+        add(syntax::languageName(i), syntax::languageId(i), i == known);
+    QAction *chosen = menu.exec(globalPos);
+    const QTextBlock start = document()->findBlockByNumber(firstBlock);
+    if (!chosen || !ops::isCodeBlock(start))
+        return;
+    QString lang = chosen->data().toString();
+    if (known >= 0 && syntax::findLanguage(lang) == known)
+        lang = current; // keep "py" when Python is picked again
+    ops::setCodeLanguage(start, lang);
+}
+
+void RichEditor::copyCodeGroup(int firstBlock, int lastBlock)
+{
+    QStringList lines;
+    for (QTextBlock b = document()->findBlockByNumber(firstBlock); b.isValid() && b.blockNumber() <= lastBlock; b = b.next()) {
+        QString t = b.text();
+        t.remove(QChar::ObjectReplacementCharacter);
+        t.replace(QChar::LineSeparator, u'\n');
+        lines << t;
+    }
+    QGuiApplication::clipboard()->setText(lines.join(u'\n'));
+    m_copiedCode = firstBlock;
+    viewport()->update();
+    QToolTip::showText(QCursor::pos(), T("Copied"), viewport());
+    QTimer::singleShot(1400, this, [this] {
+        m_copiedCode = -1;
+        viewport()->update();
+    });
+}
+
+void RichEditor::setSideMargins(int side)
+{
+    if (viewportMargins().left() == side)
+        return;
+    setViewportMargins(side, 0, side, 0);
+    refreshWrapWidth();
+}
+
+void RichEditor::showEvent(QShowEvent *e)
+{
+    QTextEdit::showEvent(e);
+    refreshWrapWidth();
+}
+
+void RichEditor::resizeEvent(QResizeEvent *e)
+{
+    QTextEdit::resizeEvent(e);
+    updateMargins();
+}
+
+void RichEditor::focusInEvent(QFocusEvent *e)
+{
+    QTextEdit::focusInEvent(e);
+    Q_EMIT m_hub.focused();
+}
+
+bool RichEditor::event(QEvent *e)
+{
+    if (e->type() == QEvent::ShortcutOverride && isReserved(static_cast<QKeyEvent *>(e))) {
+        e->ignore();
+        return false;
+    }
+    if (forwardMarginMouse(e))
+        return true;
+    return QTextEdit::event(e);
+}
+
+void RichEditor::contextMenuEvent(QContextMenuEvent *e)
+{
+    QMenu *m = createStandardContextMenu(e->pos());
+    addSpellActions(m, e->pos());
+
+    const QString anchor = anchorAt(e->pos());
+    if (!anchor.isEmpty()) {
+        const QTextCursor at = cursorForPosition(e->pos());
+        QAction *first = m->actions().value(0);
+        auto *open = new QAction(T("Open link"), m);
+        connect(open, &QAction::triggered, this, [anchor] { QDesktopServices::openUrl(QUrl::fromUserInput(anchor)); });
+        auto *edit = new QAction(T("Edit link…"), m);
+        connect(edit, &QAction::triggered, this, [this, at] {
+            setTextCursor(at);
+            Q_EMIT m_hub.editLinkRequested();
+        });
+        auto *rm = new QAction(T("Remove link"), m);
+        const int pos = at.position();
+        connect(rm, &QAction::triggered, this, [this, pos] { ops::removeLink(document(), pos); });
+        auto *sep = new QAction(m);
+        sep->setSeparator(true);
+        m->insertActions(first, {open, edit, rm, sep});
+    }
+    for (QAction *a : m->actions()) {
+        if (a->objectName() == u"edit-paste") {
+            auto *plain = new QAction(T("Paste as plain text"), m);
+            plain->setEnabled(a->isEnabled());
+            connect(plain, &QAction::triggered, this, [this] { pastePlain(); });
+            const QList<QAction *> all = m->actions();
+            const int idx = int(all.indexOf(a));
+            m->insertAction(all.value(idx + 1), plain);
+            break;
+        }
+    }
+    m->exec(e->globalPos());
+    delete m;
+}
+
+bool RichEditor::canInsertFromMimeData(const QMimeData *source) const
+{
+    if (hasLocalFiles(source))
+        return false; // dropped files open as tabs, handled by the window
+    return source->hasFormat(QStringLiteral("text/markdown")) || QTextEdit::canInsertFromMimeData(source);
+}
+
+void RichEditor::insertMarkdown(const QString &markdown)
+{
+    QTextDocument tmp;
+    md::load(&tmp, markdown, m_cfg.style);
+    textCursor().insertFragment(QTextDocumentFragment(&tmp));
+    ensureCursorVisible();
+}
+
+void RichEditor::insertFromMimeData(const QMimeData *source)
+{
+    if (hasLocalFiles(source)) {
+        textCursor().insertText(pathsText(source));
+        return;
+    }
+    if (m_plainPaste || (!source->hasHtml() && !source->hasFormat(QStringLiteral("text/markdown")))) {
+        if (source->hasText()) {
+            QTextCursor c = textCursor();
+            c.beginEditBlock();
+            c.insertText(dropTrailingBreak(source->text(), c));
+            c.endEditBlock();
+            ensureCursorVisible();
+            return;
+        }
+        QTextEdit::insertFromMimeData(source);
+        return;
+    }
+    QTextCursor c = textCursor();
+    c.beginEditBlock();
+    if (source->hasFormat(QStringLiteral("text/markdown"))) {
+        insertMarkdown(dropTrailingBreak(QString::fromUtf8(source->data(QStringLiteral("text/markdown"))), c));
+    } else {
+        // Foreign HTML is reduced to what Markdown can express, so pasting from
+        // a web page never brings fonts, colours or tables along.
+        QTextDocument tmp;
+        tmp.setHtml(source->html());
+        trimDocumentEdges(&tmp);
+        QList<md::Block> blocks = md::extract(&tmp);
+        while (blocks.size() > 1 && blocks.last().kind == md::Block::Paragraph && blocks.last().runs.isEmpty())
+            blocks.removeLast();
+        while (blocks.size() > 1 && blocks.first().kind == md::Block::Paragraph && blocks.first().runs.isEmpty())
+            blocks.removeFirst();
+        QTextDocument clean;
+        QTextCursor cc(&clean);
+        md::build(cc, blocks, m_cfg.style, true);
+        textCursor().insertFragment(QTextDocumentFragment(&clean));
+    }
+    c.endEditBlock();
+    ensureCursorVisible();
+}
+
+QMimeData *RichEditor::createMimeDataFromSelection() const
+{
+    // A plain QMimeData: Qt's own one generates its own "text/markdown",
+    // ending in a blank line, and ignores what is set on it.
+    const QTextCursor sel = textCursor();
+    auto *m = new QMimeData;
+    {
+        std::unique_ptr<QMimeData> qt(QTextEdit::createMimeDataFromSelection());
+        m->setHtml(qt->html());
+    }
+    QString text;
+    const QTextBlock b = document()->findBlock(sel.selectionStart());
+    if (b.contains(sel.selectionEnd()) && (ops::headingLevel(b) > 0 || ops::isCodeBlock(b))) {
+        // Part of a heading or code line is just its text, not **bold** or `code`.
+        text = sel.selectedText();
+    } else {
+        QTextDocument tmp;
+        QTextCursor(&tmp).insertFragment(sel.selection());
+        text = md::save(&tmp);
+    }
+    m->setText(text);
+    m->setData(QStringLiteral("text/markdown"), text.toUtf8());
+    return m;
+}
+
+// --- formatting commands -------------------------------------------------------
+
+void RichEditor::toggleFlag(int flag)
+{
+    QTextCursor c = textCursor();
+    if (!c.hasSelection()) {
+        const QString t = c.block().text();
+        const int p = c.positionInBlock();
+        const bool inWord = p > 0 && p < t.size() && t[p - 1].isLetterOrNumber() && t[p].isLetterOrNumber();
+        if (!inWord) {
+            const QTextCharFormat f = currentCharFormat();
+            setCurrentCharFormat(ops::withFlag(f, flag, !ops::hasFlag(f, flag), m_cfg.style));
+            return;
+        }
+        c.select(QTextCursor::WordUnderCursor);
+    }
+    ops::toggleInline(c, flag, m_cfg.style);
+}
+
+void RichEditor::setHeadingLevel(int level) { ops::setHeading(textCursor(), level, m_cfg.style); }
+void RichEditor::toggleList(int kind) { ops::toggleList(textCursor(), ops::ListKind(kind), m_cfg.style); }
+void RichEditor::indentList(int delta) { ops::changeListIndent(textCursor(), delta); }
+void RichEditor::toggleQuote() { ops::toggleQuote(textCursor()); }
+void RichEditor::toggleCodeBlock() { ops::toggleCodeBlock(textCursor(), m_cfg.style); }
+
+void RichEditor::insertRule()
+{
+    QTextCursor c = textCursor();
+    ops::insertRule(c, m_cfg.style);
+    setTextCursor(c);
+}
+
+void RichEditor::clearFormatting()
+{
+    QTextCursor c = textCursor();
+    c.beginEditBlock();
+    ops::clearBlocks(c, m_cfg.style);
+    c.endEditBlock();
+    c = textCursor();
+    if (!c.hasSelection()) {
+        md::Block mb;
+        if (const int h = ops::headingLevel(c.block())) {
+            mb.kind = md::Block::Heading;
+            mb.heading = h;
+        }
+        setCurrentCharFormat(md::blockCharFormat(mb, m_cfg.style));
+        return;
+    }
+    ops::clearInline(c, m_cfg.style);
+}
+
+void RichEditor::applyLink(const QString &text, const QString &href)
+{
+    QTextCursor c = textCursor();
+    int a, z;
+    QString old;
+    if (!c.hasSelection() && ops::linkRangeAt(document(), c.position(), &a, &z, &old)) {
+        c.setPosition(a);
+        c.setPosition(z, QTextCursor::KeepAnchor);
+    }
+    ops::setLink(c, text, href);
+    setTextCursor(c);
+    QTextCharFormat f = currentCharFormat();
+    stripAnchor(f);
+    setCurrentCharFormat(f);
+}
+
+void RichEditor::removeLinkAtCursor()
+{
+    ops::removeLink(document(), textCursor().position());
+}
+
+// ============================================================================
+// PlainEditor
+
+PlainEditor::PlainEditor(QTextDocument *doc, QWidget *parent)
+    : QPlainTextEdit(parent)
+{
+    setDocument(doc);
+    setFrameShape(QFrame::NoFrame);
+    setBackgroundRole(QPalette::Base);
+    setAutoFillBackground(true);
+    setTabChangesFocus(false);
+    setCursor(Qt::IBeamCursor);
+    installSlimBars(this);
+    connect(this, &QPlainTextEdit::cursorPositionChanged, this, [this] {
+        updateCurrentLine();
+        Q_EMIT m_hub.cursorMoved();
+    });
+    connect(this, &QPlainTextEdit::selectionChanged, this, [this] { updateCurrentLine(); });
+    connect(SpellChecker::instance(), &SpellChecker::dictionariesChanged, this, [this] { refreshSpelling(); });
+}
+
+void PlainEditor::applyConfigImpl()
+{
+    setLineWrapMode(m_cfg.wordWrap ? QPlainTextEdit::WidgetWidth : QPlainTextEdit::NoWrap);
+    setHorizontalScrollBarPolicy(m_cfg.wordWrap ? Qt::ScrollBarAlwaysOff : Qt::ScrollBarAsNeeded);
+    colorBars(this, m_cfg.scrollHandle);
+    setWordWrapMode(QTextOption::WrapAtWordBoundaryOrAnywhere);
+    setTabStopDistance(QFontMetricsF(font()).horizontalAdvance(u' ') * m_cfg.tabWidth);
+    setCursorWidth(m_cfg.cursorWidth);
+    setPlaceholderText(m_cfg.placeholder);
+}
+
+bool PlainEditor::handleSpecialKey(QKeyEvent *e)
+{
+    const int key = e->key();
+    const auto mods = e->modifiers() & ~Qt::KeypadModifier;
+    const QString unit = m_cfg.useSpaces ? QString(m_cfg.tabWidth, u' ') : QStringLiteral("\t");
+
+    if (key == Qt::Key_Backspace && mods == Qt::NoModifier) {
+        // Backspace on an empty first line pulls the next line up.
+        QTextCursor c = textCursor();
+        const QTextBlock b = c.block();
+        if (!c.hasSelection() && !b.previous().isValid() && b.length() <= 1 && b.next().isValid()) {
+            m_lastWasBoundary = true;
+            c.deleteChar();
+            return true;
+        }
+    }
+    if ((key == Qt::Key_Return || key == Qt::Key_Enter) && (mods & Qt::ControlModifier) && !(mods & Qt::AltModifier)) {
+        // Ctrl+Enter: a plain line break that does not continue the list.
+        QTextCursor c = textCursor();
+        c.insertText(QStringLiteral("\n"));
+        setTextCursor(c);
+        ensureCursorVisible();
+        return true;
+    }
+    if ((key == Qt::Key_Return || key == Qt::Key_Enter) && !(mods & (Qt::ControlModifier | Qt::AltModifier | Qt::MetaModifier))) {
+        m_lastWasBoundary = true;
+        QTextCursor c = textCursor();
+        c.beginEditBlock();
+        if (c.hasSelection())
+            c.removeSelectedText();
+        const QString line = c.block().text();
+        const int col = c.positionInBlock();
+        bool only = false;
+        int markerEnd = 0;
+        const QString cont = m_cfg.smartLists ? ops::plainListContinuation(line, &only, &markerEnd) : QString();
+        if (!cont.isEmpty() && col >= markerEnd) {
+            if (only && col == line.size()) {
+                c.movePosition(QTextCursor::StartOfBlock);
+                c.movePosition(QTextCursor::EndOfBlock, QTextCursor::KeepAnchor);
+                c.removeSelectedText();
+            } else {
+                c.insertText(u'\n' + cont);
+            }
+        } else {
+            int k = 0;
+            while (k < col && (line[k] == u' ' || line[k] == u'\t'))
+                ++k;
+            c.insertText(u'\n' + line.left(k));
+        }
+        c.endEditBlock();
+        setTextCursor(c);
+        ensureCursorVisible();
+        return true;
+    }
+    if (key == Qt::Key_Tab && mods == Qt::NoModifier) {
+        QTextCursor c = textCursor();
+        const auto [f, l] = ops::blockRange(c);
+        if (f != l) {
+            ops::indentLines(c, false, unit);
+            setTextCursor(c);
+        } else {
+            c.insertText(unit);
+        }
+        return true;
+    }
+    if (key == Qt::Key_Backtab) {
+        QTextCursor c = textCursor();
+        ops::indentLines(c, true, unit);
+        setTextCursor(c);
+        return true;
+    }
+    return false;
+}
+
+void PlainEditor::keyPressEvent(QKeyEvent *e)
+{
+    if (edgeArrow(e))
+        return;
+    if (isReadOnly()) {
+        QPlainTextEdit::keyPressEvent(e);
+        return;
+    }
+    if (handleSpecialKey(e))
+        return;
+    if (isTyping(e)) {
+        QTextCursor c = textCursor();
+        if (typingStartsGroup(e->text().back())) {
+            c.beginEditBlock();
+            QPlainTextEdit::keyPressEvent(e);
+            c.endEditBlock();
+        } else {
+            QPlainTextEdit::keyPressEvent(e);
+        }
+        return;
+    }
+    m_lastWasBoundary = true;
+    QPlainTextEdit::keyPressEvent(e);
+}
+
+void PlainEditor::setSideMargins(int side)
+{
+    if (viewportMargins().left() == side)
+        return;
+    setViewportMargins(side, 0, side, 0);
+    refreshWrapWidth();
+}
+
+void PlainEditor::showEvent(QShowEvent *e)
+{
+    QPlainTextEdit::showEvent(e);
+    refreshWrapWidth();
+}
+
+void PlainEditor::mousePressEvent(QMouseEvent *e)
+{
+    QPlainTextEdit::mousePressEvent(e);
+    if (e->button() == Qt::LeftButton && !(e->modifiers() & Qt::ShiftModifier))
+        trimLineSelection();
+}
+
+void PlainEditor::mouseDoubleClickEvent(QMouseEvent *e)
+{
+    QPlainTextEdit::mouseDoubleClickEvent(e);
+    trimLineSelection();
+}
+
+void PlainEditor::wheelEvent(QWheelEvent *e)
+{
+    if (e->modifiers() & Qt::ControlModifier) {
+        wheelZoom(e->angleDelta().y());
+        e->accept();
+        return;
+    }
+    QPlainTextEdit::wheelEvent(e);
+}
+
+void PlainEditor::resizeEvent(QResizeEvent *e)
+{
+    QPlainTextEdit::resizeEvent(e);
+    updateMargins();
+}
+
+void PlainEditor::focusInEvent(QFocusEvent *e)
+{
+    QPlainTextEdit::focusInEvent(e);
+    Q_EMIT m_hub.focused();
+}
+
+bool PlainEditor::event(QEvent *e)
+{
+    if (e->type() == QEvent::ShortcutOverride && isReserved(static_cast<QKeyEvent *>(e))) {
+        e->ignore();
+        return false;
+    }
+    if (forwardMarginMouse(e))
+        return true;
+    return QPlainTextEdit::event(e);
+}
+
+void PlainEditor::contextMenuEvent(QContextMenuEvent *e)
+{
+    QMenu *m = createStandardContextMenu(e->pos());
+    addSpellActions(m, e->pos());
+    m->exec(e->globalPos());
+    delete m;
+}
+
+bool PlainEditor::canInsertFromMimeData(const QMimeData *source) const
+{
+    if (hasLocalFiles(source))
+        return false;
+    return QPlainTextEdit::canInsertFromMimeData(source);
+}
+
+void PlainEditor::insertFromMimeData(const QMimeData *source)
+{
+    if (hasLocalFiles(source)) {
+        textCursor().insertText(pathsText(source));
+        return;
+    }
+    QTextCursor c = textCursor();
+    if (!source->hasText() && source->hasHtml()) {
+        QTextDocument tmp;
+        tmp.setHtml(source->html());
+        trimDocumentEdges(&tmp);
+        c.insertText(tmp.toPlainText());
+        return;
+    }
+    if (source->hasText()) {
+        c.insertText(dropTrailingBreak(source->text(), c));
+        ensureCursorVisible();
+        return;
+    }
+    QPlainTextEdit::insertFromMimeData(source);
+}

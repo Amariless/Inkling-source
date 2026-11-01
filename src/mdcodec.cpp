@@ -1,0 +1,1389 @@
+#include "mdcodec.h"
+
+#include <QTextBlock>
+#include <QTextCursor>
+#include <QTextDocument>
+#include <QTextList>
+#include <QVarLengthArray>
+#include <vector>
+
+namespace md {
+
+namespace {
+
+bool isAsciiPunct(QChar c)
+{
+    const char16_t u = c.unicode();
+    return (u >= '!' && u <= '/') || (u >= ':' && u <= '@') || (u >= '[' && u <= '`') || (u >= '{' && u <= '~');
+}
+bool isWs(QChar c) { return c.isSpace(); }
+bool isPunctOrSymbol(QChar c) { return c.isPunct() || c.isSymbol(); }
+bool isAsciiDigit(QChar c) { return c >= u'0' && c <= u'9'; }
+
+int leadingColumns(QStringView s, int *chars)
+{
+    int col = 0, i = 0;
+    for (; i < s.size(); ++i) {
+        if (s[i] == u' ')
+            ++col;
+        else if (s[i] == u'\t')
+            col = (col / 4 + 1) * 4;
+        else
+            break;
+    }
+    *chars = i;
+    return col;
+}
+
+bool isRuleLine(QStringView s)
+{
+    QChar ch;
+    int count = 0;
+    for (QChar c : s) {
+        if (c == u' ' || c == u'\t')
+            continue;
+        if (c != u'-' && c != u'*' && c != u'_')
+            return false;
+        if (count == 0)
+            ch = c;
+        else if (c != ch)
+            return false;
+        ++count;
+    }
+    return count >= 3;
+}
+
+int atxHeading(QStringView s, int *textStart)
+{
+    int n = 0;
+    while (n < s.size() && s[n] == u'#')
+        ++n;
+    if (n < 1 || n > 6)
+        return 0;
+    if (n < s.size() && s[n] != u' ' && s[n] != u'\t')
+        return 0;
+    int i = n;
+    while (i < s.size() && (s[i] == u' ' || s[i] == u'\t'))
+        ++i;
+    *textStart = i;
+    return n;
+}
+
+bool listMarker(QStringView s, bool *ordered, int *number, int *markerLen)
+{
+    if (s.isEmpty())
+        return false;
+    const QChar c = s[0];
+    if (c == u'-' || c == u'*' || c == u'+') {
+        if (s.size() == 1 || s[1] == u' ' || s[1] == u'\t') {
+            *ordered = false;
+            *markerLen = 1;
+            return true;
+        }
+        return false;
+    }
+    int i = 0;
+    while (i < s.size() && i < 9 && isAsciiDigit(s[i]))
+        ++i;
+    if (i == 0 || i >= s.size())
+        return false;
+    if (s[i] != u'.' && s[i] != u')')
+        return false;
+    if (i + 1 < s.size() && s[i + 1] != u' ' && s[i + 1] != u'\t')
+        return false;
+    *ordered = true;
+    *number = s.left(i).toInt();
+    *markerLen = i + 1;
+    return true;
+}
+
+bool fenceOpen(QStringView s, QChar *ch, int *len, QString *info)
+{
+    if (s.size() < 3)
+        return false;
+    const QChar c = s[0];
+    if (c != u'`' && c != u'~')
+        return false;
+    int n = 0;
+    while (n < s.size() && s[n] == c)
+        ++n;
+    if (n < 3)
+        return false;
+    const QStringView rest = s.mid(n).trimmed();
+    if (c == u'`' && rest.contains(u'`'))
+        return false;
+    *ch = c;
+    *len = n;
+    *info = rest.toString();
+    return true;
+}
+
+bool fenceClose(QStringView s, QChar ch, int len)
+{
+    s = s.trimmed();
+    int n = 0;
+    while (n < s.size() && s[n] == ch)
+        ++n;
+    return n >= len && n == s.size();
+}
+
+int findCodeSpanEnd(QStringView s, int from, int ticks)
+{
+    int i = from;
+    while (i < s.size()) {
+        if (s[i] == u'`') {
+            int j = i;
+            while (j < s.size() && s[j] == u'`')
+                ++j;
+            if (j - i == ticks)
+                return i;
+            i = j;
+        } else {
+            ++i;
+        }
+    }
+    return -1;
+}
+
+QString unescape(QStringView s)
+{
+    QString out;
+    out.reserve(s.size());
+    for (int i = 0; i < s.size(); ++i) {
+        if (s[i] == u'\\' && i + 1 < s.size() && isAsciiPunct(s[i + 1]))
+            ++i;
+        out += s[i];
+    }
+    return out;
+}
+
+// Parses "[text](dest "title")" starting at s[i] == '['.
+int parseLink(QStringView s, int i, int *tStart, int *tEnd, QString *href)
+{
+    int depth = 0;
+    int j = i;
+    for (; j < s.size(); ++j) {
+        const QChar c = s[j];
+        if (c == u'\\' && j + 1 < s.size()) {
+            ++j;
+            continue;
+        }
+        if (c == u'`') {
+            int k = j;
+            while (k < s.size() && s[k] == u'`')
+                ++k;
+            const int e = findCodeSpanEnd(s, k, k - j);
+            j = (e >= 0 ? e + (k - j) : k) - 1;
+            continue;
+        }
+        if (c == u'[') {
+            ++depth;
+        } else if (c == u']') {
+            if (--depth == 0)
+                break;
+        }
+    }
+    if (j >= s.size() || depth != 0)
+        return -1;
+    const int close = j;
+    if (close + 1 >= s.size() || s[close + 1] != u'(')
+        return -1;
+    int k = close + 2;
+    while (k < s.size() && s[k] == u' ')
+        ++k;
+    QString dest;
+    if (k < s.size() && s[k] == u'<') {
+        int e = k + 1;
+        while (e < s.size() && s[e] != u'>')
+            ++e;
+        if (e >= s.size())
+            return -1;
+        dest = s.mid(k + 1, e - k - 1).toString();
+        k = e + 1;
+    } else {
+        int par = 0;
+        const int st = k;
+        for (; k < s.size(); ++k) {
+            const QChar c = s[k];
+            if (c == u'\\' && k + 1 < s.size()) {
+                ++k;
+                continue;
+            }
+            if (c == u' ' || c == u'\t')
+                break;
+            if (c == u'(') {
+                ++par;
+            } else if (c == u')') {
+                if (par == 0)
+                    break;
+                --par;
+            }
+        }
+        dest = unescape(s.mid(st, k - st));
+    }
+    while (k < s.size() && s[k] == u' ')
+        ++k;
+    if (k < s.size() && (s[k] == u'"' || s[k] == u'\'' || s[k] == u'(')) {
+        const QChar endc = s[k] == u'(' ? QChar(u')') : s[k];
+        int e = k + 1;
+        while (e < s.size() && s[e] != endc) {
+            if (s[e] == u'\\')
+                ++e;
+            ++e;
+        }
+        if (e >= s.size())
+            return -1;
+        k = e + 1;
+        while (k < s.size() && s[k] == u' ')
+            ++k;
+    }
+    if (k >= s.size() || s[k] != u')')
+        return -1;
+    *tStart = i + 1;
+    *tEnd = close;
+    *href = dest;
+    return k + 1;
+}
+
+QString hrefFor(QStringView url)
+{
+    if (url.startsWith(u"www.", Qt::CaseInsensitive))
+        return QStringLiteral("http://") + url.toString();
+    return url.toString();
+}
+
+struct Node {
+    QString text;
+    int flags = 0;
+    QString href;
+    bool delim = false;
+    QChar ch;
+    int count = 0;
+    int orig = 0;
+    bool canOpen = false;
+    bool canClose = false;
+};
+
+void processEmphasis(std::vector<Node> &nodes)
+{
+    for (size_t ci = 0; ci < nodes.size(); ++ci) {
+        Node &cl = nodes[ci];
+        if (!cl.delim || !cl.canClose || cl.count == 0)
+            continue;
+        bool matched = false;
+        for (int oi = int(ci) - 1; oi >= 0; --oi) {
+            Node &op = nodes[size_t(oi)];
+            if (!op.delim || op.ch != cl.ch || !op.canOpen || op.count == 0)
+                continue;
+            if (cl.ch == u'~') {
+                if (op.count != 2 || cl.count != 2)
+                    continue;
+            } else if ((op.canClose || cl.canOpen) && (op.orig + cl.orig) % 3 == 0
+                       && !(op.orig % 3 == 0 && cl.orig % 3 == 0)) {
+                continue;
+            }
+            const int use = cl.ch == u'~' ? 2 : (op.count >= 2 && cl.count >= 2 ? 2 : 1);
+            const int flag = cl.ch == u'~' ? Strike : (use == 2 ? Bold : Italic);
+            for (size_t k = size_t(oi) + 1; k < ci; ++k) {
+                nodes[k].flags |= flag;
+                if (nodes[k].delim)
+                    nodes[k].canOpen = nodes[k].canClose = false;
+            }
+            op.count -= use;
+            op.text.chop(use);
+            cl.count -= use;
+            cl.text.remove(0, use);
+            matched = true;
+            break;
+        }
+        if (matched && cl.count > 0)
+            --ci; // the closer still has delimiters left: look for another opener
+    }
+}
+
+// --- serialization helpers --------------------------------------------------
+
+const char *markerFor(int flag)
+{
+    switch (flag) {
+    case Bold: return "**";
+    case Italic: return "*";
+    default: return "~~";
+    }
+}
+
+QString escapeText(const QString &t, QChar before, QChar after)
+{
+    QString o;
+    o.reserve(t.size() + 8);
+    for (int i = 0; i < t.size(); ++i) {
+        const QChar c = t[i];
+        const QChar p = i > 0 ? t[i - 1] : before;
+        const QChar nx = i + 1 < t.size() ? t[i + 1] : after;
+        switch (c.unicode()) {
+        case u'\\':
+            if (isAsciiPunct(nx) || i + 1 == t.size())
+                o += QStringLiteral("\\\\");
+            else
+                o += c;
+            break;
+        case u'*':
+            if (isWs(p) && isWs(nx))
+                o += c;
+            else
+                o += QStringLiteral("\\*");
+            break;
+        case u'_':
+            if ((p.isLetterOrNumber() && nx.isLetterOrNumber()) || (isWs(p) && isWs(nx)))
+                o += c;
+            else
+                o += QStringLiteral("\\_");
+            break;
+        case u'`':
+            o += QStringLiteral("\\`");
+            break;
+        case u'~':
+            if (p == u'~' || nx == u'~')
+                o += QStringLiteral("\\~");
+            else
+                o += c;
+            break;
+        case u'[':
+            // "![..](..)" stays literal on parse, so it needs no escape.
+            if (p != u'!' && (t.indexOf(u']', i + 1) >= 0 || i + 1 == t.size()))
+                o += QStringLiteral("\\[");
+            else
+                o += c;
+            break;
+        case u'<':
+            if (matchUrlAt(t, i + 1) > 0)
+                o += QStringLiteral("\\<");
+            else
+                o += c;
+            break;
+        default: {
+            const bool boundary = i == 0 ? !before.isLetterOrNumber() : !t[i - 1].isLetterOrNumber();
+            if (boundary && (c == u'h' || c == u'H' || c == u'w' || c == u'W' || c == u'm')) {
+                const int len = matchUrlAt(t, i);
+                if (len > 0) {
+                    // Break the auto-link so plain text stays plain after a reload.
+                    const QString u = t.mid(i, len);
+                    int k = u.startsWith(u"www.", Qt::CaseInsensitive) ? u.indexOf(u'.') : u.indexOf(u':');
+                    if (k < 0)
+                        k = 1;
+                    o += u.left(k) + u'\\' + u.mid(k);
+                    i += len - 1;
+                    break;
+                }
+            }
+            o += c;
+        }
+        }
+    }
+    return o;
+}
+
+QString codeSpan(const QString &text)
+{
+    if (text.isEmpty())
+        return {};
+    int longest = 0, cur = 0;
+    for (QChar c : text) {
+        cur = c == u'`' ? cur + 1 : 0;
+        longest = qMax(longest, cur);
+    }
+    const QString fence(longest + 1, u'`');
+    const bool pad = text.startsWith(u'`') || text.endsWith(u'`')
+        || (text.size() >= 2 && text.startsWith(u' ') && text.endsWith(u' ') && !text.trimmed().isEmpty());
+    const QString sp = pad ? QStringLiteral(" ") : QString();
+    return fence + sp + text + sp + fence;
+}
+
+QString linkDest(const QString &href)
+{
+    if (href.contains(u' ') || href.contains(u'(') || href.contains(u')') || href.contains(u'<')) {
+        QString h = href;
+        h.replace(u'>', QStringLiteral("%3E"));
+        return u'<' + h + u'>';
+    }
+    return href;
+}
+
+void appendRun(QList<Run> &runs, const Run &r)
+{
+    if (r.text.isEmpty())
+        return;
+    if (!runs.isEmpty() && runs.last().flags == r.flags && runs.last().href == r.href)
+        runs.last().text += r.text;
+    else
+        runs.append(r);
+}
+
+// Moves whitespace at the edges of emphasised runs outside the delimiters,
+// because "**word **" is not valid emphasis in Markdown.
+QList<Run> normalizeRuns(const QList<Run> &in)
+{
+    QList<Run> r;
+    for (const Run &x : in)
+        appendRun(r, x);
+    QList<Run> out;
+    for (int i = 0; i < r.size(); ++i) {
+        const Run &cur = r[i];
+        const int emph = cur.flags & EmphasisMask;
+        if (!emph || (cur.flags & Code)) {
+            appendRun(out, cur);
+            continue;
+        }
+        const int prevF = i > 0 ? r[i - 1].flags : 0;
+        const int nextF = i + 1 < r.size() ? r[i + 1].flags : 0;
+        int a = 0;
+        while (a < cur.text.size() && cur.text[a].isSpace())
+            ++a;
+        int b = int(cur.text.size());
+        while (b > a && cur.text[b - 1].isSpace())
+            --b;
+        const int base = cur.flags & ~EmphasisMask;
+        if (a == cur.text.size()) {
+            appendRun(out, {cur.text, base | (emph & prevF & nextF), cur.href});
+            continue;
+        }
+        if (a > 0)
+            appendRun(out, {cur.text.left(a), base | (emph & prevF), cur.href});
+        appendRun(out, {cur.text.mid(a, b - a), cur.flags, cur.href});
+        if (b < cur.text.size())
+            appendRun(out, {cur.text.mid(b), base | (emph & nextF), cur.href});
+    }
+    return out;
+}
+
+QList<QList<Run>> splitLines(const QList<Run> &runs)
+{
+    QList<QList<Run>> parts(1);
+    for (const Run &r : runs) {
+        const QStringList pieces = r.text.split(QChar::LineSeparator);
+        for (int i = 0; i < pieces.size(); ++i) {
+            if (i > 0)
+                parts.append(QList<Run>());
+            appendRun(parts.last(), {pieces[i], r.flags, r.href});
+        }
+    }
+    return parts;
+}
+
+QString escapeLineStart(const QString &line)
+{
+    int i = 0;
+    while (i < line.size() && (line[i] == u' ' || line[i] == u'\t'))
+        ++i;
+    const QStringView c = QStringView(line).mid(i);
+    if (c.isEmpty() || c[0] == u'\\')
+        return line;
+    int at = i;
+    bool need = false;
+    bool ordered;
+    int number, markerLen, ts;
+    if (c[0] == u'#') {
+        need = atxHeading(c, &ts) > 0;
+    } else if (c[0] == u'>') {
+        need = true;
+    } else if (c[0] == u'-' || c[0] == u'+' || c[0] == u'*') {
+        need = listMarker(c, &ordered, &number, &markerLen) || isRuleLine(c);
+    } else if (isAsciiDigit(c[0])) {
+        if (listMarker(c, &ordered, &number, &markerLen)) {
+            at = i + markerLen - 1;
+            need = true;
+        }
+    }
+    if (!need)
+        return line;
+    QString r = line;
+    r.insert(at, u'\\');
+    return r;
+}
+
+Block blockFrom(const QTextBlock &blk)
+{
+    Block b;
+    const QTextBlockFormat f = blk.blockFormat();
+    b.quote = f.intProperty(QTextFormat::BlockQuoteLevel);
+    if (f.boolProperty(CodeBlockProp)) {
+        b.kind = Block::CodeLine;
+        b.lang = f.stringProperty(CodeLangProp);
+        QString t = blk.text();
+        t.remove(QChar::ObjectReplacementCharacter);
+        if (!t.isEmpty())
+            b.runs.append({t});
+        return b;
+    }
+    if (f.hasProperty(QTextFormat::BlockTrailingHorizontalRulerWidth)) {
+        b.kind = Block::Rule;
+        return b;
+    }
+    if (QTextList *l = blk.textList()) {
+        b.kind = Block::ListItem;
+        const QTextListFormat lf = l->format();
+        b.level = qMax(1, lf.indent());
+        b.ordered = isOrderedStyle(lf.style());
+        b.number = listStart(l) + l->itemNumber(blk);
+        if (!b.ordered) {
+            if (f.marker() == QTextBlockFormat::MarkerType::Checked)
+                b.task = 1;
+            else if (f.marker() == QTextBlockFormat::MarkerType::Unchecked)
+                b.task = 0;
+        }
+    } else if (f.headingLevel() > 0) {
+        b.kind = Block::Heading;
+        b.heading = qBound(1, f.headingLevel(), 6);
+    }
+    for (auto it = blk.begin(); !it.atEnd(); ++it) {
+        const QTextFragment fr = it.fragment();
+        if (!fr.isValid())
+            continue;
+        QString t = fr.text();
+        t.remove(QChar::ObjectReplacementCharacter);
+        if (t.isEmpty())
+            continue;
+        const QTextCharFormat cf = fr.charFormat();
+        int flags = 0;
+        if (isCodeFormat(cf))
+            flags |= Code;
+        if (b.kind != Block::Heading && cf.fontWeight() >= QFont::DemiBold)
+            flags |= Bold;
+        if (cf.fontItalic())
+            flags |= Italic;
+        if (cf.fontStrikeOut())
+            flags |= Strike;
+        appendRun(b.runs, {t, flags, cf.isAnchor() ? cf.anchorHref() : QString()});
+    }
+    return b;
+}
+
+} // namespace
+
+// ============================================================================
+
+QString Block::plainText() const
+{
+    QString s;
+    for (const Run &r : runs)
+        s += r.text;
+    return s;
+}
+
+bool isBareUrl(QStringView s)
+{
+    return !s.isEmpty() && matchUrlAt(s, 0) == s.size();
+}
+
+int matchUrlAt(QStringView s, int pos)
+{
+    const QStringView r = s.mid(pos);
+    int pre = 0;
+    if (r.startsWith(u"https://", Qt::CaseInsensitive))
+        pre = 8;
+    else if (r.startsWith(u"http://", Qt::CaseInsensitive))
+        pre = 7;
+    else if (r.startsWith(u"www.", Qt::CaseInsensitive))
+        pre = 4;
+    else if (r.startsWith(u"mailto:", Qt::CaseInsensitive))
+        pre = 7;
+    else
+        return 0;
+    int e = pre, par = 0;
+    while (e < r.size()) {
+        const QChar c = r[e];
+        if (c.isSpace() || c == u'<' || c == u'>' || c == u'"' || c == u'`')
+            break;
+        if (c == u'(') {
+            ++par;
+        } else if (c == u')') {
+            if (par == 0)
+                break;
+            --par;
+        }
+        ++e;
+    }
+    static constexpr QStringView trailing = u"?!.,:*_~;'\"";
+    while (e > pre && trailing.contains(r[e - 1]))
+        --e;
+    return e > pre ? e : 0;
+}
+
+QList<Run> parseInline(QStringView s)
+{
+    std::vector<Node> nodes;
+    QString buf;
+    auto flush = [&] {
+        if (!buf.isEmpty()) {
+            Node nd;
+            nd.text = buf;
+            nodes.push_back(std::move(nd));
+            buf.clear();
+        }
+    };
+    const int n = int(s.size());
+    int i = 0;
+    while (i < n) {
+        const QChar c = s[i];
+        if (c == u'\\' && i + 1 < n && isAsciiPunct(s[i + 1])) {
+            buf += s[i + 1];
+            i += 2;
+            continue;
+        }
+        if (c == u'`') {
+            int k = i;
+            while (k < n && s[k] == u'`')
+                ++k;
+            const int ticks = k - i;
+            const int e = findCodeSpanEnd(s, k, ticks);
+            if (e >= 0) {
+                flush();
+                QString code = s.mid(k, e - k).toString();
+                if (code.size() >= 2 && code.front() == u' ' && code.back() == u' ' && !code.trimmed().isEmpty())
+                    code = code.mid(1, code.size() - 2);
+                Node nd;
+                nd.text = code;
+                nd.flags = Code;
+                nodes.push_back(std::move(nd));
+                i = e + ticks;
+                continue;
+            }
+            buf += s.mid(i, ticks);
+            i = k;
+            continue;
+        }
+        if (c == u'!' && i + 1 < n && s[i + 1] == u'[') {
+            int ts, te;
+            QString h;
+            const int end = parseLink(s, i + 1, &ts, &te, &h);
+            if (end > 0) {
+                buf += s.mid(i, end - i); // images stay literal
+                i = end;
+                continue;
+            }
+            buf += c;
+            ++i;
+            continue;
+        }
+        if (c == u'[') {
+            int ts, te;
+            QString h;
+            const int end = parseLink(s, i, &ts, &te, &h);
+            if (end > 0 && !h.isEmpty() && te > ts) {
+                flush();
+                const QList<Run> inner = parseInline(s.mid(ts, te - ts));
+                for (const Run &r : inner) {
+                    Node nd;
+                    nd.text = r.text;
+                    nd.flags = r.flags;
+                    nd.href = h;
+                    nodes.push_back(std::move(nd));
+                }
+                i = end;
+                continue;
+            }
+            buf += c;
+            ++i;
+            continue;
+        }
+        if (c == u'<') {
+            int e = i + 1;
+            while (e < n && s[e] != u'>' && s[e] != u' ' && s[e] != u'<')
+                ++e;
+            if (e < n && s[e] == u'>') {
+                const QStringView inner = s.mid(i + 1, e - i - 1);
+                if (isBareUrl(inner)) {
+                    flush();
+                    Node nd;
+                    nd.text = inner.toString();
+                    nd.href = hrefFor(inner);
+                    nodes.push_back(std::move(nd));
+                    i = e + 1;
+                    continue;
+                }
+            }
+            buf += c;
+            ++i;
+            continue;
+        }
+        if ((c == u'h' || c == u'H' || c == u'w' || c == u'W' || c == u'm')
+            && (i == 0 || !s[i - 1].isLetterOrNumber())) {
+            const int len = matchUrlAt(s, i);
+            if (len > 0) {
+                flush();
+                Node nd;
+                nd.text = s.mid(i, len).toString();
+                nd.href = hrefFor(nd.text);
+                nodes.push_back(std::move(nd));
+                i += len;
+                continue;
+            }
+        }
+        if (c == u'*' || c == u'_' || c == u'~') {
+            int k = i;
+            while (k < n && s[k] == c)
+                ++k;
+            const int cnt = k - i;
+            if (c == u'~' && cnt != 2) {
+                buf += s.mid(i, cnt);
+                i = k;
+                continue;
+            }
+            const QChar prev = i > 0 ? s[i - 1] : QChar(u' ');
+            const QChar next = k < n ? s[k] : QChar(u' ');
+            const bool nextWs = isWs(next), prevWs = isWs(prev);
+            const bool nextP = isPunctOrSymbol(next), prevP = isPunctOrSymbol(prev);
+            const bool left = !nextWs && (!nextP || prevWs || prevP);
+            const bool right = !prevWs && (!prevP || nextWs || nextP);
+            Node nd;
+            nd.delim = true;
+            nd.ch = c;
+            nd.count = nd.orig = cnt;
+            nd.text = s.mid(i, cnt).toString();
+            if (c == u'_') {
+                nd.canOpen = left && (!right || prevP);
+                nd.canClose = right && (!left || nextP);
+            } else {
+                nd.canOpen = left;
+                nd.canClose = right;
+            }
+            flush();
+            nodes.push_back(std::move(nd));
+            i = k;
+            continue;
+        }
+        buf += c;
+        ++i;
+    }
+    flush();
+    processEmphasis(nodes);
+
+    QList<Run> runs;
+    for (const Node &nd : nodes)
+        appendRun(runs, {nd.text, nd.flags, nd.href});
+    return runs;
+}
+
+QString serializeInline(const QList<Run> &input)
+{
+    const QList<Run> runs = normalizeRuns(input);
+
+    struct Seg {
+        int first, last; // inclusive run indices
+        QString href;
+    };
+    QList<Seg> segs;
+    for (int i = 0; i < runs.size(); ++i) {
+        if (!runs[i].href.isEmpty() && !segs.isEmpty() && segs.last().href == runs[i].href && segs.last().last == i - 1)
+            segs.last().last = i;
+        else
+            segs.append({i, i, runs[i].href});
+    }
+
+    QString out;
+    QVarLengthArray<int, 3> stack;
+    auto closeTo = [&](int keep) {
+        while (stack.size() > keep) {
+            out += QLatin1String(markerFor(stack.last()));
+            stack.removeLast();
+        }
+    };
+    for (int si = 0; si < segs.size(); ++si) {
+        const Seg &sg = segs[si];
+        int wanted = EmphasisMask;
+        for (int k = sg.first; k <= sg.last; ++k)
+            wanted &= runs[k].flags;
+        int keep = 0;
+        while (keep < stack.size() && (wanted & stack[keep]))
+            ++keep;
+        closeTo(keep);
+        for (int f : {int(Strike), int(Bold), int(Italic)}) {
+            if ((wanted & f) && !stack.contains(f)) {
+                out += QLatin1String(markerFor(f));
+                stack.append(f);
+            }
+        }
+        const QChar before = out.isEmpty() ? QChar(u' ') : out.back();
+        const QChar after = si + 1 < segs.size() && !runs[segs[si + 1].first].text.isEmpty()
+            ? runs[segs[si + 1].first].text.front() : QChar(u' ');
+        if (!sg.href.isEmpty()) {
+            QList<Run> inner;
+            QString plain;
+            bool styled = false;
+            for (int k = sg.first; k <= sg.last; ++k) {
+                Run r = runs[k];
+                r.flags &= ~wanted;
+                r.href.clear();
+                styled |= r.flags != 0;
+                plain += r.text;
+                inner.append(r);
+            }
+            if (!styled && isBareUrl(plain) && hrefFor(plain) == sg.href && before != u'\\')
+                out += plain;
+            else
+                out += u'[' + serializeInline(inner) + QStringLiteral("](") + linkDest(sg.href) + u')';
+        } else {
+            const Run &r = runs[sg.first];
+            if (r.flags & Code)
+                out += codeSpan(r.text);
+            else
+                out += escapeText(r.text, before, after);
+        }
+    }
+    closeTo(0);
+    return out;
+}
+
+QList<Block> parse(QStringView text)
+{
+    QList<Block> out;
+    struct Ctx {
+        int markerCol, contentCol, level;
+    };
+    QVarLengthArray<Ctx, 8> stack;
+    bool inCode = false, codeEmitted = false, lastWasList = false;
+    QChar fenceCh;
+    int fenceLen = 0, fenceIndent = 0;
+    QString lang;
+
+    qsizetype pos = 0;
+    for (;;) {
+        const qsizetype nl = text.indexOf(u'\n', pos);
+        QStringView line = nl < 0 ? text.mid(pos) : text.mid(pos, nl - pos);
+        if (line.endsWith(u'\r'))
+            line.chop(1);
+
+        int q = 0;
+        QStringView rest = line;
+        for (;;) {
+            int k = 0;
+            while (k < rest.size() && k < 3 && rest[k] == u' ')
+                ++k;
+            if (k < rest.size() && rest[k] == u'>') {
+                rest = rest.mid(k + 1);
+                if (!rest.isEmpty() && rest[0] == u' ')
+                    rest = rest.mid(1);
+                ++q;
+            } else {
+                break;
+            }
+        }
+
+        int chars;
+        const int col = leadingColumns(rest, &chars);
+        const QStringView content = rest.mid(chars);
+
+        if (inCode) {
+            if (col < 4 && fenceClose(content, fenceCh, fenceLen)) {
+                if (!codeEmitted) {
+                    Block b;
+                    b.kind = Block::CodeLine;
+                    b.quote = q;
+                    b.lang = lang;
+                    out.append(b);
+                }
+                inCode = false;
+            } else {
+                int strip = 0;
+                while (strip < fenceIndent && strip < rest.size() && rest[strip] == u' ')
+                    ++strip;
+                Block b;
+                b.kind = Block::CodeLine;
+                b.quote = q;
+                if (!codeEmitted)
+                    b.lang = lang;
+                const QString code = rest.mid(strip).toString();
+                if (!code.isEmpty())
+                    b.runs.append({code});
+                out.append(b);
+                codeEmitted = true;
+            }
+        } else if (content.isEmpty()) {
+            Block b;
+            b.quote = q;
+            out.append(b);
+            stack.clear();
+            lastWasList = false;
+        } else {
+            bool handled = false;
+            if (col < 4) {
+                QChar fc;
+                int fl;
+                QString info;
+                int ts;
+                if (fenceOpen(content, &fc, &fl, &info)) {
+                    inCode = true;
+                    fenceCh = fc;
+                    fenceLen = fl;
+                    fenceIndent = col;
+                    codeEmitted = false;
+                    lang = info;
+                    stack.clear();
+                    lastWasList = false;
+                    handled = true;
+                } else if (isRuleLine(content)) {
+                    Block b;
+                    b.kind = Block::Rule;
+                    b.quote = q;
+                    out.append(b);
+                    stack.clear();
+                    lastWasList = false;
+                    handled = true;
+                } else if (const int h = atxHeading(content, &ts)) {
+                    QStringView t = content.mid(ts);
+                    while (!t.isEmpty() && t.back().isSpace())
+                        t.chop(1);
+                    if (t.endsWith(u'#')) {
+                        int j = int(t.size());
+                        while (j > 0 && t[j - 1] == u'#')
+                            --j;
+                        if (j == 0)
+                            t = {};
+                        else if (t[j - 1] == u' ')
+                            t = t.left(j).trimmed();
+                    }
+                    Block b;
+                    b.kind = Block::Heading;
+                    b.heading = h;
+                    b.quote = q;
+                    b.runs = parseInline(t);
+                    out.append(b);
+                    stack.clear();
+                    lastWasList = false;
+                    handled = true;
+                }
+            }
+            bool ordered;
+            int number = 1, mlen;
+            if (!handled && listMarker(content, &ordered, &number, &mlen)) {
+                int after = mlen, sp = 0;
+                while (after < content.size() && content[after] == u' ' && sp < 5) {
+                    ++after;
+                    ++sp;
+                }
+                if (sp > 4) {
+                    after = mlen + 1;
+                    sp = 1;
+                }
+                const int contentCol = col + mlen + qMax(sp, 1);
+                while (!stack.isEmpty() && col < stack.last().contentCol)
+                    stack.removeLast();
+                const int level = stack.isEmpty() ? 1 : stack.last().level + 1;
+                stack.append({col, contentCol, level});
+
+                QStringView itemText = content.mid(qMin<qsizetype>(after, content.size()));
+                Block b;
+                b.kind = Block::ListItem;
+                b.level = level;
+                b.ordered = ordered;
+                b.number = number;
+                b.quote = q;
+                if (!ordered && itemText.size() >= 3 && itemText[0] == u'[' && itemText[2] == u']'
+                    && (itemText[1] == u' ' || itemText[1] == u'x' || itemText[1] == u'X')
+                    && (itemText.size() == 3 || itemText[3] == u' ')) {
+                    b.task = itemText[1] == u' ' ? 0 : 1;
+                    itemText = itemText.mid(qMin<qsizetype>(4, itemText.size()));
+                }
+                b.runs = parseInline(itemText);
+                out.append(b);
+                lastWasList = true;
+                handled = true;
+            }
+            if (!handled && lastWasList && !stack.isEmpty() && col >= stack.last().contentCol) {
+                Block &prev = out.last();
+                prev.runs.append({QString(QChar::LineSeparator)});
+                prev.runs += parseInline(content);
+                handled = true;
+            }
+            if (!handled) {
+                Block b;
+                b.quote = q;
+                b.runs = parseInline(rest);
+                out.append(b);
+                stack.clear();
+                lastWasList = false;
+            }
+        }
+
+        if (nl < 0)
+            break;
+        pos = nl + 1;
+    }
+    if (inCode && !codeEmitted) {
+        Block b;
+        b.kind = Block::CodeLine;
+        b.lang = lang;
+        out.append(b);
+    }
+    return out;
+}
+
+QString serialize(const QList<Block> &blocks)
+{
+    QStringList lines;
+    QVarLengthArray<QPair<int, int>, 8> st; // (level, content width)
+    for (int i = 0; i < blocks.size(); ++i) {
+        const Block &b = blocks[i];
+        const QString qp = b.quote > 0 ? QStringLiteral("> ").repeated(b.quote) : QString();
+        if (b.kind != Block::ListItem)
+            st.clear();
+        switch (b.kind) {
+        case Block::CodeLine: {
+            QStringList code;
+            int j = i;
+            while (j < blocks.size() && blocks[j].kind == Block::CodeLine && blocks[j].quote == b.quote
+                   && (j == i || blocks[j].lang.isEmpty())) {
+                QString t = blocks[j].plainText();
+                t.replace(QChar::LineSeparator, u'\n');
+                code += t.split(u'\n');
+                ++j;
+            }
+            QString fence = QStringLiteral("```");
+            for (;;) {
+                bool clash = false;
+                for (const QString &l : code)
+                    clash |= l.trimmed().startsWith(fence);
+                if (!clash)
+                    break;
+                fence += u'`';
+            }
+            lines << qp + fence + b.lang;
+            for (const QString &l : code)
+                lines << qp + l;
+            lines << qp + fence;
+            i = j - 1;
+            break;
+        }
+        case Block::Rule:
+            lines << qp + QStringLiteral("---");
+            break;
+        case Block::Heading: {
+            QList<Run> runs;
+            for (const QList<Run> &part : splitLines(b.runs)) {
+                if (!runs.isEmpty())
+                    runs.append({QStringLiteral(" ")});
+                runs += part;
+            }
+            QString t = serializeInline(runs);
+            if (t.endsWith(u'#')) {
+                int j = int(t.size());
+                while (j > 0 && t[j - 1] == u'#')
+                    --j;
+                t.insert(j, u'\\');
+            }
+            lines << qp + QString(b.heading, u'#') + (t.isEmpty() ? QString() : u' ' + t);
+            break;
+        }
+        case Block::ListItem: {
+            while (!st.isEmpty() && st.last().first >= b.level)
+                st.removeLast();
+            int indent = 0;
+            for (const auto &p : st)
+                indent += p.second;
+            const QString marker = b.ordered ? QString::number(b.number) + u'.' : QStringLiteral("-");
+            const QString task = b.task < 0 ? QString() : (b.task ? QStringLiteral("[x] ") : QStringLiteral("[ ] "));
+            const QList<QList<Run>> parts = splitLines(b.runs);
+            QString first = task + serializeInline(parts[0]);
+            QString line = qp + QString(indent, u' ') + marker;
+            if (!first.isEmpty())
+                line += u' ' + first;
+            lines << line;
+            const int cont = indent + int(marker.size()) + 1;
+            for (int k = 1; k < parts.size(); ++k)
+                lines << qp + QString(cont, u' ') + escapeLineStart(serializeInline(parts[k]));
+            st.append({b.level, int(marker.size()) + 1});
+            break;
+        }
+        case Block::Paragraph:
+            for (const QList<Run> &part : splitLines(b.runs))
+                lines << qp + escapeLineStart(serializeInline(part));
+            break;
+        }
+    }
+    return lines.join(u'\n');
+}
+
+// ============================================================================
+
+QColor linkColor() { return QColor(0x3d, 0x86, 0xe6); }
+QColor codeForeground() { return QColor(0xeb, 0x57, 0x57); }
+
+int headingSizeAdjustment(int level)
+{
+    static constexpr int adj[] = {3, 2, 1, 1, 0, 0};
+    return adj[qBound(1, level, 6) - 1];
+}
+
+int headingTopMargin(int level)
+{
+    static constexpr int m[] = {14, 12, 10, 8, 6, 6};
+    return m[qBound(1, level, 6) - 1];
+}
+
+bool isOrderedStyle(int style)
+{
+    return style <= QTextListFormat::ListDecimal && style >= QTextListFormat::ListUpperRoman;
+}
+
+int bulletStyleForLevel(int level)
+{
+    static constexpr QTextListFormat::Style styles[] = {
+        QTextListFormat::ListDisc, QTextListFormat::ListCircle, QTextListFormat::ListSquare};
+    return styles[(qMax(1, level) - 1) % 3];
+}
+
+int listStart(const QTextList *list)
+{
+#if QT_VERSION >= QT_VERSION_CHECK(6, 6, 0)
+    const QTextListFormat f = list->format();
+    return f.hasProperty(QTextFormat::ListStart) ? f.start() : 1;
+#else
+    Q_UNUSED(list);
+    return 1;
+#endif
+}
+
+QTextList *adjacentList(const QTextBlock &from, int level, bool ordered, bool forward)
+{
+    for (QTextBlock b = from; b.isValid(); b = forward ? b.next() : b.previous()) {
+        QTextList *l = b.textList();
+        if (!l)
+            return nullptr;
+        const int ind = l->format().indent();
+        if (ind == level)
+            return isOrderedStyle(l->format().style()) == ordered ? l : nullptr;
+        if (ind < level)
+            return nullptr;
+    }
+    return nullptr;
+}
+
+bool isCodeFormat(const QTextCharFormat &f)
+{
+    return f.boolProperty(InlineCodeProp) || f.fontFixedPitch();
+}
+
+QTextCharFormat headingCharFormat(int level)
+{
+    QTextCharFormat f;
+    f.setProperty(QTextFormat::FontSizeAdjustment, headingSizeAdjustment(level));
+    f.setFontWeight(level <= 4 ? QFont::Bold : QFont::DemiBold);
+    return f;
+}
+
+QTextCharFormat codeCharFormat(const Style &style)
+{
+    QTextCharFormat f;
+    if (!style.monoFamilies.isEmpty())
+        f.setFontFamilies(style.monoFamilies);
+    f.setFontFixedPitch(true);
+    f.setFontStyleHint(QFont::Monospace);
+    return f;
+}
+
+QTextCharFormat linkCharFormat(const QString &href)
+{
+    QTextCharFormat f;
+    f.setAnchor(true);
+    f.setAnchorHref(href);
+    f.setFontUnderline(true);
+    f.setForeground(linkColor());
+    return f;
+}
+
+QTextCharFormat runFormat(const Run &run, const QTextCharFormat &base, const Style &style)
+{
+    QTextCharFormat f = base;
+    if (run.flags & Bold)
+        f.setFontWeight(QFont::Bold);
+    if (run.flags & Italic)
+        f.setFontItalic(true);
+    if (run.flags & Strike)
+        f.setFontStrikeOut(true);
+    if (run.flags & Code) {
+        f.merge(codeCharFormat(style));
+        f.setProperty(InlineCodeProp, true);
+        f.setForeground(codeForeground());
+    }
+    if (!run.href.isEmpty())
+        f.merge(linkCharFormat(run.href));
+    return f;
+}
+
+QTextBlockFormat blockFormat(const Block &b, const Style &style)
+{
+    QTextBlockFormat f;
+    f.setLineHeight(style.lineHeight, QTextBlockFormat::ProportionalHeight);
+    switch (b.kind) {
+    case Block::Heading:
+        f.setHeadingLevel(b.heading);
+        f.setTopMargin(headingTopMargin(b.heading));
+        f.setBottomMargin(4);
+        break;
+    case Block::CodeLine:
+        f.setProperty(CodeBlockProp, true);
+        if (!b.lang.isEmpty())
+            f.setProperty(CodeLangProp, b.lang);
+        f.setLineHeight(115, QTextBlockFormat::ProportionalHeight);
+        break;
+    case Block::Rule:
+        f.setProperty(QTextFormat::BlockTrailingHorizontalRulerWidth,
+                      QTextLength(QTextLength::PercentageLength, 100));
+        break;
+    case Block::ListItem:
+        if (b.task >= 0)
+            f.setMarker(b.task ? QTextBlockFormat::MarkerType::Checked : QTextBlockFormat::MarkerType::Unchecked);
+        break;
+    case Block::Paragraph:
+        break;
+    }
+    if (b.quote > 0) {
+        f.setProperty(QTextFormat::BlockQuoteLevel, b.quote);
+        f.setLeftMargin(18 * b.quote);
+    }
+    if (b.kind == Block::CodeLine) {
+        f.setLeftMargin(f.leftMargin() + 12);
+        f.setRightMargin(12);
+    }
+    return f;
+}
+
+QTextCharFormat blockCharFormat(const Block &b, const Style &style)
+{
+    if (b.kind == Block::Heading)
+        return headingCharFormat(b.heading);
+    if (b.kind == Block::CodeLine)
+        return codeCharFormat(style);
+    return {};
+}
+
+QList<Block> extract(const QTextBlock &first, const QTextBlock &last)
+{
+    QList<Block> out;
+    for (QTextBlock blk = first; blk.isValid(); blk = blk.next()) {
+        out.append(blockFrom(blk));
+        if (blk == last)
+            break;
+    }
+    return out;
+}
+
+QList<Block> extract(const QTextDocument *doc)
+{
+    return extract(doc->firstBlock(), doc->lastBlock());
+}
+
+void build(QTextCursor &c, const QList<Block> &blocks, const Style &style, bool reuseCurrentBlock)
+{
+    if (blocks.isEmpty())
+        return;
+    QVarLengthArray<QTextList *, 8> lists; // index = level - 1
+    const QTextBlock before = reuseCurrentBlock ? c.block().previous() : c.block();
+    const QTextBlock afterBlk = c.block().next();
+    bool contiguousFromStart = true;
+
+    for (int i = 0; i < blocks.size(); ++i) {
+        const Block &b = blocks[i];
+        const QTextBlockFormat bf = blockFormat(b, style);
+        const QTextCharFormat cf = blockCharFormat(b, style);
+        if (i == 0 && reuseCurrentBlock) {
+            if (QTextList *l = c.currentList())
+                l->remove(c.block());
+            c.setBlockFormat(bf);
+            c.setBlockCharFormat(cf);
+        } else {
+            c.insertBlock(bf, cf);
+        }
+        if (b.kind == Block::ListItem) {
+            const int L = qBound(1, b.level, 9);
+            if (lists.size() > L)
+                lists.resize(L);
+            while (lists.size() < L)
+                lists.append(nullptr);
+            QTextList *&lst = lists[L - 1];
+            if (lst && isOrderedStyle(lst->format().style()) == b.ordered) {
+                lst->add(c.block());
+            } else {
+                QTextList *adj = !lst && contiguousFromStart ? adjacentList(before, L, b.ordered, false) : nullptr;
+                if (adj) {
+                    adj->add(c.block());
+                    lst = adj;
+                } else {
+                    QTextListFormat lf;
+                    lf.setStyle(QTextListFormat::Style(b.ordered ? int(QTextListFormat::ListDecimal) : bulletStyleForLevel(L)));
+                    lf.setIndent(L);
+#if QT_VERSION >= QT_VERSION_CHECK(6, 6, 0)
+                    if (b.ordered && b.number != 1)
+                        lf.setStart(b.number);
+#endif
+                    lst = c.createList(lf);
+                }
+            }
+        } else {
+            lists.clear();
+            contiguousFromStart = false;
+        }
+        for (const Run &r : b.runs)
+            c.insertText(r.text, runFormat(r, cf, style));
+    }
+
+    // Join a list that continues right after the inserted range.
+    if (afterBlk.isValid()) {
+        if (QTextList *nextL = afterBlk.textList()) {
+            const int lvl = nextL->format().indent();
+            if (lvl >= 1 && lvl <= lists.size() && lists[lvl - 1] && lists[lvl - 1] != nextL
+                && isOrderedStyle(lists[lvl - 1]->format().style()) == isOrderedStyle(nextL->format().style())) {
+                QTextList *into = lists[lvl - 1];
+                QList<QTextBlock> items;
+                for (int k = 0; k < nextL->count(); ++k)
+                    items.append(nextL->item(k));
+                for (const QTextBlock &it : items)
+                    into->add(it);
+            }
+        }
+    }
+}
+
+void load(QTextDocument *doc, QStringView markdown, const Style &style)
+{
+    const bool undo = doc->isUndoRedoEnabled();
+    doc->setUndoRedoEnabled(false);
+    doc->clear();
+    QTextCursor c(doc);
+    QList<Block> blocks = parse(markdown);
+    if (blocks.isEmpty())
+        blocks.append(Block());
+    build(c, blocks, style, true);
+    doc->setUndoRedoEnabled(undo);
+    doc->setModified(false);
+}
+
+QString save(const QTextDocument *doc)
+{
+    return serialize(extract(doc));
+}
+
+void replaceBlocks(QTextDocument *doc, int firstBlock, int lastBlock, const QList<Block> &blocks, const Style &style)
+{
+    const QTextBlock first = doc->findBlockByNumber(firstBlock);
+    const QTextBlock last = doc->findBlockByNumber(lastBlock);
+    if (!first.isValid() || !last.isValid())
+        return;
+    QTextCursor c(doc);
+    const QTextBlock prev = first.previous();
+    if (prev.isValid()) {
+        // Remove from the end of the previous block so the block after the
+        // range keeps its own format.
+        c.setPosition(prev.position() + prev.length() - 1);
+        c.setPosition(last.position() + last.length() - 1, QTextCursor::KeepAnchor);
+        c.removeSelectedText();
+        build(c, blocks, style, false);
+    } else {
+        c.setPosition(first.position());
+        c.setPosition(last.position() + last.length() - 1, QTextCursor::KeepAnchor);
+        c.removeSelectedText();
+        build(c, blocks.isEmpty() ? QList<Block>{Block()} : blocks, style, true);
+    }
+}
+
+} // namespace md

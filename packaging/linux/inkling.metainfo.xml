@@ -1,0 +1,18 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<component type="desktop-application">
+  <id>inkling</id>
+  <metadata_license>CC0-1.0</metadata_license>
+  <project_license>MIT</project_license>
+  <name>Inkling</name>
+  <summary>Fast, tabbed notepad that never loses what you write</summary>
+  <summary xml:lang="es">Bloc de notas rápido, con pestañas, que nunca pierde lo que escribes</summary>
+  <description>
+    <p>Inkling is a native notepad with tabs, Markdown formatting while you type,
+    unlimited undo, version history and a session that survives restarts and power cuts.</p>
+  </description>
+  <launchable type="desktop-id">inkling.desktop</launchable>
+  <provides><binary>inkling</binary></provides>
+  <categories><category>Utility</category><category>TextEditor</category></categories>
+  <releases><release version="1.2.5" date="2026-10-30"/><release version="1.2.4" date="2026-10-25"/><release version="1.2.3" date="2026-10-24"/><release version="1.2.2" date="2026-10-24"/><release version="1.2.1" date="2026-10-24"/><release version="1.2.0" date="2026-10-23"/><release version="1.1.0" date="2026-10-23"/><release version="1.0.0" date="2026-10-22"/></releases>
+  <content_rating type="oars-1.1"/>
+</component>

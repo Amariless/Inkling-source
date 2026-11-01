@@ -1,0 +1,51 @@
+name: build
+
+on:
+  push:
+    branches: ['**'] # tags go through release.yml
+  pull_request:
+  workflow_dispatch:
+
+jobs:
+  linux:
+    runs-on: ubuntu-22.04   # old glibc => the AppImage runs on more distros
+    steps:
+      - uses: actions/checkout@v4
+      - uses: jurplel/install-qt-action@v4
+        with:
+          version: '6.8.3'
+          modules: 'qtwaylandcompositor'
+          cache: true
+      - name: Dependencies
+        run: sudo apt-get update && sudo apt-get install -y ninja-build libhunspell-dev libfuse2 libxkbcommon-x11-0 libxcb-cursor0
+      - name: Build and test
+        run: |
+          cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release -DINKLING_TESTS=ON
+          cmake --build build
+          QT_QPA_PLATFORM=offscreen ctest --test-dir build --output-on-failure
+      - name: AppImage
+        run: WORK=$PWD/build-appimage packaging/linux/build-appimage.sh
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Inkling-linux-AppImage
+          path: build-appimage/*.AppImage
+
+  windows:
+    runs-on: windows-2022
+    steps:
+      - uses: actions/checkout@v4
+      - uses: ilammy/msvc-dev-cmd@v1
+      - uses: jurplel/install-qt-action@v4
+        with:
+          version: '6.8.3'
+          arch: 'win64_msvc2022_64'
+          cache: true
+      - name: Build
+        shell: pwsh
+        run: |
+          choco install innosetup --no-progress -y
+          .\packaging\windows\build-windows.ps1 -QtDir "$env:QT_ROOT_DIR"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Inkling-windows
+          path: dist/

@@ -1,0 +1,21 @@
+[Desktop Entry]
+Type=Application
+Name=Inkling
+GenericName=Text Editor
+GenericName[es]=Editor de texto
+Comment=Fast, tabbed notepad that never loses what you write
+Comment[es]=Bloc de notas rápido, con pestañas, que nunca pierde lo que escribes
+Exec=inkling %F
+Icon=inkling
+Terminal=false
+StartupNotify=true
+StartupWMClass=inkling
+Categories=Utility;TextEditor;Qt;
+MimeType=text/plain;text/markdown;text/x-markdown;text/x-log;
+Keywords=notes;notepad;markdown;text;editor;notas;bloc;
+Actions=new-window;
+
+[Desktop Action new-window]
+Name=New window
+Name[es]=Nueva ventana
+Exec=inkling --new-window

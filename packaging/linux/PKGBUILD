@@ -1,0 +1,23 @@
+# Maintainer: Inkling
+# Builds Inkling from the source tree this file lives in:  makepkg -si
+pkgname=inkling
+pkgver=1.2.5
+pkgrel=1
+pkgdesc="Fast, tabbed notepad that never loses what you write"
+arch=('x86_64' 'aarch64')
+license=('MIT')
+depends=('qt6-base' 'hunspell')
+optdepends=('hunspell-es_any: Spanish spell checking'
+            'hunspell-en_us: English spell checking'
+            'qt6-translations: Spanish texts in standard dialogs')
+makedepends=('cmake' 'ninja')
+
+build() {
+    cmake -S "$startdir/../.." -B build -G Ninja \
+        -DCMAKE_BUILD_TYPE=Release -DCMAKE_INSTALL_PREFIX=/usr
+    cmake --build build
+}
+
+package() {
+    DESTDIR="$pkgdir" cmake --install build
+}

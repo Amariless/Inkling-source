@@ -1,0 +1,697 @@
+#include "editor.h"
+#include "mdcodec.h"
+#include "textops.h"
+#include "spell.h"
+#include "syntax.h"
+
+#include <QTemporaryDir>
+#include <QFile>
+#include <QSignalSpy>
+#include <QTextLayout>
+#include <QTextDocumentFragment>
+
+#include <QTest>
+#include <QScrollBar>
+#include <QClipboard>
+#include <QGuiApplication>
+#include <QMimeData>
+#include <QTextBlock>
+#include <QTextList>
+#include <QPlainTextDocumentLayout>
+
+class TestInkling : public QObject
+{
+    Q_OBJECT
+
+    md::Style style;
+    EditorConfig cfg;
+
+    QTextDocument *newDoc(const QString &md = {})
+    {
+        auto *d = new QTextDocument(this);
+        d->setDocumentMargin(20);
+        md::load(d, md, style);
+        return d;
+    }
+    RichEditor *newEditor(QTextDocument *d)
+    {
+        auto *e = new RichEditor(d);
+        e->applyConfig(cfg);
+        e->resize(500, 400);
+        e->show();
+        e->setFocus();
+        return e;
+    }
+    static void type(QWidget *w, const QString &s) { QTest::keyClicks(w, s); }
+    static void key(QWidget *w, Qt::Key k, Qt::KeyboardModifiers m = Qt::NoModifier) { QTest::keyClick(w, k, m); }
+
+private Q_SLOTS:
+    void initTestCase()
+    {
+        style.monoFamilies = {QStringLiteral("monospace")};
+        cfg.style = style;
+        cfg.font = QFont(QStringLiteral("Sans"), 11);
+    }
+
+    void roundTrip_data()
+    {
+        QTest::addColumn<QString>("text");
+        QTest::newRow("mixed") << QStringLiteral(
+            "# Título\nTexto **negrita** y *cursiva* y ~~tachado~~ y `code`.\n- uno\n- dos\n  - anidado\n"
+            "1. a\n2. b\n- [ ] tarea\n- [x] hecha\n> cita\n---\n```cpp\nint x;\n\n```\nfin [link](http://a.com) http://b.com");
+        QTest::newRow("escapes") << QStringLiteral("\\# no heading\n\\- no list\n1\\. no ol\na\\*b");
+        QTest::newRow("nested emphasis") << QStringLiteral("***bold italic*** **a *b* c**");
+        QTest::newRow("empty") << QString();
+        QTest::newRow("trailing newline") << QStringLiteral("linea\n");
+        QTest::newRow("ordered start") << QStringLiteral("3. tres\n4. cuatro");
+        QTest::newRow("deep list") << QStringLiteral("- a\n  - b\n    - c\n- d");
+        QTest::newRow("mixed nesting") << QStringLiteral("1. a\n   - b\n2. c");
+        QTest::newRow("quote list") << QStringLiteral("> - a\n> - b");
+        QTest::newRow("snake") << QStringLiteral("2 * 3 snake_case_name");
+        QTest::newRow("code with fence") << QStringLiteral("````\n```\n````");
+        QTest::newRow("image literal") << QStringLiteral("![alt](img.png)");
+        QTest::newRow("headings") << QStringLiteral("## Dos\n###### Seis");
+        QTest::newRow("link with emphasis") << QStringLiteral("[**neg** y normal](https://x.org/a_b)");
+    }
+    void roundTrip()
+    {
+        QFETCH(QString, text);
+        QTextDocument d;
+        md::load(&d, text, style);
+        QCOMPARE(md::save(&d), text);
+    }
+
+    void plainTextIsLiteral()
+    {
+        QTextDocument d;
+        md::load(&d, u"2 * 3 * 4", style);
+        QCOMPARE(d.toPlainText(), QStringLiteral("2 * 3 * 4"));
+    }
+
+    void typedHeading()
+    {
+        auto *d = newDoc();
+        auto *e = newEditor(d);
+        type(e, QStringLiteral("## Hola"));
+        QCOMPARE(d->firstBlock().blockFormat().headingLevel(), 2);
+        QCOMPARE(d->firstBlock().text(), QStringLiteral("Hola"));
+        key(e, Qt::Key_Return);
+        type(e, QStringLiteral("x"));
+        QCOMPARE(d->lastBlock().blockFormat().headingLevel(), 0);
+        QCOMPARE(md::save(d), QStringLiteral("## Hola\nx"));
+        delete e;
+    }
+
+    void typedListAndExit()
+    {
+        auto *d = newDoc();
+        auto *e = newEditor(d);
+        type(e, QStringLiteral("- a"));
+        key(e, Qt::Key_Return);
+        type(e, QStringLiteral("b"));
+        key(e, Qt::Key_Return);
+        key(e, Qt::Key_Return); // empty item leaves the list
+        type(e, QStringLiteral("c"));
+        QCOMPARE(md::save(d), QStringLiteral("- a\n- b\nc"));
+        delete e;
+    }
+
+    void undoRevertsAutoFormat()
+    {
+        auto *d = newDoc();
+        auto *e = newEditor(d);
+        type(e, QStringLiteral("- "));
+        QVERIFY(d->firstBlock().textList());
+        e->undo();
+        QVERIFY(!d->firstBlock().textList());
+        QCOMPARE(d->toPlainText(), QStringLiteral("- "));
+        delete e;
+    }
+
+    void undoIsPerWord()
+    {
+        auto *d = newDoc();
+        auto *e = newEditor(d);
+        type(e, QStringLiteral("hola mundo bonito"));
+        e->undo();
+        QCOMPARE(d->toPlainText(), QStringLiteral("hola mundo"));
+        e->undo();
+        QCOMPARE(d->toPlainText(), QStringLiteral("hola"));
+        delete e;
+    }
+
+    void inlineBold()
+    {
+        auto *d = newDoc();
+        auto *e = newEditor(d);
+        type(e, QStringLiteral("a **neg** b *it* `c` ~~s~~ fin"));
+        QCOMPARE(md::save(d), QStringLiteral("a **neg** b *it* `c` ~~s~~ fin"));
+        QCOMPARE(d->toPlainText(), QStringLiteral("a neg b it c s fin"));
+        delete e;
+    }
+
+    void typedLink()
+    {
+        auto *d = newDoc();
+        auto *e = newEditor(d);
+        type(e, QStringLiteral("ver [sitio](https://x.org) y https://y.org ok"));
+        QCOMPARE(d->toPlainText(), QStringLiteral("ver sitio y https://y.org ok"));
+        QCOMPARE(md::save(d), QStringLiteral("ver [sitio](https://x.org) y https://y.org ok"));
+        delete e;
+    }
+
+    void taskList()
+    {
+        auto *d = newDoc();
+        auto *e = newEditor(d);
+        type(e, QStringLiteral("[ ] comprar"));
+        key(e, Qt::Key_Return);
+        type(e, QStringLiteral("pan"));
+        QCOMPARE(md::save(d), QStringLiteral("- [ ] comprar\n- [ ] pan"));
+        delete e;
+    }
+
+    void checkboxClickTogglesOnce()
+    {
+        auto *d = newDoc(QStringLiteral("- [ ] tarea"));
+        auto *e = newEditor(d);
+        QTest::qWait(20);
+        const QRect r = e->QTextEdit::cursorRect(QTextCursor(d->firstBlock()));
+        QTest::mouseClick(e->viewport(), Qt::LeftButton, {}, QPoint(r.left() - r.height() / 2 - 4, r.center().y()));
+        QCOMPARE(md::save(d), QStringLiteral("- [x] tarea"));
+        delete e;
+    }
+
+    void tabNestsList()
+    {
+        auto *d = newDoc();
+        auto *e = newEditor(d);
+        type(e, QStringLiteral("- a"));
+        key(e, Qt::Key_Return);
+        key(e, Qt::Key_Tab);
+        type(e, QStringLiteral("b"));
+        key(e, Qt::Key_Return);
+        key(e, Qt::Key_Backtab);
+        type(e, QStringLiteral("c"));
+        QCOMPARE(md::save(d), QStringLiteral("- a\n  - b\n- c"));
+        delete e;
+    }
+
+    void backspaceRemovesBullet()
+    {
+        auto *d = newDoc(QStringLiteral("- a"));
+        auto *e = newEditor(d);
+        QTextCursor c(d->firstBlock());
+        e->setTextCursor(c);
+        key(e, Qt::Key_Backspace);
+        QCOMPARE(md::save(d), QStringLiteral("a"));
+        delete e;
+    }
+
+    void orderedContinues()
+    {
+        auto *d = newDoc();
+        auto *e = newEditor(d);
+        type(e, QStringLiteral("1. uno"));
+        key(e, Qt::Key_Return);
+        type(e, QStringLiteral("dos"));
+        QCOMPARE(md::save(d), QStringLiteral("1. uno\n2. dos"));
+        delete e;
+    }
+
+    void moveLinesKeepsFormat()
+    {
+        auto *d = newDoc(QStringLiteral("# T\n**a**\n- b"));
+        QTextCursor c(d->findBlockByNumber(1));
+        ops::moveLines(c, true, true, style);
+        QCOMPARE(md::save(d), QStringLiteral("**a**\n# T\n- b"));
+        ops::moveLines(c, false, true, style);
+        ops::moveLines(c, false, true, style);
+        QCOMPARE(md::save(d), QStringLiteral("# T\n- b\n**a**"));
+    }
+
+    void sortAndDuplicate()
+    {
+        auto *d = newDoc(QStringLiteral("c\na\nb"));
+        QTextCursor c(d);
+        ops::sortLines(c, ops::SortMode::Ascending, true, style);
+        QCOMPARE(md::save(d), QStringLiteral("a\nb\nc"));
+        QTextCursor c2(d->firstBlock());
+        ops::duplicateLines(c2, true, style);
+        QCOMPARE(md::save(d), QStringLiteral("a\na\nb\nc"));
+        ops::deleteLines(c2, true, style);
+        QCOMPARE(md::save(d), QStringLiteral("a\nb\nc"));
+    }
+
+    void fenceAndRule()
+    {
+        auto *d = newDoc();
+        auto *e = newEditor(d);
+        type(e, QStringLiteral("```js"));
+        key(e, Qt::Key_Return);
+        type(e, QStringLiteral("x = 1"));
+        key(e, Qt::Key_Return);
+        key(e, Qt::Key_Return); // empty last line leaves the block
+        type(e, QStringLiteral("---"));
+        key(e, Qt::Key_Return);
+        type(e, QStringLiteral("fin"));
+        QCOMPARE(md::save(d), QStringLiteral("```js\nx = 1\n```\n---\nfin"));
+        delete e;
+    }
+
+    void pasteHtmlIsSanitized()
+    {
+        QTextDocument tmp;
+        tmp.setHtml(QStringLiteral("<h1 style='color:red'>Hi</h1><p><span style='font-size:30pt'><b>bold</b> text</span></p><ul><li>x</li></ul>"));
+        QCOMPARE(md::serialize(md::extract(&tmp)), QStringLiteral("# Hi\n**bold** text\n- x"));
+    }
+
+    void plainListContinuation()
+    {
+        auto *d = new QTextDocument(this);
+        d->setDocumentLayout(new QPlainTextDocumentLayout(d));
+        auto *e = new PlainEditor(d);
+        e->applyConfig(cfg);
+        e->show();
+        type(e, QStringLiteral("- a"));
+        key(e, Qt::Key_Return);
+        type(e, QStringLiteral("b"));
+        key(e, Qt::Key_Return);
+        key(e, Qt::Key_Return);
+        type(e, QStringLiteral("9. x"));
+        key(e, Qt::Key_Return);
+        QCOMPARE(d->toPlainText(), QStringLiteral("- a\n- b\n9. x\n10. "));
+        delete e;
+    }
+
+    void spellHighlighting()
+    {
+        if (!SpellChecker::compiledIn())
+            QSKIP("built without Hunspell");
+        QTemporaryDir dir;
+        QFile aff(dir.filePath(QStringLiteral("xx_TEST.aff")));
+        QVERIFY(aff.open(QIODevice::WriteOnly));
+        aff.write("SET UTF-8\n");
+        aff.close();
+        QFile dic(dir.filePath(QStringLiteral("xx_TEST.dic")));
+        QVERIFY(dic.open(QIODevice::WriteOnly));
+        dic.write("3\nhola\nmundo\ncasa\n");
+        dic.close();
+        SpellChecker *sc = SpellChecker::instance();
+        sc->setExtraSearchPath(dir.path());
+        QVERIFY(sc->availableLanguages().contains(QStringLiteral("xx_TEST")));
+        QSignalSpy ready(sc, &SpellChecker::dictionariesChanged);
+        sc->setLanguages({QStringLiteral("xx_TEST")});
+        QTRY_VERIFY(sc->isReady());
+        QVERIFY(sc->check(QStringLiteral("hola")));
+        QVERIFY(!sc->check(QStringLiteral("holq")));
+        QVERIFY(sc->suggest(QStringLiteral("holq")).contains(QStringLiteral("hola")));
+
+        auto *d = newDoc(QStringLiteral("hola mundoo `codee` https://x.org"));
+        EditorConfig c = cfg;
+        c.spellcheck = true;
+        auto *e = new RichEditor(d);
+        e->applyConfig(c);
+        e->show();
+        QTest::qWait(20);
+        const QList<QTextLayout::FormatRange> fr = d->firstBlock().layout()->formats();
+        QCOMPARE(fr.size(), 1); // only "mundoo": code and URLs are skipped
+        QCOMPARE(fr.first().start, 5);
+        QCOMPARE(fr.first().length, 6);
+        // Highlighting must not count as an edit.
+        QVERIFY(!d->isModified());
+        delete e;
+    }
+
+    void centeredColumnFollowsWidth()
+    {
+        auto *d = newDoc(QStringLiteral("texto"));
+        EditorConfig c = cfg;
+        c.maxWidth = 600;
+        auto *e = new RichEditor(d);
+        e->applyConfig(c);
+        e->resize(800, 400);
+        e->show();
+        QTest::qWait(20);
+        const int small = e->viewport()->width();
+        e->resize(1600, 400);
+        QTest::qWait(20);
+        // Wider window: wider column (side margins capped at 20%), still centred.
+        QVERIFY(e->viewport()->width() > small);
+        QVERIFY(qAbs(e->viewport()->x() - (1600 - e->viewport()->width()) / 2) < 20);
+        delete e;
+    }
+
+    void shiftAndCtrlEnterInLists()
+    {
+        auto *d = newDoc();
+        auto *e = newEditor(d);
+        type(e, QStringLiteral("- a"));
+        key(e, Qt::Key_Return, Qt::ShiftModifier);
+        type(e, QStringLiteral("b"));
+        key(e, Qt::Key_Return, Qt::ControlModifier);
+        type(e, QStringLiteral("c"));
+        QCOMPARE(md::save(d), QStringLiteral("- a\n- b\nc"));
+        delete e;
+    }
+
+    void dashesMakeARuleAndBackspaceUndoesIt()
+    {
+        auto *d = newDoc();
+        auto *e = newEditor(d);
+        type(e, QStringLiteral("----"));
+        QVERIFY(ops::isRule(d->firstBlock()));
+        type(e, QStringLiteral("x"));
+        QCOMPARE(md::save(d), QStringLiteral("---\nx"));
+        key(e, Qt::Key_Left);
+        key(e, Qt::Key_Backspace);
+        QCOMPARE(d->toPlainText(), QStringLiteral("---x"));
+        QVERIFY(!ops::isRule(d->firstBlock()));
+        delete e;
+    }
+
+    void deleteAllClearsFormatting()
+    {
+        auto *d = newDoc(QStringLiteral("- a\n  - b\n    - c"));
+        auto *e = newEditor(d);
+        e->selectAll();
+        key(e, Qt::Key_Backspace);
+        QCOMPARE(d->blockCount(), 1);
+        QVERIFY(!d->firstBlock().textList());
+        type(e, QStringLiteral("x"));
+        QCOMPARE(md::save(d), QStringLiteral("x"));
+        delete e;
+    }
+
+    void placeholderOnlyOnPlainLine()
+    {
+        auto *d = newDoc();
+        EditorConfig c = cfg;
+        c.placeholder = QStringLiteral("hint");
+        auto *e = new RichEditor(d);
+        e->applyConfig(c);
+        QCOMPARE(e->placeholderText(), QStringLiteral("hint"));
+        type(e, QStringLiteral("# "));
+        QVERIFY(e->placeholderText().isEmpty());
+        delete e;
+    }
+
+    void syntaxLanguages()
+    {
+        QCOMPARE(syntax::languageName(syntax::findLanguage(u"cs")), QStringLiteral("C#"));
+        QCOMPARE(syntax::languageName(syntax::findLanguage(u"PY")), QStringLiteral("Python"));
+        QCOMPARE(syntax::languageName(syntax::findLanguage(u"{.js}")), QStringLiteral("JavaScript"));
+        QCOMPARE(syntax::languageName(syntax::findLanguage(u"python title=a.py")), QStringLiteral("Python"));
+        QCOMPARE(syntax::findLanguage(u"klingon"), -1);
+        QCOMPARE(syntax::displayName(u"klingon"), QStringLiteral("klingon"));
+        QVERIFY(syntax::languageCount() >= 25);
+    }
+
+    void syntaxSpans()
+    {
+        auto spans = [](const char *lang, const QString &line, int state = 0, int *next = nullptr) {
+            QList<syntax::Span> sp;
+            const int r = syntax::highlightLine(syntax::findLanguage(QString::fromLatin1(lang)), line, state, &sp);
+            if (next)
+                *next = r;
+            QHash<QString, int> m;
+            for (const syntax::Span &x : sp)
+                m.insert(line.mid(x.start, x.length), x.kind);
+            return m;
+        };
+        const auto cs = spans("csharp", QStringLiteral("int x = 255; // byte"));
+        QCOMPARE(cs.value(QStringLiteral("int")), int(syntax::Type));
+        QCOMPARE(cs.value(QStringLiteral("255")), int(syntax::Number));
+        QCOMPARE(cs.value(QStringLiteral("=")), int(syntax::Operator));
+        QCOMPARE(cs.value(QStringLiteral("// byte")), int(syntax::Comment));
+
+        const auto py = spans("python", QStringLiteral("def greet(name): return f\"hi {name}\""));
+        QCOMPARE(py.value(QStringLiteral("def")), int(syntax::Keyword));
+        QCOMPARE(py.value(QStringLiteral("greet")), int(syntax::Function));
+        QCOMPARE(py.value(QStringLiteral("f\"hi {name}\"")), int(syntax::String));
+
+        int st = 0;
+        spans("javascript", QStringLiteral("const s = `multi"), 0, &st);
+        QVERIFY(st != 0);
+        const auto js = spans("javascript", QStringLiteral("line` + 1"), st, &st);
+        QCOMPARE(js.value(QStringLiteral("line`")), int(syntax::String));
+        QCOMPARE(st, 0);
+
+        spans("cpp", QStringLiteral("/* open"), 0, &st);
+        QCOMPARE(spans("cpp", QStringLiteral("still */ int"), st, &st).value(QStringLiteral("still */")), int(syntax::Comment));
+
+        const auto html = spans("html", QStringLiteral("<a href=\"x\">t</a>"));
+        QCOMPARE(html.value(QStringLiteral("a")), int(syntax::Tag));
+        QCOMPARE(html.value(QStringLiteral("href")), int(syntax::Attribute));
+        QCOMPARE(html.value(QStringLiteral("\"x\"")), int(syntax::String));
+
+        const auto json = spans("json", QStringLiteral("{\"k\": 1, \"v\": true}"));
+        QCOMPARE(json.value(QStringLiteral("\"k\"")), int(syntax::Attribute));
+        QCOMPARE(json.value(QStringLiteral("1")), int(syntax::Number));
+        QCOMPARE(json.value(QStringLiteral("true")), int(syntax::Constant));
+
+        const auto css = spans("css", QStringLiteral("  color: #fff;"), 1 << 4);
+        QCOMPARE(css.value(QStringLiteral("color")), int(syntax::Attribute));
+        QCOMPARE(css.value(QStringLiteral("#fff")), int(syntax::Number));
+
+        const auto yaml = spans("yaml", QStringLiteral("name: Inkling # app"));
+        QCOMPARE(yaml.value(QStringLiteral("name")), int(syntax::Attribute));
+        QCOMPARE(yaml.value(QStringLiteral("# app")), int(syntax::Comment));
+    }
+
+    void codeBlockLanguage()
+    {
+        auto *d = newDoc(QStringLiteral("```python\ndef f():\n    return 1\n```"));
+        auto *h = new Highlighter(d);
+        const syntax::Palette pal = syntax::palette(true);
+        h->setOptions(false, pal);
+        const QTextBlock b = d->findBlockByNumber(1);
+        bool keyword = false;
+        for (const QTextLayout::FormatRange &r : b.layout()->formats())
+            keyword |= b.text().mid(r.start, r.length) == u"return" && r.format.foreground().color() == pal.colors[syntax::Keyword];
+        QVERIFY(keyword); // the second line knows the language of the first
+
+        ops::setCodeLanguage(d->firstBlock(), QStringLiteral("rust"));
+        QCOMPARE(md::save(d), QStringLiteral("```rust\ndef f():\n    return 1\n```"));
+        d->undo();
+        QCOMPARE(md::save(d), QStringLiteral("```python\ndef f():\n    return 1\n```"));
+        ops::setCodeLanguage(d->firstBlock(), QString());
+        QCOMPARE(md::save(d), QStringLiteral("```\ndef f():\n    return 1\n```"));
+        delete h;
+    }
+
+    void inlineCodeHasNoSquareBackground()
+    {
+        auto *d = newDoc(QStringLiteral("a `b` c"));
+        QTextCursor c(d);
+        c.setPosition(3);
+        QVERIFY(c.charFormat().boolProperty(md::InlineCodeProp));
+        QVERIFY(!c.charFormat().hasProperty(QTextFormat::BackgroundBrush));
+    }
+
+    void joiningAnEmptyListItemKeepsTheList()
+    {
+        auto *d = newDoc(QStringLiteral("- a\n- \nb"));
+        auto *e = newEditor(d);
+        e->setTextCursor(QTextCursor(d->findBlockByNumber(2)));
+        key(e, Qt::Key_Backspace);
+        QCOMPARE(md::save(d), QStringLiteral("- a\n- b"));
+        QVERIFY(e->textCursor().block().textList());
+        QCOMPARE(e->textCursor().positionInBlock(), 0);
+        delete e;
+
+        d = newDoc(QStringLiteral("- \nb")); // a list with one empty item
+        e = newEditor(d);
+        QTextCursor c(d->firstBlock());
+        e->setTextCursor(c);
+        key(e, Qt::Key_Delete);
+        QCOMPARE(md::save(d), QStringLiteral("- b"));
+        delete e;
+
+        d = newDoc(QStringLiteral("> cita\n> \n"));
+        e = newEditor(d);
+        e->setTextCursor(QTextCursor(d->lastBlock()));
+        key(e, Qt::Key_Backspace);
+        QCOMPARE(ops::quoteLevel(e->textCursor().block()), 1);
+        delete e;
+    }
+
+    void backspaceOnTheEmptyFirstLinePullsTheNextUp()
+    {
+        auto *d = newDoc(QStringLiteral("\n\n\n# Hola\ntexto"));
+        auto *e = newEditor(d);
+        e->setTextCursor(QTextCursor(d));
+        for (int i = 0; i < 3; ++i)
+            key(e, Qt::Key_Backspace);
+        QCOMPARE(md::save(d), QStringLiteral("# Hola\ntexto"));
+        key(e, Qt::Key_Backspace); // a heading at the top turns into a paragraph
+        key(e, Qt::Key_Backspace); // and then nothing more happens
+        QCOMPARE(md::save(d), QStringLiteral("Hola\ntexto"));
+        delete e;
+
+        auto *pd = new QTextDocument(this);
+        pd->setDocumentLayout(new QPlainTextDocumentLayout(pd));
+        pd->setPlainText(QStringLiteral("\n\nHola"));
+        auto *pe = new PlainEditor(pd);
+        pe->show();
+        pe->setTextCursor(QTextCursor(pd));
+        key(pe, Qt::Key_Backspace);
+        key(pe, Qt::Key_Backspace);
+        key(pe, Qt::Key_Backspace);
+        QCOMPARE(pd->toPlainText(), QStringLiteral("Hola"));
+        delete pe;
+    }
+
+    void arrowsAtTheEdgesJumpToTheEnds()
+    {
+        auto *d = newDoc(QStringLiteral("primera linea\nsegunda\nultima linea"));
+        auto *e = newEditor(d);
+        QTextCursor c(d);
+        c.setPosition(5);
+        e->setTextCursor(c);
+        key(e, Qt::Key_Up);
+        QCOMPARE(e->textCursor().position(), 0);
+        c.setPosition(d->lastBlock().position() + 3);
+        e->setTextCursor(c);
+        key(e, Qt::Key_Down, Qt::ShiftModifier);
+        QCOMPARE(e->textCursor().position(), d->characterCount() - 1);
+        QCOMPARE(e->textCursor().anchor(), d->lastBlock().position() + 3);
+        c.setPosition(d->findBlockByNumber(1).position() + 2);
+        e->setTextCursor(c);
+        key(e, Qt::Key_Up); // a normal move in the middle
+        QCOMPARE(e->textCursor().block().blockNumber(), 0);
+        delete e;
+    }
+
+    void wrapWidthFollowsMarginsWhileHidden()
+    {
+        auto *d = newDoc(QStringLiteral("palabra ").repeated(300));
+        EditorConfig c = cfg;
+        c.maxWidth = 600;
+        auto *e = new RichEditor(d);
+        e->applyConfig(c);
+        e->resize(1400, 500); // margins change before the first show
+        e->show();
+        QTest::qWait(20);
+        QCOMPARE(qRound(d->pageSize().width()), e->viewport()->width());
+        delete e;
+    }
+
+    void copyPasteAddsNoLines()
+    {
+        struct Case { const char *doc; int from, to, at; const char *expect; };
+        const Case cases[] = {
+            {"hola mundo\notra linea", 0, 4, 15, "hola mundo\notrahola linea"},
+            {"hola mundo\notra linea", 0, 10, 22, "hola mundo\notra lineahola mundo"},
+            {"hola **mundo**\nfin", 5, 10, 14, "hola **mundo**\nfin**mundo**"},
+            {"# Titulo\nfin", 2, 6, 10, "# Titulo\nfintulo"},
+            {"```\ncodigo\n```\nfin", 0, 3, 10, "```\ncodigo\n```\nfincod"},
+        };
+        for (const Case &k : cases) {
+            auto *d = newDoc(QString::fromUtf8(k.doc));
+            auto *e = newEditor(d);
+            QTextCursor c(d);
+            c.setPosition(k.from);
+            c.setPosition(k.to, QTextCursor::KeepAnchor);
+            e->setTextCursor(c);
+            e->copy();
+            c.setPosition(qMin(k.at, d->characterCount() - 1));
+            e->setTextCursor(c);
+            e->paste();
+            QCOMPARE(md::save(d), QString::fromUtf8(k.expect));
+            delete e;
+        }
+    }
+
+    void pasteDropsStrayLineBreaks()
+    {
+        auto pasteAt = [this](const QString &doc, int at, QMimeData *m) {
+            auto *d = newDoc(doc);
+            auto *e = newEditor(d);
+            QTextCursor c(d);
+            c.setPosition(at);
+            e->setTextCursor(c);
+            QGuiApplication::clipboard()->setMimeData(m);
+            e->paste();
+            const QString out = md::save(d);
+            delete e;
+            return out;
+        };
+        auto html = [](const char *h) {
+            auto *m = new QMimeData;
+            m->setHtml(QString::fromUtf8(h));
+            m->setText(QStringLiteral("hola"));
+            return m;
+        };
+        auto mdata = [](const char *t) {
+            auto *m = new QMimeData;
+            m->setText(QString::fromUtf8(t));
+            m->setData(QStringLiteral("text/markdown"), t);
+            return m;
+        };
+        auto plain = [](const char *t) {
+            auto *m = new QMimeData;
+            m->setText(QString::fromUtf8(t));
+            return m;
+        };
+        // A copied line with its break: mid-line and on an empty line it stays inline...
+        QCOMPARE(pasteAt(QStringLiteral("otra linea"), 4, mdata("hola mundo\n")), QStringLiteral("otrahola mundo linea"));
+        QCOMPARE(pasteAt(QStringLiteral("a\n\nb"), 2, mdata("hola\n")), QStringLiteral("a\nhola\nb"));
+        // ...and at the start of a line it is a whole line above.
+        QCOMPARE(pasteAt(QStringLiteral("otra linea"), 0, mdata("hola\n")), QStringLiteral("hola\notra linea"));
+        QCOMPARE(pasteAt(QStringLiteral("otra linea"), 4, plain("hola\n")), QStringLiteral("otrahola linea"));
+        // Web pages wrapping the text in <br>s.
+        QCOMPARE(pasteAt(QStringLiteral("otra linea"), 4, html("<br>hola<br>")), QStringLiteral("otrahola linea"));
+        QCOMPARE(pasteAt(QStringLiteral("otra linea"), 4, html("<p>uno</p><p>dos</p>")), QStringLiteral("otrauno\ndos linea"));
+    }
+
+    void tripleClickSelectsOnlyTheLine()
+    {
+        auto *d = newDoc(QStringLiteral("hola mundo\notra linea"));
+        auto *e = newEditor(d);
+        const QPoint p = e->QTextEdit::cursorRect(QTextCursor(d)).center() + QPoint(20, 0);
+        QTest::mouseDClick(e->viewport(), Qt::LeftButton, Qt::NoModifier, p);
+        QTest::mouseClick(e->viewport(), Qt::LeftButton, Qt::NoModifier, p);
+        QCOMPARE(e->textCursor().selectedText(), QStringLiteral("hola mundo"));
+        QCOMPARE(e->textCursor().block().blockNumber(), 0); // the caret stays on the line
+        delete e;
+    }
+
+    void rightClickAndMarginWheel()
+    {
+        auto *d = newDoc(QStringLiteral("linea\n").repeated(200));
+        EditorConfig c = cfg;
+        c.maxWidth = 300;
+        auto *e = new RichEditor(d);
+        e->applyConfig(c);
+        e->resize(900, 300);
+        e->show();
+        QTest::qWait(20);
+        QVERIFY(e->viewport()->x() > 50); // there are side margins
+        // A right press the viewport ignores used to bounce back and forth until the stack overflowed.
+        QMouseEvent press(QEvent::MouseButtonPress, QPointF(e->viewport()->width() / 2, 20), e->viewport()->mapToGlobal(QPointF(10, 20)),
+                          Qt::RightButton, Qt::RightButton, Qt::NoModifier);
+        QCoreApplication::sendEvent(e->viewport(), &press);
+        QMouseEvent marginPress(QEvent::MouseButtonPress, QPointF(10, 20), e->mapToGlobal(QPointF(10, 20)),
+                                Qt::RightButton, Qt::RightButton, Qt::NoModifier);
+        QCoreApplication::sendEvent(e, &marginPress);
+        // The wheel over a margin scrolls the text.
+        QWheelEvent wheel(QPointF(10, 100), e->mapToGlobal(QPointF(10, 100)), QPoint(), QPoint(0, -120), Qt::NoButton,
+                          Qt::NoModifier, Qt::NoScrollPhase, false);
+        QCoreApplication::sendEvent(e, &wheel);
+        QVERIFY(e->verticalScrollBar()->value() > 0);
+        delete e;
+    }
+
+    void caseChange()
+    {
+        auto *d = newDoc(QStringLiteral("hola **mundo** feliz"));
+        QTextCursor c(d);
+        c.select(QTextCursor::Document);
+        ops::changeCase(c, ops::CaseMode::Title);
+        QCOMPARE(md::save(d), QStringLiteral("Hola **Mundo** Feliz"));
+    }
+};
+
+QTEST_MAIN(TestInkling)
+#include "test_inkling.moc"
