@@ -15,8 +15,14 @@ fetch() { [ -f "$1" ] || { curl -fL -o "$1" "$2"; chmod +x "$1"; }; }
 fetch linuxdeploy-x86_64.AppImage https://github.com/linuxdeploy/linuxdeploy/releases/download/continuous/linuxdeploy-x86_64.AppImage
 fetch linuxdeploy-plugin-qt-x86_64.AppImage https://github.com/linuxdeploy/linuxdeploy-plugin-qt/releases/download/continuous/linuxdeploy-plugin-qt-x86_64.AppImage
 
-# Wayland and X11 platform plugins are both bundled.
-export EXTRA_PLATFORM_PLUGINS="libqwayland.so;libqxcb.so"
+# Wayland and X11 platform plugins are both bundled. The Wayland one is
+# libqwayland.so in recent Qt and libqwayland-{generic,egl}.so before that.
+QT_PLUGINS="$(qmake6 -query QT_INSTALL_PLUGINS 2>/dev/null || qmake -query QT_INSTALL_PLUGINS)"
+PLATFORMS="libqxcb.so"
+for p in libqwayland.so libqwayland-generic.so libqwayland-egl.so; do
+    if [ -f "$QT_PLUGINS/platforms/$p" ]; then PLATFORMS="$PLATFORMS;$p"; fi
+done
+export EXTRA_PLATFORM_PLUGINS="$PLATFORMS"
 export EXTRA_QT_MODULES="waylandcompositor"
 ./linuxdeploy-x86_64.AppImage --appdir AppDir \
     --desktop-file "$ROOT/packaging/linux/inkling.desktop" \
