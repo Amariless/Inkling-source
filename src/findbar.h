@@ -22,6 +22,7 @@ public:
     void setResult(int current, int total, bool invalid);
     void reposition();
     void updateIcons();
+    void retranslate();
 
 Q_SIGNALS:
     void changed();
@@ -35,7 +36,7 @@ protected:
     bool eventFilter(QObject *o, QEvent *e) override;
 
 private:
-    QToolButton *tool(int icon, const QString &tip, bool checkable);
+    QToolButton *tool(int icon, bool checkable);
 
     QLineEdit *m_find;
     QLineEdit *m_replace;

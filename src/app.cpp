@@ -8,6 +8,7 @@
 #include "session.h"
 #include "spell.h"
 #include "theme.h"
+#include "updates.h"
 
 #include <QCryptographicHash>
 #include <QDateTime>
@@ -117,6 +118,11 @@ bool App::start(const QStringList &files, bool newWindowRequested)
     });
 
     m_session = new Session(this);
+    m_updates = new Updates(this);
+    connect(m_updates, &Updates::available, this, [this] {
+        for (MainWindow *w : std::as_const(m_windows))
+            w->updateNotice();
+    });
     m_session->setLayoutProvider([this] { return layoutJson(); });
 
     m_watcher = new QFileSystemWatcher(this);
@@ -169,6 +175,21 @@ bool App::start(const QStringList &files, bool newWindowRequested)
 
     startServer();
     installSignalHandlers();
+    // Once shortly after starting and then once a day. Never from the tests
+    // or the screenshot runs.
+    if (platformName() != u"offscreen" && qEnvironmentVariableIsEmpty("INKLING_SCREENSHOT")) {
+        auto *daily = new QTimer(this);
+        daily->setInterval(24 * 3600 * 1000);
+        connect(daily, &QTimer::timeout, this, [this] {
+            if (cfg().checkUpdates && !m_updates->hasUpdate())
+                m_updates->check();
+        });
+        daily->start();
+        QTimer::singleShot(5000, this, [this] {
+            if (cfg().checkUpdates)
+                m_updates->check();
+        });
+    }
     connect(this, &QGuiApplication::commitDataRequest, this, [this](QSessionManager &) {
         // Logging out or shutting down: persist everything, ask nothing, and
         // keep the windows in the session even if the system closes them.
@@ -849,6 +870,7 @@ EditorConfig App::editorConfig() const
     c.tabWidth = s.tabWidth;
     c.useSpaces = s.useSpaces;
     c.wordWrap = s.wordWrap;
+    c.lineNumbers = s.lineNumbers;
     c.highlightLine = s.highlightLine;
     c.maxWidth = s.limitWidth ? s.maxWidth : 0;
     c.cursorWidth = s.cursorWidth;
@@ -911,6 +933,8 @@ void App::applySettings()
     s.save();
     m_applied = s;
 
+    if (old.language != s.language)
+        retranslate();
     if (old.theme != s.theme || old.themeLight != s.themeLight || old.themeDark != s.themeDark || old.accent != s.accent
         || old.uiFontSize != s.uiFontSize)
         applyTheme();
@@ -943,6 +967,27 @@ void App::applySettings()
     }
     for (MainWindow *w : std::as_const(m_windows))
         w->applySettings();
+}
+
+void App::retranslate()
+{
+    i18n::install();
+    for (MainWindow *w : std::as_const(m_windows))
+        w->retranslate();
+    if (m_prefs) {
+        // Rebuilt in the new language on the page it was showing. Deferred:
+        // the change comes from one of its own controls.
+        const QPointer<PreferencesDialog> old = m_prefs;
+        m_prefs = nullptr;
+        QTimer::singleShot(0, this, [this, old] {
+            if (!old)
+                return;
+            QWidget *parent = old->parentWidget();
+            const int page = old->currentPage();
+            old->close();
+            showPreferences(parent, page);
+        });
+    }
 }
 
 void App::showPreferences(QWidget *parent, int page)

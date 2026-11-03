@@ -5,9 +5,11 @@
 #include "document.h"
 #include "editor.h"
 #include "mainwindow.h"
+#include "preferences.h"
 #include "session.h"
 #include "settings.h"
 #include "tabbar.h"
+#include "updates.h"
 
 #include <QFile>
 #include <QJsonDocument>
@@ -17,6 +19,10 @@
 #include <QTest>
 #include <QAction>
 #include <QScrollBar>
+#include <QMenuBar>
+#include <QApplication>
+#include <QFileInfo>
+#include <QToolButton>
 
 static QString readFile(const QString &path)
 {
@@ -303,6 +309,123 @@ private Q_SLOTS:
         QVERIFY(shortWidth < longWidth + 1);
         while (w->tabCount() > before)
             w->closeTab(w->tabCount() - 1);
+    }
+
+    void settingsSurviveARestart()
+    {
+        // The first group used to be written as [%General] and read back
+        // under another name, so it always came back with its defaults.
+        Settings &s = cfg();
+        const Settings before = s;
+        s.language = QStringLiteral("de");
+        s.closedMax = 33;
+        s.save();
+        Settings loaded;
+        loaded.load();
+        QCOMPARE(loaded.language, QStringLiteral("de"));
+        QCOMPARE(loaded.closedMax, 33);
+        s = before;
+        s.save();
+    }
+
+    void languageChangesAtOnce()
+    {
+        MainWindow *w = win();
+        auto menuTitle = [w] { return w->findChild<QMenuBar *>()->actions().value(0)->text(); };
+        cfg().language = QStringLiteral("es");
+        inkApp()->applySettings();
+        QCOMPARE(menuTitle(), QStringLiteral("&Archivo"));
+        QCOMPARE(w->findChild<QAction *>(QStringLiteral("file.newTab"))->text(), QStringLiteral("Nueva pestaña"));
+        cfg().language = QStringLiteral("en");
+        inkApp()->applySettings();
+        QCOMPARE(menuTitle(), QStringLiteral("&File"));
+        QCOMPARE(w->findChild<QAction *>(QStringLiteral("file.newTab"))->text(), QStringLiteral("New tab"));
+        // Every menu still works after the rebuild.
+        QVERIFY(w->findChild<QMenuBar *>()->actions().size() >= 5);
+        const QList<QPair<QString, QString>> others{{QStringLiteral("pt"), QStringLiteral("Nova aba")},
+                                                    {QStringLiteral("fr"), QStringLiteral("Nouvel onglet")},
+                                                    {QStringLiteral("de"), QStringLiteral("Neuer Tab")},
+                                                    {QStringLiteral("it"), QStringLiteral("Nuova scheda")}};
+        for (const auto &[code, text] : others) {
+            cfg().language = code;
+            inkApp()->applySettings();
+            QCOMPARE(w->findChild<QAction *>(QStringLiteral("file.newTab"))->text(), text);
+        }
+
+        // An open Preferences window is rebuilt in the new language, on the same page.
+        inkApp()->showPreferences(w, 4);
+        cfg().language = QStringLiteral("es");
+        inkApp()->applySettings();
+        QTRY_VERIFY([] {
+            for (QWidget *t : QApplication::topLevelWidgets())
+                if (auto *p = qobject_cast<PreferencesDialog *>(t); p && p->isVisible() && p->windowTitle() == u"Preferencias")
+                    return p->currentPage() == 4;
+            return false;
+        }());
+        for (QWidget *t : QApplication::topLevelWidgets())
+            if (qobject_cast<PreferencesDialog *>(t))
+                t->close();
+        cfg().language = QStringLiteral("en");
+        inkApp()->applySettings();
+    }
+
+    void versionsCompare()
+    {
+        QVERIFY(Updates::isNewer(QStringLiteral("v1.0.1"), QStringLiteral("1.0.0")));
+        QVERIFY(Updates::isNewer(QStringLiteral("1.10.0"), QStringLiteral("1.9.9")));
+        QVERIFY(Updates::isNewer(QStringLiteral("v2"), QStringLiteral("1.9")));
+        QVERIFY(!Updates::isNewer(QStringLiteral("v1.0.0"), QStringLiteral("1.0.0")));
+        QVERIFY(!Updates::isNewer(QStringLiteral("1.0"), QStringLiteral("1.0.0")));
+        QVERIFY(!Updates::isNewer(QStringLiteral("v0.9.9"), QStringLiteral("1.0.0")));
+        QVERIFY(!Updates::isNewer(QStringLiteral("v1.0.0-beta"), QStringLiteral("1.0.0")));
+    }
+
+    void updateNoticeShows()
+    {
+        MainWindow *w = inkApp()->lastActiveWindow();
+        QVERIFY(w);
+        QToolButton *b = w->findChild<QToolButton *>(QStringLiteral("UpdateNotice"));
+        QVERIFY(b);
+        QVERIFY(!b->isVisibleTo(w));
+        if (qEnvironmentVariableIsEmpty("INKLING_NETWORK_TESTS"))
+            QSKIP("Set INKLING_NETWORK_TESTS=1 to ask GitHub");
+        const QString version = QCoreApplication::applicationVersion();
+        QCoreApplication::setApplicationVersion(QStringLiteral("0.0.1"));
+        inkApp()->updates()->check();
+        QTRY_VERIFY_WITH_TIMEOUT(b->isVisibleTo(w), 20000);
+        QCoreApplication::setApplicationVersion(version);
+        qInfo() << b->text() << inkApp()->updates()->url();
+    }
+
+    void switchingModeRenamesTheFileOnSave()
+    {
+        MainWindow *w = win();
+        const QString txt = dir + QStringLiteral("/lista.txt");
+        writeFile(txt, "uno\ndos\n");
+        inkApp()->openFiles({txt}, w);
+        Document *d = w->currentDoc();
+        QCOMPARE(d->mode, Document::Mode::Plain);
+        QAction *rich = w->findChild<QAction *>(QStringLiteral("format.richMode"));
+        rich->setChecked(false);
+        rich->trigger(); // toggles it on
+        QCOMPARE(d->mode, Document::Mode::Rich);
+        QVERIFY(d->isModified()); // so that saving it is offered
+        QVERIFY(w->saveDocument(d, false));
+        const QString md = dir + QStringLiteral("/lista.md");
+        QCOMPARE(d->path, md);
+        QVERIFY(QFileInfo::exists(md));
+        QVERIFY(!QFileInfo::exists(txt));
+        QCOMPARE(readFile(md), QStringLiteral("uno\ndos\n"));
+        QCOMPARE(Document::modeForPath(md, 10), Document::Mode::Rich);
+
+        // And back: Markdown to plain text becomes a .txt again.
+        rich->setChecked(true);
+        rich->trigger(); // toggles it off
+        QCOMPARE(d->mode, Document::Mode::Plain);
+        QVERIFY(w->saveDocument(d, false));
+        QCOMPARE(d->path, txt);
+        QVERIFY(!QFileInfo::exists(md));
+        w->closeTab(w->currentIndex());
     }
 
     void zzLeaveTwoWindows()

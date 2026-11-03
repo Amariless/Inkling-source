@@ -75,7 +75,7 @@ CommandPalette::CommandPalette(QWidget *parent)
     setObjectName(QStringLiteral("Palette"));
     setAttribute(Qt::WA_StyledBackground);
     m_edit = new QLineEdit(this);
-    m_edit->setPlaceholderText(tr("Type a command…"));
+    retranslate();
     m_list = new QListWidget(this);
     m_list->setFocusPolicy(Qt::NoFocus);
     m_list->setUniformItemSizes(true);
@@ -89,6 +89,11 @@ CommandPalette::CommandPalette(QWidget *parent)
     connect(m_list, &QListWidget::itemClicked, this, [this] { trigger(); });
     m_edit->installEventFilter(this);
     hide();
+}
+
+void CommandPalette::retranslate()
+{
+    m_edit->setPlaceholderText(tr("Type a command…"));
 }
 
 void CommandPalette::open(const QList<QAction *> &actions)

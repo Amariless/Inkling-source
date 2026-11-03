@@ -164,6 +164,8 @@ QCheckBox, QRadioButton { color: %text; spacing: 8px; }
 QSlider::groove:horizontal { height: 4px; background: %border; border-radius: 2px; }
 QSlider::handle:horizontal { width: 14px; height: 14px; margin: -5px 0; border-radius: 7px; background: %accent; }
 #Header { background: %chrome; }
+#UpdateNotice { color: %accent; padding: 3px 9px; border: 1px solid %accent; border-radius: 11px; font-weight: 600; }
+#UpdateNotice:hover { background: %hover; }
 #FormatBar { background: %editor; border-bottom: 1px solid %border; }
 #StatusBar { background: %chrome; border-top: 1px solid %border; }
 #StatusBar QToolButton { color: %muted; padding: 2px 8px; border-radius: 5px; }

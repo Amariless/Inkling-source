@@ -23,8 +23,12 @@ Remove-Item -Recurse -Force $dist -ErrorAction SilentlyContinue
 New-Item -ItemType Directory -Force $dist | Out-Null
 Copy-Item "$build\inkling.exe" $dist
 & "$QtDir\bin\windeployqt.exe" --release --no-quick-import --no-system-d3d-compiler --no-opengl-sw `
-    --no-compiler-runtime --skip-plugin-types generic,networkinformation,tls "$dist\inkling.exe"
-New-Item -ItemType Directory -Force "$dist\dictionaries" | Out-Null
+    --no-compiler-runtime --skip-plugin-types generic,networkinformation "$dist\inkling.exe"
+if ($HunspellDir) {
+    Copy-Item "$HunspellDir\bin\*.dll" $dist
+    & bash "$root/packaging/fetch-dictionaries.sh" "$dist/dictionaries"
+    if ($LASTEXITCODE -ne 0) { throw "Could not download the dictionaries" }
+}
 # The Visual C++ runtime goes next to the exe, so it runs on PCs without it.
 if ($env:VCToolsRedistDir) {
     Copy-Item "$env:VCToolsRedistDir\x64\Microsoft.VC*.CRT\*.dll" $dist

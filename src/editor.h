@@ -23,6 +23,7 @@ struct EditorConfig {
     bool useSpaces = false;
     bool wordWrap = true;
     bool highlightLine = true;
+    bool lineNumbers = false;  // plain text only
     int maxWidth = 0;          // px at 100% zoom, 0 = unlimited
     int cursorWidth = 2;
     bool autoFormat = true;
@@ -157,6 +158,17 @@ public:
     void removeLinkAtCursor();
     void insertMarkdown(const QString &markdown);
 
+    // Tables. Block-level formatting (headings, lists, quotes…) does not
+    // apply inside one; the window checks inTable() before offering it.
+    bool inTable() const;
+    void insertTable(int rows = 2, int columns = 3);
+    void tableInsertRow(bool below);
+    void tableInsertColumn(bool right);
+    void tableRemoveRow();
+    void tableRemoveColumn();
+    void tableRemove();
+    void tableAlignColumn(int align);
+
 protected:
     void keyPressEvent(QKeyEvent *e) override;
     void mousePressEvent(QMouseEvent *e) override;
@@ -180,6 +192,10 @@ protected:
 
 private:
     bool handleSpecialKey(QKeyEvent *e);
+    bool handleTableKey(QKeyEvent *e);
+    bool autoTable(QTextCursor &c);
+    class QTextTable *placeTable(QTextCursor c, const QList<md::Block> &rows);
+    void moveToCell(class QTextTable *t, int row, int column);
     void insertParagraph(QTextCursor &c);
     bool selectionIsWholeDocument() const;
     void clearWholeDocument();
@@ -255,5 +271,12 @@ protected:
     void showEvent(QShowEvent *e) override;
 
 private:
+    friend class LineNumbers;
     bool handleSpecialKey(QKeyEvent *e);
+    int gutterWidth() const;
+    void placeGutter();
+    void paintLineNumbers(QPaintEvent *e);
+
+    QWidget *m_gutter = nullptr;
+    int m_side = 0;
 };

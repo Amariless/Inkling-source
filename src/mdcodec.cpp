@@ -3,7 +3,9 @@
 #include <QTextBlock>
 #include <QTextCursor>
 #include <QTextDocument>
+#include <QRegularExpression>
 #include <QTextList>
+#include <QTextTable>
 #include <QVarLengthArray>
 #include <vector>
 
@@ -501,6 +503,135 @@ QString escapeLineStart(const QString &line)
     return r;
 }
 
+// --- tables ------------------------------------------------------------------
+
+// Splits "| a | b \\| c |" into its cells; the outer pipes are optional.
+QStringList splitTableRow(QStringView line)
+{
+    QStringView s = line.trimmed();
+    if (s.startsWith(u'|'))
+        s = s.mid(1);
+    if (s.endsWith(u'|') && !(s.size() >= 2 && s[s.size() - 2] == u'\\'))
+        s.chop(1);
+    QStringList cells;
+    QString cur;
+    for (qsizetype i = 0; i < s.size(); ++i) {
+        if (s[i] == u'\\' && i + 1 < s.size()) {
+            cur += s[i];
+            cur += s[++i];
+        } else if (s[i] == u'|') {
+            cells << cur.trimmed();
+            cur.clear();
+        } else {
+            cur += s[i];
+        }
+    }
+    cells << cur.trimmed();
+    return cells;
+}
+
+// "| --- | :---: | ---: |" under a header: the alignment of each column.
+bool isDelimiterRow(QStringView line, QList<int> *align)
+{
+    if (!line.contains(u'|') || !line.contains(u'-'))
+        return false;
+    align->clear();
+    for (const QString &c : splitTableRow(line)) {
+        if (c.isEmpty())
+            return false;
+        const bool left = c.startsWith(u':'), right = c.endsWith(u':');
+        const QStringView dashes = QStringView(c).mid(left ? 1 : 0, c.size() - (left ? 1 : 0) - (right ? 1 : 0));
+        if (dashes.isEmpty())
+            return false;
+        for (QChar ch : dashes)
+            if (ch != u'-')
+                return false;
+        align->append(left && right ? 2 : right ? 3 : left ? 1 : 0);
+    }
+    return true;
+}
+
+QList<Run> parseCell(const QString &raw)
+{
+    static const QRegularExpression br(QStringLiteral("<br\\s*/?>"), QRegularExpression::CaseInsensitiveOption);
+    QString t = raw;
+    t.replace(QStringLiteral("\\|"), QStringLiteral("|"));
+    QList<Run> runs;
+    const QStringList parts = t.split(br);
+    for (int i = 0; i < parts.size(); ++i) {
+        if (i > 0)
+            runs.append({QString(QChar::LineSeparator)});
+        runs += parseInline(parts[i]);
+    }
+    return runs;
+}
+
+QString cellText(const QList<Run> &runs)
+{
+    QStringList parts;
+    for (const QList<Run> &p : splitLines(runs))
+        parts << serializeInline(p);
+    QString t = parts.join(QStringLiteral("<br>"));
+    t.replace(u'|', QStringLiteral("\\|"));
+    return t;
+}
+
+Qt::Alignment cellAlignment(int align)
+{
+    return align == 2 ? Qt::AlignHCenter : align == 3 ? Qt::AlignRight : Qt::AlignLeft;
+}
+
+QList<Run> cellRuns(const QTextTableCell &cell, bool header)
+{
+    QList<Run> runs;
+    for (QTextBlock b = cell.firstCursorPosition().block(); b.isValid() && b.position() <= cell.lastPosition(); b = b.next()) {
+        if (!runs.isEmpty())
+            runs.append({QString(QChar::LineSeparator)});
+        for (auto it = b.begin(); !it.atEnd(); ++it) {
+            const QTextFragment fr = it.fragment();
+            if (!fr.isValid())
+                continue;
+            QString t = fr.text();
+            t.remove(QChar::ObjectReplacementCharacter);
+            if (t.isEmpty())
+                continue;
+            const QTextCharFormat cf = fr.charFormat();
+            int flags = 0;
+            if (isCodeFormat(cf))
+                flags |= Code;
+            if (!header && cf.fontWeight() >= QFont::DemiBold)
+                flags |= Bold;
+            if (cf.fontItalic())
+                flags |= Italic;
+            if (cf.fontStrikeOut())
+                flags |= Strike;
+            appendRun(runs, {t, flags, cf.isAnchor() ? cf.anchorHref() : QString()});
+        }
+    }
+    return runs;
+}
+
+// The rows of a table, or nothing when it has merged cells Markdown cannot write.
+QList<Block> tableRows(QTextTable *t)
+{
+    QList<Block> out;
+    for (int r = 0; r < t->rows(); ++r) {
+        Block b;
+        b.kind = Block::TableRow;
+        b.header = r == 0;
+        for (int k = 0; k < t->columns(); ++k) {
+            const QTextTableCell cell = t->cellAt(r, k);
+            if (cell.rowSpan() != 1 || cell.columnSpan() != 1)
+                return {};
+            b.cells << cellRuns(cell, r == 0);
+            if (r == 0)
+                b.align << cell.firstCursorPosition().blockFormat().intProperty(ColumnAlignProp);
+        }
+        out << b;
+    }
+    return out;
+}
+
 Block blockFrom(const QTextBlock &blk)
 {
     Block b;
@@ -567,6 +698,12 @@ QString Block::plainText() const
     QString s;
     for (const Run &r : runs)
         s += r.text;
+    for (const QList<Run> &cell : cells) {
+        if (!s.isEmpty())
+            s += u'\t';
+        for (const Run &r : cell)
+            s += r.text;
+    }
     return s;
 }
 
@@ -842,13 +979,15 @@ QList<Block> parse(QStringView text)
     };
     QVarLengthArray<Ctx, 8> stack;
     bool inCode = false, codeEmitted = false, lastWasList = false;
+    int tableCols = 0; // columns of the table being read, 0 = none
     QChar fenceCh;
     int fenceLen = 0, fenceIndent = 0;
     QString lang;
 
     qsizetype pos = 0;
     for (;;) {
-        const qsizetype nl = text.indexOf(u'\n', pos);
+        qsizetype nl = text.indexOf(u'\n', pos);
+        bool last = nl < 0;
         QStringView line = nl < 0 ? text.mid(pos) : text.mid(pos, nl - pos);
         if (line.endsWith(u'\r'))
             line.chop(1);
@@ -904,9 +1043,46 @@ QList<Block> parse(QStringView text)
             out.append(b);
             stack.clear();
             lastWasList = false;
+            tableCols = 0;
         } else {
             bool handled = false;
-            if (col < 4) {
+            if (tableCols > 0 && q == 0 && content.contains(u'|')) {
+                Block b;
+                b.kind = Block::TableRow;
+                QStringList cells = splitTableRow(content);
+                cells.resize(tableCols);
+                for (const QString &c : std::as_const(cells))
+                    b.cells << parseCell(c);
+                out.append(b);
+                handled = true;
+            } else {
+                tableCols = 0;
+            }
+            if (!handled && q == 0 && col < 4 && content.contains(u'|') && !last) {
+                // A header line followed by "| --- | --- |" starts a table.
+                const qsizetype nl2 = text.indexOf(u'\n', nl + 1);
+                QStringView next = nl2 < 0 ? text.mid(nl + 1) : text.mid(nl + 1, nl2 - nl - 1);
+                if (next.endsWith(u'\r'))
+                    next.chop(1);
+                QList<int> align;
+                const QStringList head = splitTableRow(content);
+                if (isDelimiterRow(next, &align) && align.size() == head.size()) {
+                    Block b;
+                    b.kind = Block::TableRow;
+                    b.header = true;
+                    b.align = align;
+                    for (const QString &c : head)
+                        b.cells << parseCell(c);
+                    out.append(b);
+                    tableCols = int(head.size());
+                    stack.clear();
+                    lastWasList = false;
+                    handled = true;
+                    nl = nl2; // the delimiter line is consumed
+                    last = nl < 0;
+                }
+            }
+            if (!handled && col < 4) {
                 QChar fc;
                 int fl;
                 QString info;
@@ -1005,7 +1181,7 @@ QList<Block> parse(QStringView text)
             }
         }
 
-        if (nl < 0)
+        if (last)
             break;
         pos = nl + 1;
     }
@@ -1098,6 +1274,50 @@ QString serialize(const QList<Block> &blocks)
             for (const QList<Run> &part : splitLines(b.runs))
                 lines << qp + escapeLineStart(serializeInline(part));
             break;
+        case Block::TableRow: {
+            // The rows up to the next header, padded so the pipes line up.
+            int j = i;
+            QList<QStringList> rows;
+            int cols = int(b.align.size());
+            while (j < blocks.size() && blocks[j].kind == Block::TableRow && (j == i || !blocks[j].header)) {
+                QStringList cells;
+                for (const QList<Run> &c : blocks[j].cells)
+                    cells << cellText(c);
+                cols = qMax(cols, int(cells.size()));
+                rows << cells;
+                ++j;
+            }
+            cols = qMax(cols, 1);
+            QList<int> width(cols, 3);
+            for (QStringList &r : rows) {
+                while (r.size() < cols)
+                    r << QString();
+                for (int k = 0; k < cols; ++k)
+                    width[k] = qMax(width[k], int(r[k].size()));
+            }
+            auto row = [&](const QStringList &cells) {
+                QString l = QStringLiteral("|");
+                for (int k = 0; k < cols; ++k)
+                    l += u' ' + cells[k].leftJustified(width[k]) + QStringLiteral(" |");
+                return l;
+            };
+            lines << row(rows[0]);
+            QString delim = QStringLiteral("|");
+            for (int k = 0; k < cols; ++k) {
+                const int a = b.align.value(k);
+                const int w = width[k];
+                QString d = a == 2 ? u':' + QString(w - 2, u'-') + u':'
+                          : a == 3 ? QString(w - 1, u'-') + u':'
+                          : a == 1 ? u':' + QString(w - 1, u'-')
+                                   : QString(w, u'-');
+                delim += u' ' + d + QStringLiteral(" |");
+            }
+            lines << delim;
+            for (int r = 1; r < rows.size(); ++r)
+                lines << row(rows[r]);
+            i = j - 1;
+            break;
+        }
         }
     }
     return lines.join(u'\n');
@@ -1235,6 +1455,7 @@ QTextBlockFormat blockFormat(const Block &b, const Style &style)
             f.setMarker(b.task ? QTextBlockFormat::MarkerType::Checked : QTextBlockFormat::MarkerType::Unchecked);
         break;
     case Block::Paragraph:
+    case Block::TableRow:
         break;
     }
     if (b.quote > 0) {
@@ -1261,6 +1482,21 @@ QList<Block> extract(const QTextBlock &first, const QTextBlock &last)
 {
     QList<Block> out;
     for (QTextBlock blk = first; blk.isValid(); blk = blk.next()) {
+        if (QTextTable *t = tableAt(blk)) {
+            const QList<Block> rows = tableRows(t);
+            if (!rows.isEmpty()) {
+                // The whole table at once; carry on after its last cell.
+                out += rows;
+                const QTextBlock end = t->document()->findBlock(t->lastPosition());
+                const bool lastInside = last.position() >= t->firstPosition() && last.position() <= t->lastPosition();
+                blk = end;
+                if (lastInside)
+                    break;
+                if (blk == last)
+                    break;
+                continue;
+            }
+        }
         out.append(blockFrom(blk));
         if (blk == last)
             break;
@@ -1270,7 +1506,103 @@ QList<Block> extract(const QTextBlock &first, const QTextBlock &last)
 
 QList<Block> extract(const QTextDocument *doc)
 {
-    return extract(doc->firstBlock(), doc->lastBlock());
+    QList<Block> out = extract(doc->firstBlock(), doc->lastBlock());
+    // A table at the very start or end of the document always has an empty
+    // line before or after it in a QTextDocument; it is not part of the text.
+    const QTextBlock first = doc->firstBlock(), last = doc->lastBlock();
+    if (out.size() > 1 && first.length() <= 1 && tableAt(first.next()) && out.first().kind == Block::Paragraph
+        && out.first().runs.isEmpty() && out.first().quote == 0)
+        out.removeFirst();
+    if (out.size() > 1 && last.length() <= 1 && last.previous().isValid() && tableAt(last.previous()) && !tableAt(last)
+        && out.last().kind == Block::Paragraph && out.last().runs.isEmpty() && out.last().quote == 0)
+        out.removeLast();
+    return out;
+}
+
+QTextTable *tableAt(const QTextBlock &block)
+{
+    return block.isValid() ? QTextCursor(block).currentTable() : nullptr;
+}
+
+bool isTableHeaderLine(QStringView line, QStringList *cells)
+{
+    const QStringView t = line.trimmed();
+    if (t.size() < 3 || !t.startsWith(u'|') || !t.endsWith(u'|'))
+        return false;
+    const QStringList c = splitTableRow(t);
+    bool any = false;
+    for (const QString &x : c)
+        any |= !x.isEmpty();
+    if (!any)
+        return false;
+    if (cells)
+        *cells = c;
+    return true;
+}
+
+void formatTableCell(QTextTable *t, int row, int column, const Style &style)
+{
+    const QTextTableCell cell = t->cellAt(row, column);
+    if (!cell.isValid())
+        return;
+    const int align = t->cellAt(0, column).firstCursorPosition().blockFormat().intProperty(ColumnAlignProp);
+    QTextCharFormat cf;
+    if (row == 0) {
+        cf.setFontWeight(QFont::Bold);
+        QTextTableCellFormat cellf = cell.format().toTableCellFormat();
+        cellf.setBackground(QColor(128, 128, 128, 30));
+        QTextTableCell(cell).setFormat(cellf);
+    }
+    for (QTextBlock b = cell.firstCursorPosition().block(); b.isValid() && b.position() <= cell.lastPosition(); b = b.next()) {
+        QTextCursor c(b);
+        QTextBlockFormat bf = blockFormat(Block(), style);
+        bf.setAlignment(cellAlignment(align));
+        if (row == 0)
+            bf.setProperty(ColumnAlignProp, align);
+        c.setBlockFormat(bf);
+        c.setBlockCharFormat(cf);
+    }
+}
+
+QTextTable *insertTable(QTextCursor &c, const QList<Block> &rows, const Style &style)
+{
+    if (rows.isEmpty())
+        return nullptr;
+    int cols = int(rows.first().align.size());
+    for (const Block &r : rows)
+        cols = qMax(cols, int(r.cells.size()));
+    cols = qMax(cols, 1);
+    QTextTableFormat tf;
+    tf.setBorder(1);
+    tf.setBorderStyle(QTextFrameFormat::BorderStyle_Solid);
+    tf.setBorderBrush(QColor(128, 128, 128, 110));
+    tf.setBorderCollapse(true);
+    tf.setCellPadding(6);
+    tf.setCellSpacing(0);
+    tf.setHeaderRowCount(1);
+    tf.setTopMargin(6);
+    tf.setBottomMargin(6);
+    QTextTable *t = c.insertTable(int(rows.size()), cols, tf);
+    for (int k = 0; k < cols; ++k) {
+        QTextCursor h = t->cellAt(0, k).firstCursorPosition();
+        QTextBlockFormat bf = h.blockFormat();
+        bf.setProperty(ColumnAlignProp, rows.first().align.value(k));
+        h.setBlockFormat(bf);
+    }
+    for (int r = 0; r < rows.size(); ++r) {
+        for (int k = 0; k < cols; ++k) {
+            formatTableCell(t, r, k, style);
+            QTextCursor cc = t->cellAt(r, k).firstCursorPosition();
+            const QTextCharFormat base = cc.blockCharFormat();
+            for (const Run &run : rows[r].cells.value(k)) {
+                if (run.text == QString(QChar::LineSeparator))
+                    cc.insertText(run.text, base);
+                else
+                    cc.insertText(run.text, runFormat(run, base, style));
+            }
+        }
+    }
+    return t;
 }
 
 void build(QTextCursor &c, const QList<Block> &blocks, const Style &style, bool reuseCurrentBlock)
@@ -1282,15 +1614,43 @@ void build(QTextCursor &c, const QList<Block> &blocks, const Style &style, bool 
     const QTextBlock afterBlk = c.block().next();
     bool contiguousFromStart = true;
 
+    bool reuse = reuseCurrentBlock; // the block under the cursor takes the next block
     for (int i = 0; i < blocks.size(); ++i) {
         const Block &b = blocks[i];
+        if (b.kind == Block::TableRow) {
+            // A table goes in right after the current block; the empty block
+            // Qt leaves after it takes whatever comes next.
+            int j = i + 1;
+            while (j < blocks.size() && blocks[j].kind == Block::TableRow && !blocks[j].header)
+                ++j;
+            if (reuse) {
+                if (QTextList *l = c.currentList())
+                    l->remove(c.block());
+                c.setBlockFormat(blockFormat(Block(), style));
+                c.setBlockCharFormat(QTextCharFormat());
+            }
+            c.movePosition(QTextCursor::EndOfBlock);
+            QTextTable *t = insertTable(c, blocks.mid(i, j - i), style);
+            c = t->lastCursorPosition();
+            c.movePosition(QTextCursor::NextBlock);
+            if (QTextList *l = c.currentList())
+                l->remove(c.block());
+            c.setBlockFormat(blockFormat(Block(), style));
+            c.setBlockCharFormat(QTextCharFormat());
+            reuse = true;
+            lists.clear();
+            contiguousFromStart = false;
+            i = j - 1;
+            continue;
+        }
         const QTextBlockFormat bf = blockFormat(b, style);
         const QTextCharFormat cf = blockCharFormat(b, style);
-        if (i == 0 && reuseCurrentBlock) {
+        if (reuse) {
             if (QTextList *l = c.currentList())
                 l->remove(c.block());
             c.setBlockFormat(bf);
             c.setBlockCharFormat(cf);
+            reuse = false;
         } else {
             c.insertBlock(bf, cf);
         }

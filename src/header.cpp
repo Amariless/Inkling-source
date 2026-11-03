@@ -156,6 +156,13 @@ Header::Header(QWidget *parent)
     m_menu->setSizePolicy(QSizePolicy::Maximum, QSizePolicy::Fixed);
 
     m_title = new DragArea(this, true);
+    m_update = new QToolButton(this);
+    m_update->setObjectName(QStringLiteral("UpdateNotice"));
+    m_update->setToolButtonStyle(Qt::ToolButtonTextBesideIcon);
+    m_update->setIconSize(QSize(14, 14));
+    m_update->setFocusPolicy(Qt::NoFocus);
+    m_update->setCursor(Qt::PointingHandCursor);
+    m_update->hide();
     m_min = new TitleButton(TitleButton::Minimize, this);
     m_max = new TitleButton(TitleButton::Maximize, this);
     m_close = new TitleButton(TitleButton::Close, this);
@@ -171,6 +178,8 @@ Header::Header(QWidget *parent)
     titleRow->addWidget(m_icon);
     titleRow->addWidget(m_menu, 0, Qt::AlignVCenter);
     titleRow->addWidget(m_title, 1);
+    titleRow->addWidget(m_update, 0, Qt::AlignVCenter);
+    titleRow->addSpacing(6);
     titleRow->addWidget(m_min);
     titleRow->addWidget(m_max);
     titleRow->addWidget(m_close);
@@ -201,6 +210,7 @@ Header::Header(QWidget *parent)
 void Header::updateIcons()
 {
     m_newTab->setIcon(icons::get(Icon::Plus, theme::current().text));
+    m_update->setIcon(icons::get(Icon::Update, theme::current().accent));
     update();
 }
 

@@ -64,6 +64,8 @@ QStringList SpellChecker::searchPaths() const
 #ifdef Q_OS_WIN
     p << QCoreApplication::applicationDirPath() + QStringLiteral("/share/hunspell");
 #else
+    // The AppImage and system installs keep the bundled ones in share/.
+    p << QCoreApplication::applicationDirPath() + QStringLiteral("/../share/inkling/dictionaries");
     p << QDir::homePath() + QStringLiteral("/.local/share/hunspell")
       << QStringLiteral("/usr/share/hunspell") << QStringLiteral("/usr/share/myspell")
       << QStringLiteral("/usr/share/myspell/dicts") << QStringLiteral("/usr/local/share/hunspell")

@@ -73,6 +73,7 @@ const QList<ActionDef> &all()
         {"format.quote", QT_TRANSLATE_NOOP("Inkling", "Quote"), "Ctrl+Shift+.", true},
         {"format.codeBlock", QT_TRANSLATE_NOOP("Inkling", "Code block"), "Ctrl+Shift+E", true},
         {"format.rule", QT_TRANSLATE_NOOP("Inkling", "Horizontal line"), ""},
+        {"format.table", QT_TRANSLATE_NOOP("Inkling", "Insert table"), ""},
         {"format.clear", QT_TRANSLATE_NOOP("Inkling", "Clear formatting"), "Ctrl+Space"},
         {"format.richMode", QT_TRANSLATE_NOOP("Inkling", "Formatted text (Markdown)"), "", true},
         // View
@@ -80,6 +81,7 @@ const QList<ActionDef> &all()
         {"view.zoomOut", QT_TRANSLATE_NOOP("Inkling", "Zoom out"), "Ctrl+-"},
         {"view.zoomReset", QT_TRANSLATE_NOOP("Inkling", "Reset zoom"), "Ctrl+0"},
         {"view.wordWrap", QT_TRANSLATE_NOOP("Inkling", "Word wrap"), "Alt+Z", true},
+        {"view.lineNumbers", QT_TRANSLATE_NOOP("Inkling", "Line numbers"), "", true},
         {"view.readingWidth", QT_TRANSLATE_NOOP("Inkling", "Reading margins"), "", true},
         {"view.formatBar", QT_TRANSLATE_NOOP("Inkling", "Formatting bar"), "", true},
         {"view.statusBar", QT_TRANSLATE_NOOP("Inkling", "Status bar"), "", true},
@@ -103,6 +105,7 @@ const QList<ActionDef> &all()
         {"tabs.9", QT_TRANSLATE_NOOP("Inkling", "Go to last tab"), "Alt+9"},
         // Help
         {"help.shortcuts", QT_TRANSLATE_NOOP("Inkling", "Keyboard shortcuts"), ""},
+        {"help.updates", QT_TRANSLATE_NOOP("Inkling", "Check for updates…"), ""},
         {"help.about", QT_TRANSLATE_NOOP("Inkling", "About Inkling"), ""},
     };
     return defs;

@@ -1,5 +1,5 @@
 ; Inno Setup script: produces dist\Inkling-Setup.exe from dist\Inkling
-#define AppVersion "1.2.5"
+#define AppVersion "1.0.0"
 
 [Setup]
 AppId={{6C1C5B0E-8D9B-4B8E-9A61-3E3B2A1F7A10}

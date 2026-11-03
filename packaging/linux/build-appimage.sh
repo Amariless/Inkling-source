@@ -10,6 +10,8 @@ mkdir -p "$WORK" && cd "$WORK"
 cmake -S "$ROOT" -B build -G Ninja -DCMAKE_BUILD_TYPE=Release -DCMAKE_INSTALL_PREFIX=/usr
 cmake --build build
 DESTDIR="$WORK/AppDir" cmake --install build
+# Spell checking dictionaries, found by the app in usr/share/inkling/dictionaries.
+"$ROOT/packaging/fetch-dictionaries.sh" "$WORK/AppDir/usr/share/inkling/dictionaries"
 
 fetch() { [ -f "$1" ] || { curl -fL -o "$1" "$2"; chmod +x "$1"; }; }
 fetch linuxdeploy-x86_64.AppImage https://github.com/linuxdeploy/linuxdeploy/releases/download/continuous/linuxdeploy-x86_64.AppImage

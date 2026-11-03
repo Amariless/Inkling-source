@@ -1,6 +1,6 @@
 cmake_minimum_required(VERSION 3.21)
 
-project(Inkling VERSION 1.2.5 DESCRIPTION "Fast, tabbed notepad" LANGUAGES CXX)
+project(Inkling VERSION 1.0.0 DESCRIPTION "Fast, tabbed notepad" LANGUAGES CXX)
 
 set(CMAKE_CXX_STANDARD 20)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
@@ -83,6 +83,7 @@ add_library(inkling_app STATIC
     src/dialogs.h src/dialogs.cpp
     src/framedialog.h src/framedialog.cpp
     src/winframe.h src/winframe.cpp
+    src/updates.h src/updates.cpp
 )
 target_link_libraries(inkling_app PUBLIC inkling_core Qt6::Widgets Qt6::Network Qt6::PrintSupport)
 target_compile_definitions(inkling_app PUBLIC INKLING_VERSION="${PROJECT_VERSION}")

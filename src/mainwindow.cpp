@@ -11,6 +11,7 @@
 #include "header.h"
 #include "historydialog.h"
 #include "icons.h"
+#include "updates.h"
 #include "outline.h"
 #include "session.h"
 #include "settings.h"
@@ -91,12 +92,12 @@ QHash<QString, Icon> actionIcons()
         {"format.code", Icon::Code}, {"format.link", Icon::Link}, {"format.bullets", Icon::ListBullet},
         {"format.numbers", Icon::ListNumber}, {"format.tasks", Icon::ListTask}, {"format.indent", Icon::Indent},
         {"format.outdent", Icon::Outdent}, {"format.quote", Icon::Quote}, {"format.codeBlock", Icon::CodeBlock},
-        {"format.rule", Icon::Rule}, {"format.clear", Icon::ClearFormat}, {"format.richMode", Icon::Markdown},
+        {"format.rule", Icon::Rule}, {"format.table", Icon::Table}, {"format.clear", Icon::ClearFormat}, {"format.richMode", Icon::Markdown},
         {"view.zoomIn", Icon::ZoomIn}, {"view.zoomOut", Icon::ZoomOut}, {"view.zoomReset", Icon::ZoomReset},
-        {"view.wordWrap", Icon::Wrap}, {"view.readingWidth", Icon::Indent}, {"view.outline", Icon::Outline},
+        {"view.wordWrap", Icon::Wrap}, {"view.lineNumbers", Icon::LineNumbers}, {"view.readingWidth", Icon::Indent}, {"view.outline", Icon::Outline},
         {"view.fullscreen", Icon::Fullscreen}, {"view.focus", Icon::Focus}, {"view.onTop", Icon::Pin},
         {"view.palette", Icon::Terminal}, {"tabs.next", Icon::TabNext}, {"tabs.prev", Icon::TabPrev},
-        {"tabs.pin", Icon::Pin}, {"help.shortcuts", Icon::Keyboard}, {"help.about", Icon::Info},
+        {"tabs.pin", Icon::Pin}, {"help.shortcuts", Icon::Keyboard}, {"help.about", Icon::Info}, {"help.updates", Icon::Update},
     };
     QHash<QString, Icon> out;
     for (const auto &p : list)
@@ -153,7 +154,9 @@ MainWindow::MainWindow()
     });
     connect(m_header, &Header::closeRequested, this, &QWidget::close);
     connect(m_header->newTabButton(), &QToolButton::clicked, this, &MainWindow::newTab);
-    m_header->newTabButton()->setToolTip(tr("New tab") + QStringLiteral(" (Ctrl+N)"));
+    connect(m_header->updateButton(), &QToolButton::clicked, this, [] {
+        QDesktopServices::openUrl(QUrl(inkApp()->updates()->url()));
+    });
     connect(m_header->tabArea(), &DragArea::doubleClicked, this, &MainWindow::newTab);
     connect(m_tabs, &QTabBar::currentChanged, this, &MainWindow::currentChanged);
     connect(m_tabs, &QTabBar::tabCloseRequested, this, [this](int i) { closeTab(i); });
@@ -206,7 +209,6 @@ MainWindow::MainWindow()
         if (Editor *e = currentEditor())
             e->setZoom(100);
     });
-    m_status->zoom()->setToolTip(tr("Zoom. Drag up or down to change it; click to go back to 100%."));
     connect(m_status->layout(), &QToolButton::clicked, this, [this] { act("view.readingWidth")->trigger(); });
     m_status->mode()->setPopupMode(QToolButton::DelayedPopup);
     connect(m_status->mode(), &QToolButton::clicked, this, [this] {
@@ -228,8 +230,9 @@ MainWindow::MainWindow()
     }
     m_status->eol()->setMenu(eolMenu);
     auto *encMenu = new QMenu(this);
-    QMenu *saveWith = encMenu->addMenu(tr("Save with encoding"));
-    QMenu *reopenWith = encMenu->addMenu(tr("Reopen with encoding"));
+    m_saveWith = encMenu->addMenu(QString());
+    m_reopenWith = encMenu->addMenu(QString());
+    QMenu *saveWith = m_saveWith, *reopenWith = m_reopenWith;
     const QList<QPair<Document::Enc, bool>> encs = {{Document::Enc::Utf8, false}, {Document::Enc::Utf8, true},
                                                      {Document::Enc::Utf16LE, true}, {Document::Enc::Utf16BE, true},
                                                      {Document::Enc::Latin1, false}, {Document::Enc::System, false}};
@@ -280,12 +283,62 @@ MainWindow::MainWindow()
     esc->setContext(Qt::WindowShortcut);
     connect(esc, &QShortcut::activated, this, &MainWindow::escape);
 
+    applyTexts();
     applySettings();
     themeChanged();
     updateChrome();
 }
 
 MainWindow::~MainWindow() = default;
+
+// Texts set once when the window is built, outside actions and menus.
+void MainWindow::applyTexts()
+{
+    m_header->newTabButton()->setToolTip(tr("New tab") + QStringLiteral(" (Ctrl+N)"));
+    m_status->zoom()->setToolTip(tr("Zoom. Drag up or down to change it; click to go back to 100%."));
+    m_saveWith->setTitle(tr("Save with encoding"));
+    m_reopenWith->setTitle(tr("Reopen with encoding"));
+    updateNotice();
+}
+
+void MainWindow::updateNotice()
+{
+    Updates *u = inkApp()->updates();
+    QToolButton *b = m_header->updateButton();
+    b->setVisible(u && u->hasUpdate());
+    if (!b->isVisible())
+        return;
+    b->setText(tr("Inkling %1").arg(u->latest()));
+    b->setToolTip(tr("A new version of Inkling is available. Click to open the download page."));
+}
+
+void MainWindow::retranslate()
+{
+    for (const ActionDef &def : actions::all())
+        if (QAction *a = act(def.id))
+            a->setText(tr(def.text));
+    applyShortcuts();
+    QMenuBar *mb = m_header->menuBar();
+    const QList<QMenu *> old = mb->findChildren<QMenu *>(Qt::FindDirectChildrenOnly);
+    mb->clear();
+    qDeleteAll(old);
+    buildMenus();
+    applyTexts();
+    m_find->retranslate();
+    m_palette->retranslate();
+    for (Document *d : documents())
+        updateTabText(d);
+    if (m_outline->isVisible())
+        m_outline->rebuild(currentEditor() ? currentEditor()->document() : nullptr);
+    if (m_find->isVisible())
+        runSearch(false, 0);
+    updateTitle();
+    updatePosition();
+    updateCounts();
+    updateFormatState();
+    updateStatusFile();
+    updateChrome();
+}
 
 // --- actions and menus ----------------------------------------------------------
 
@@ -359,7 +412,7 @@ void MainWindow::buildMenus()
     add(edit, {"edit.insertDate", "", "edit.preferences"});
 
     QMenu *format = mb->addMenu(tr("F&ormat"));
-    auto *headings = new QActionGroup(this);
+    auto *headings = new QActionGroup(format);
     for (const char *id : {"format.paragraph", "format.h1", "format.h2", "format.h3", "format.h4", "format.h5", "format.h6"})
         headings->addAction(act(id));
     add(format, {"format.paragraph", "format.h1", "format.h2", "format.h3"});
@@ -367,11 +420,11 @@ void MainWindow::buildMenus()
     add(more, {"format.h4", "format.h5", "format.h6"});
     add(format, {"", "format.bold", "format.italic", "format.strike", "format.code", "format.link", "",
                  "format.bullets", "format.numbers", "format.tasks", "format.indent", "format.outdent", "",
-                 "format.quote", "format.codeBlock", "format.rule", "", "format.clear", "", "format.richMode"});
+                 "format.quote", "format.codeBlock", "format.rule", "format.table", "", "format.clear", "", "format.richMode"});
 
     QMenu *view = mb->addMenu(tr("&View"));
     m_themeMenu = view->addMenu(tr("Theme"));
-    auto *themes = new QActionGroup(this);
+    auto *themes = new QActionGroup(m_themeMenu);
     auto addTheme = [&](const QString &id, const QString &name) {
         QAction *a = m_themeMenu->addAction(name);
         a->setCheckable(true);
@@ -390,12 +443,12 @@ void MainWindow::buildMenus()
         for (QAction *a : m_themeMenu->actions())
             a->setChecked(a->data().toString() == cfg().theme);
     });
-    add(view, {"", "edit.gotoLine", "", "view.zoomIn", "view.zoomOut", "view.zoomReset", "", "view.wordWrap", "view.readingWidth",
+    add(view, {"", "edit.gotoLine", "", "view.zoomIn", "view.zoomOut", "view.zoomReset", "", "view.wordWrap", "view.lineNumbers", "view.readingWidth",
                "view.formatBar", "view.statusBar",
                "view.outline", "", "view.fullscreen", "view.focus", "view.onTop", "", "view.palette"});
 
     QMenu *help = mb->addMenu(tr("&Help"));
-    add(help, {"view.palette", "help.shortcuts", "", "help.about"});
+    add(help, {"view.palette", "help.shortcuts", "", "help.updates", "help.about"});
 }
 
 void MainWindow::buildRecentMenu()
@@ -491,6 +544,12 @@ void MainWindow::onAction(const QString &id)
             runSearch(true, id == u"edit.findNext" ? 1 : -1);
     }
     else if (id == u"edit.gotoLine") gotoLine();
+    else if (id.startsWith(u"edit.") && r && r->inTable()
+             && QStringList{QStringLiteral("edit.duplicateLine"), QStringLiteral("edit.deleteLine"), QStringLiteral("edit.moveUp"),
+                            QStringLiteral("edit.moveDown"), QStringLiteral("edit.sortAsc"), QStringLiteral("edit.sortDesc"),
+                            QStringLiteral("edit.unique")}.contains(id)) {
+        // Line commands would take a table apart; inside one they do nothing.
+    }
     else if (id == u"edit.duplicateLine") withCursor([&](QTextCursor &c) { ops::duplicateLines(c, e->isRich(), st); });
     else if (id == u"edit.deleteLine") withCursor([&](QTextCursor &c) { ops::deleteLines(c, e->isRich(), st); });
     else if (id == u"edit.moveUp") withCursor([&](QTextCursor &c) { ops::moveLines(c, true, e->isRich(), st); });
@@ -506,6 +565,16 @@ void MainWindow::onAction(const QString &id)
 
     else if (id.startsWith(u"format.") && id != u"format.richMode") {
         if (!r || r->isReadOnly()) {
+            updateFormatState();
+            return;
+        }
+        static const QStringList blockLevel = {
+            QStringLiteral("format.paragraph"), QStringLiteral("format.h1"), QStringLiteral("format.h2"), QStringLiteral("format.h3"),
+            QStringLiteral("format.h4"), QStringLiteral("format.h5"), QStringLiteral("format.h6"), QStringLiteral("format.bullets"),
+            QStringLiteral("format.numbers"), QStringLiteral("format.tasks"), QStringLiteral("format.indent"),
+            QStringLiteral("format.outdent"), QStringLiteral("format.quote"), QStringLiteral("format.codeBlock"),
+            QStringLiteral("format.rule"), QStringLiteral("format.table")};
+        if (r->inTable() && blockLevel.contains(id)) {
             updateFormatState();
             return;
         }
@@ -527,6 +596,7 @@ void MainWindow::onAction(const QString &id)
         else if (id == u"format.quote") r->toggleQuote();
         else if (id == u"format.codeBlock") r->toggleCodeBlock();
         else if (id == u"format.rule") r->insertRule();
+        else if (id == u"format.table") r->insertTable();
         else if (id == u"format.clear") r->clearFormatting();
         updateFormatState();
         r->setFocus();
@@ -537,6 +607,7 @@ void MainWindow::onAction(const QString &id)
     else if (id == u"view.zoomOut") { if (e) e->setZoom(e->zoom() - 10); }
     else if (id == u"view.zoomReset") { if (e) e->setZoom(100); }
     else if (id == u"view.wordWrap") { cfg().wordWrap = act("view.wordWrap")->isChecked(); inkApp()->applySettings(); }
+    else if (id == u"view.lineNumbers") { cfg().lineNumbers = act("view.lineNumbers")->isChecked(); inkApp()->applySettings(); }
     else if (id == u"view.readingWidth") {
         // Full width works like a code editor: no wrapping, long lines scroll sideways.
         cfg().limitWidth = cfg().wordWrap = act("view.readingWidth")->isChecked();
@@ -566,6 +637,7 @@ void MainWindow::onAction(const QString &id)
             setCurrentIndex(n - 1);
     }
     else if (id == u"help.shortcuts") inkApp()->showPreferences(this, 5);
+    else if (id == u"help.updates") inkApp()->updates()->checkNow(this);
     else if (id == u"help.about") dialogs::about(this);
 }
 
@@ -746,6 +818,15 @@ bool MainWindow::saveDocument(Document *d, bool saveAs)
     }
     QString err;
     inkApp()->unwatch(d);
+    if (!d->isUntitled() && !saveAs) {
+        // A .txt switched to Markdown is saved as .md, and the reverse.
+        const QString wanted = Document::pathForMode(d->path, d->mode);
+        if (wanted != d->path && !QFileInfo::exists(wanted) && QFile::rename(d->path, wanted)) {
+            cfg().fileModes.remove(QFileInfo(d->path).absoluteFilePath());
+            cfg().recentFiles.removeAll(QFileInfo(d->path).absoluteFilePath());
+            path = wanted;
+        }
+    }
     const bool ok = d->saveToFile(path, &err);
     inkApp()->watch(d);
     if (!ok) {
@@ -949,6 +1030,12 @@ void MainWindow::updateFormatState()
     act("format.tasks")->setChecked(task);
     act("format.quote")->setChecked(ops::quoteLevel(b) > 0);
     act("format.codeBlock")->setChecked(ops::isCodeBlock(b));
+    // Inside a table only inline formatting applies.
+    const bool cell = r->inTable();
+    for (const char *id : {"format.paragraph", "format.h1", "format.h2", "format.h3", "format.h4", "format.h5", "format.h6",
+                           "format.bullets", "format.numbers", "format.tasks", "format.indent", "format.outdent",
+                           "format.quote", "format.codeBlock", "format.rule", "format.table"})
+        act(id)->setEnabled(!cell);
     m_format->setHeadingText(h ? tr("Heading %1").arg(h) : tr("Normal text"));
     m_updatingFormat = false;
 }
@@ -996,6 +1083,7 @@ void MainWindow::updateChrome()
         if (it.key().startsWith(u"format.") && it.key() != u"format.richMode")
             it.value()->setEnabled(richDoc);
     act("view.wordWrap")->setChecked(cfg().wordWrap);
+    act("view.lineNumbers")->setChecked(cfg().lineNumbers);
     act("view.readingWidth")->setChecked(cfg().limitWidth);
     m_status->layout()->setIcon(icons::get(cfg().limitWidth ? Icon::LayoutCentered : Icon::LayoutFull, theme::current().text));
     m_status->layout()->setToolTip(cfg().limitWidth
@@ -1487,6 +1575,8 @@ void MainWindow::switchMode(bool toRich)
         inkApp()->rememberFileMode(d->path, m);
     inkApp()->session()->snapshot(d, d->contentText());
     d->switchMode(m, inkApp()->style());
+    if (!d->isUntitled() && Document::pathForMode(d->path, m) != d->path)
+        d->setModified(true); // saving renames the file to match the new mode
     inkApp()->session()->touch(d);
     updateStatusFile();
     updateChrome();

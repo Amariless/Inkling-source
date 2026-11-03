@@ -16,6 +16,7 @@ class PreferencesDialog : public FramedDialog
 public:
     explicit PreferencesDialog(QWidget *parent);
     void showPage(int index);
+    int currentPage() const;
     enum Page { General, Appearance, EditorPage, Spelling, Files, Shortcuts, Advanced };
 
 protected:

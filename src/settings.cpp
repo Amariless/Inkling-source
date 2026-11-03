@@ -45,20 +45,32 @@ void Settings::load()
 {
     std::unique_ptr<QSettings> s(openIni());
     const Settings d; // defaults
-    auto str = [&](const char *k, const QString &def) { return s->value(QLatin1String(k), def).toString(); };
-    auto bl = [&](const char *k, bool def) { return s->value(QLatin1String(k), def).toBool(); };
-    auto in = [&](const char *k, int def) { return s->value(QLatin1String(k), def).toInt(); };
+    // Up to 1.2 the first group was called "general", which QSettings writes
+    // as [%General] but reads back as "General", so it never loaded. Values
+    // still stored that way are picked up once.
+    auto value = [&](const char *k, const QVariant &def) {
+        const QString key = QLatin1String(k);
+        if (!s->contains(key) && key.startsWith(u"app/")) {
+            const QString old = QStringLiteral("General/") + key.mid(4);
+            if (s->contains(old))
+                return s->value(old);
+        }
+        return s->value(key, def);
+    };
+    auto str = [&](const char *k, const QString &def) { return value(k, def).toString(); };
+    auto bl = [&](const char *k, bool def) { return value(k, def).toBool(); };
+    auto in = [&](const char *k, int def) { return value(k, def).toInt(); };
 
-    language = str("general/language", d.language);
-    restoreSession = bl("general/restoreSession", d.restoreSession);
-    secondLaunchNewWindow = bl("general/secondLaunchNewWindow", d.secondLaunchNewWindow);
-    confirmClose = bl("general/confirmClose", d.confirmClose);
-    closedMax = qBound(0, in("general/closedMax", d.closedMax), 200);
-    closedDays = qBound(1, in("general/closedDays", d.closedDays), 365);
-    historyEnabled = bl("general/historyEnabled", d.historyEnabled);
-    historyMinutes = qBound(1, in("general/historyMinutes", d.historyMinutes), 240);
-    historyMax = qBound(1, in("general/historyMax", d.historyMax), 500);
-    autosaveMs = qBound(100, in("general/autosaveMs", d.autosaveMs), 10000);
+    language = str("app/language", d.language);
+    restoreSession = bl("app/restoreSession", d.restoreSession);
+    secondLaunchNewWindow = bl("app/secondLaunchNewWindow", d.secondLaunchNewWindow);
+    confirmClose = bl("app/confirmClose", d.confirmClose);
+    closedMax = qBound(0, in("app/closedMax", d.closedMax), 200);
+    closedDays = qBound(1, in("app/closedDays", d.closedDays), 365);
+    historyEnabled = bl("app/historyEnabled", d.historyEnabled);
+    historyMinutes = qBound(1, in("app/historyMinutes", d.historyMinutes), 240);
+    historyMax = qBound(1, in("app/historyMax", d.historyMax), 500);
+    autosaveMs = qBound(100, in("app/autosaveMs", d.autosaveMs), 10000);
 
     theme = str("appearance/theme", d.theme);
     themeLight = str("appearance/themeLight", d.themeLight);
@@ -76,6 +88,7 @@ void Settings::load()
     lineHeight = qBound(80, in("editor/lineHeight", d.lineHeight), 250);
     maxWidth = qBound(0, in("editor/maxWidth", d.maxWidth), 4000);
     wordWrap = bl("editor/wordWrap", d.wordWrap);
+    lineNumbers = bl("editor/lineNumbers", d.lineNumbers);
     limitWidth = bl("editor/limitWidth", d.limitWidth);
     tabWidth = qBound(1, in("editor/tabWidth", d.tabWidth), 16);
     useSpaces = bl("editor/useSpaces", d.useSpaces);
@@ -86,6 +99,7 @@ void Settings::load()
     smartLists = bl("editor/smartLists", d.smartLists);
     dateFormat = str("editor/dateFormat", d.dateFormat);
     spellcheck = bl("editor/spellcheck", d.spellcheck);
+    checkUpdates = bl("app/checkUpdates", d.checkUpdates);
     spellLanguages = s->value(QStringLiteral("editor/spellLanguages"), d.spellLanguages).toStringList();
 
     defaultMode = str("files/defaultMode", d.defaultMode);
@@ -116,16 +130,17 @@ void Settings::load()
 void Settings::save() const
 {
     std::unique_ptr<QSettings> s(openIni());
-    s->setValue(QStringLiteral("general/language"), language);
-    s->setValue(QStringLiteral("general/restoreSession"), restoreSession);
-    s->setValue(QStringLiteral("general/secondLaunchNewWindow"), secondLaunchNewWindow);
-    s->setValue(QStringLiteral("general/confirmClose"), confirmClose);
-    s->setValue(QStringLiteral("general/closedMax"), closedMax);
-    s->setValue(QStringLiteral("general/closedDays"), closedDays);
-    s->setValue(QStringLiteral("general/historyEnabled"), historyEnabled);
-    s->setValue(QStringLiteral("general/historyMinutes"), historyMinutes);
-    s->setValue(QStringLiteral("general/historyMax"), historyMax);
-    s->setValue(QStringLiteral("general/autosaveMs"), autosaveMs);
+    s->remove(QStringLiteral("General"));
+    s->setValue(QStringLiteral("app/language"), language);
+    s->setValue(QStringLiteral("app/restoreSession"), restoreSession);
+    s->setValue(QStringLiteral("app/secondLaunchNewWindow"), secondLaunchNewWindow);
+    s->setValue(QStringLiteral("app/confirmClose"), confirmClose);
+    s->setValue(QStringLiteral("app/closedMax"), closedMax);
+    s->setValue(QStringLiteral("app/closedDays"), closedDays);
+    s->setValue(QStringLiteral("app/historyEnabled"), historyEnabled);
+    s->setValue(QStringLiteral("app/historyMinutes"), historyMinutes);
+    s->setValue(QStringLiteral("app/historyMax"), historyMax);
+    s->setValue(QStringLiteral("app/autosaveMs"), autosaveMs);
 
     s->setValue(QStringLiteral("appearance/theme"), theme);
     s->setValue(QStringLiteral("appearance/themeLight"), themeLight);
@@ -143,6 +158,7 @@ void Settings::save() const
     s->setValue(QStringLiteral("editor/lineHeight"), lineHeight);
     s->setValue(QStringLiteral("editor/maxWidth"), maxWidth);
     s->setValue(QStringLiteral("editor/wordWrap"), wordWrap);
+    s->setValue(QStringLiteral("editor/lineNumbers"), lineNumbers);
     s->setValue(QStringLiteral("editor/limitWidth"), limitWidth);
     s->setValue(QStringLiteral("editor/tabWidth"), tabWidth);
     s->setValue(QStringLiteral("editor/useSpaces"), useSpaces);
@@ -153,6 +169,7 @@ void Settings::save() const
     s->setValue(QStringLiteral("editor/smartLists"), smartLists);
     s->setValue(QStringLiteral("editor/dateFormat"), dateFormat);
     s->setValue(QStringLiteral("editor/spellcheck"), spellcheck);
+    s->setValue(QStringLiteral("app/checkUpdates"), checkUpdates);
     s->setValue(QStringLiteral("editor/spellLanguages"), spellLanguages);
 
     s->setValue(QStringLiteral("files/defaultMode"), defaultMode);

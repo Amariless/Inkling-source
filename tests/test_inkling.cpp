@@ -18,6 +18,9 @@
 #include <QTextBlock>
 #include <QTextList>
 #include <QPlainTextDocumentLayout>
+#include <QElapsedTimer>
+#include <QTextTable>
+#include <QFile>
 
 class TestInkling : public QObject
 {
@@ -51,6 +54,145 @@ private Q_SLOTS:
         style.monoFamilies = {QStringLiteral("monospace")};
         cfg.style = style;
         cfg.font = QFont(QStringLiteral("Sans"), 11);
+    }
+
+    void pastingAListOnAListItem_data()
+    {
+        QTest::addColumn<QString>("doc");
+        QTest::addColumn<bool>("atStart");
+        QTest::addColumn<QString>("mime");
+        QTest::addColumn<QString>("clip");
+        QTest::addColumn<QString>("result");
+        QTest::newRow("from Inkling") << "- uno\n- " << false << "text/markdown" << "- a\n- b" << "- uno\n- a\n- b";
+        QTest::newRow("plain text") << "- uno\n- " << false << "text/plain" << "- a\n- b" << "- uno\n- a\n- b";
+        QTest::newRow("blank line first") << "- uno\n- " << false << "text/plain" << "\n- a\n- b\n" << "- uno\n- a\n- b";
+        QTest::newRow("numbered on a bullet") << "- uno\n- " << false << "text/plain" << "1. a\n2. b" << "- uno\n1. a\n2. b";
+        QTest::newRow("web list") << "- uno\n- " << false << "text/html" << "<ul><li>a</li><li>b</li></ul>" << "- uno\n- a\n- b";
+        QTest::newRow("after an item's text") << "- uno\n- dos" << false << "text/markdown" << "- a\n- b" << "- uno\n- dosa\n- b";
+        QTest::newRow("inside a sentence") << "hola mundo" << true << "text/plain" << "- a" << "\\- ahola mundo";
+        QTest::newRow("no markdown") << "hola" << false << "text/plain" << "5 * 3 = 15" << "hola5 * 3 = 15";
+    }
+
+    void pastingAListOnAListItem()
+    {
+        QFETCH(QString, doc);
+        QFETCH(bool, atStart);
+        QFETCH(QString, mime);
+        QFETCH(QString, clip);
+        QFETCH(QString, result);
+        auto *d = newDoc(doc);
+        auto *e = newEditor(d);
+        QTextCursor c(d->lastBlock());
+        if (!atStart)
+            c.movePosition(QTextCursor::EndOfBlock);
+        e->setTextCursor(c);
+        auto *m = new QMimeData;
+        if (mime == u"text/html") {
+            m->setHtml(clip);
+        } else {
+            m->setText(clip);
+            if (mime == u"text/markdown")
+                m->setData(mime, clip.toUtf8());
+        }
+        QGuiApplication::clipboard()->setMimeData(m);
+        e->paste();
+        QCOMPARE(md::save(d), result);
+        if (!atStart && doc.endsWith(u' ')) // the caret ends after what was pasted
+            QCOMPARE(e->textCursor().position(), d->characterCount() - 1);
+        delete e;
+    }
+
+    void tablesRoundTrip_data()
+    {
+        QTest::addColumn<QString>("source");
+        QTest::addColumn<QString>("expected");
+        QTest::newRow("padded") << QStringLiteral("| a | b |\n|---|---|\n| 1 | 2 |")
+                                << QStringLiteral("| a   | b   |\n| --- | --- |\n| 1   | 2   |");
+        QTest::newRow("alignment") << QStringLiteral("| x | y | z |\n|:--|:-:|--:|\n| 1 | 2 | 3 |")
+                                   << QStringLiteral("| x   | y   | z   |\n| :-- | :-: | --: |\n| 1   | 2   | 3   |");
+        QTest::newRow("escaped pipe") << QStringLiteral("| a \\| b | c |\n| --- | --- |\n| 1 | 2 |")
+                                      << QStringLiteral("| a \\| b | c   |\n| ------ | --- |\n| 1      | 2   |");
+        QTest::newRow("between text") << QStringLiteral("hola\n\n| a |\n| --- |\n| 1 |\n\nadios")
+                                      << QStringLiteral("hola\n\n| a   |\n| --- |\n| 1   |\n\nadios");
+    }
+
+    void tablesRoundTrip()
+    {
+        QFETCH(QString, source);
+        QFETCH(QString, expected);
+        auto *d = newDoc(source);
+        QVERIFY(md::tableAt(d->findBlockByNumber(1)) || md::tableAt(d->findBlockByNumber(3)));
+        QCOMPARE(md::save(d), expected);
+        QCOMPARE(md::save(newDoc(expected)), expected);
+    }
+
+    void tableKeys()
+    {
+        auto *d = newDoc(QStringLiteral("| a | b |\n|---|---|\n| 1 | 2 |"));
+        auto *e = newEditor(d);
+        e->setTextCursor(md::tableAt(d->findBlockByNumber(1))->cellAt(0, 0).lastCursorPosition());
+        for (int i = 0; i < 4; ++i)
+            key(e, Qt::Key_Tab); // the last Tab adds a row
+        QTextTable *t = e->textCursor().currentTable();
+        QVERIFY(t);
+        QCOMPARE(t->rows(), 3);
+        QCOMPARE(t->cellAt(e->textCursor()).row(), 2);
+        type(e, QStringLiteral("x"));
+        key(e, Qt::Key_Return);
+        type(e, QStringLiteral("- y")); // no list inside a cell
+        QCOMPARE(md::save(d), QStringLiteral("| a   | b   |\n| --- | --- |\n| 1   | 2   |\n| x   |     |\n| - y |     |"));
+        key(e, Qt::Key_Return, Qt::ControlModifier);
+        type(e, QStringLiteral("fuera"));
+        QVERIFY(!e->textCursor().currentTable());
+        QVERIFY(md::save(d).endsWith(QStringLiteral("|\nfuera")) || md::save(d).endsWith(QStringLiteral("|\n\nfuera")));
+        delete e;
+    }
+
+    void typingARowMakesATable()
+    {
+        auto *d = newDoc();
+        auto *e = newEditor(d);
+        type(e, QStringLiteral("| a | b |"));
+        key(e, Qt::Key_Return);
+        QVERIFY(e->textCursor().currentTable());
+        type(e, QStringLiteral("z"));
+        QCOMPARE(md::save(d), QStringLiteral("| a   | b   |\n| --- | --- |\n| z   |     |"));
+        e->undo();
+        e->undo();
+        QCOMPARE(md::save(d), QStringLiteral("| a | b |"));
+        delete e;
+    }
+
+    void tableCommands()
+    {
+        auto *d = newDoc(QStringLiteral("hola"));
+        auto *e = newEditor(d);
+        QTextCursor c(d);
+        c.movePosition(QTextCursor::End);
+        e->setTextCursor(c);
+        e->insertTable();
+        type(e, QStringLiteral("h"));
+        QCOMPARE(md::save(d), QStringLiteral("hola\n| h   |     |     |\n| --- | --- | --- |\n|     |     |     |"));
+        delete e;
+
+        d = newDoc(QStringLiteral("a\n\nb"));
+        e = newEditor(d);
+        e->setTextCursor(QTextCursor(d->findBlockByNumber(1)));
+        e->insertTable(2, 2);
+        QCOMPARE(md::tableAt(d->findBlockByNumber(1))->columns(), 2);
+        e->tableInsertColumn(true);
+        e->tableAlignColumn(3);
+        e->tableInsertRow(true);
+        QCOMPARE(md::save(d), QStringLiteral("a\n|     |     |     |\n| --- | --: | --- |\n|     |     |     |\n|     |     |     |\n\nb"));
+        e->setTextCursor(md::tableAt(d->findBlockByNumber(1))->cellAt(0, 0).firstCursorPosition());
+        e->tableRemoveRow(); // the next row becomes the header and keeps the alignment
+        QTextCursor tc = e->textCursor();
+        QVERIFY(tc.currentTable() && tc.currentTable()->cellAt(tc).isValid());
+        e->tableRemoveColumn();
+        QCOMPARE(md::save(d), QStringLiteral("a\n|     |     |\n| --: | --- |\n|     |     |\n\nb"));
+        e->tableRemove();
+        QCOMPARE(md::save(d), QStringLiteral("a\nb"));
+        delete e;
     }
 
     void roundTrip_data()

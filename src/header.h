@@ -66,6 +66,7 @@ public:
     QMenuBar *menuBar() const { return m_menu; }
     TabBar *tabBar() const { return m_tabs; }
     QToolButton *newTabButton() const { return m_newTab; }
+    QToolButton *updateButton() const { return m_update; }
     TitleButton *maxButton() const { return m_max; }
     DragArea *titleArea() const { return m_title; }
     DragArea *tabArea() const { return m_tabSpace; }
@@ -89,6 +90,7 @@ private:
     QMenuBar *m_menu;
     TabBar *m_tabs;
     QToolButton *m_newTab;
+    QToolButton *m_update;
     TitleButton *m_min, *m_max, *m_close;
     DragArea *m_title, *m_tabSpace;
     QWidget *m_tabRow;

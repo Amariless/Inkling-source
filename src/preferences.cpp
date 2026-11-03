@@ -1,4 +1,5 @@
 #include "preferences.h"
+#include "i18n.h"
 #include "actions.h"
 #include "app.h"
 #include "settings.h"
@@ -165,6 +166,11 @@ void PreferencesDialog::showPage(int index)
     m_nav->setCurrentRow(index);
 }
 
+int PreferencesDialog::currentPage() const
+{
+    return m_nav->currentRow();
+}
+
 void PreferencesDialog::closeEvent(QCloseEvent *e)
 {
     cfg().prefsGeometry = saveGeometry();
@@ -254,6 +260,7 @@ void PreferencesDialog::resetSection(int page)
         s.historyMinutes = d.historyMinutes;
         s.historyMax = d.historyMax;
         s.autosaveMs = d.autosaveMs;
+        s.checkUpdates = d.checkUpdates;
         break;
     case Appearance:
         s.theme = d.theme;
@@ -274,6 +281,7 @@ void PreferencesDialog::resetSection(int page)
         s.maxWidth = d.maxWidth;
         s.limitWidth = d.limitWidth;
         s.wordWrap = d.wordWrap;
+        s.lineNumbers = d.lineNumbers;
         s.highlightLine = d.highlightLine;
         s.cursorWidth = d.cursorWidth;
         s.autoFormat = d.autoFormat;
@@ -315,9 +323,10 @@ QWidget *PreferencesDialog::buildGeneral()
     Builder b{this, f, [this] { changed(); }};
     Settings &s = cfg();
     b.section(tr("Language"));
-    b.combo(tr("Interface language"), {{tr("Automatic"), QStringLiteral("system")}, {QStringLiteral("Español"), QStringLiteral("es")},
-                                       {QStringLiteral("English"), QStringLiteral("en")}}, s.language);
-    b.hint(tr("A language change takes effect the next time Inkling starts."));
+    QList<QPair<QString, QString>> langs{{tr("Automatic"), QStringLiteral("system")}};
+    for (const auto &[code, name] : i18n::languages())
+        langs.append({name, code});
+    b.combo(tr("Interface language"), langs, s.language);
 
     b.section(tr("Startup and windows"));
     b.check(tr("Restore tabs and windows from the last session"), s.restoreSession);
@@ -345,6 +354,10 @@ QWidget *PreferencesDialog::buildGeneral()
     b.spin(tr("Save a version every"), s.historyMinutes, 1, 240, tr(" min"));
     b.spin(tr("Versions to keep per note"), s.historyMax, 1, 500);
     b.hint(tr("Notes are always written to disk while you type, even when they have never been saved as a file."));
+
+    b.section(tr("Updates"));
+    b.check(tr("Let me know when a new version is available"), s.checkUpdates);
+    b.hint(tr("Inkling asks GitHub for the latest release once a day. Nothing about you or your notes is sent."));
     addReset(f, General);
     return w;
 }
@@ -438,6 +451,7 @@ QWidget *PreferencesDialog::buildEditor()
     b.check(tr("Keep the text in a centred column (reading margins)"), s.limitWidth);
     b.spin(tr("Maximum column width"), s.maxWidth, 300, 4000, QStringLiteral(" px"));
     b.check(tr("Wrap long lines"), s.wordWrap);
+    b.check(tr("Show line numbers in plain text"), s.lineNumbers);
     b.check(tr("Highlight the current line"), s.highlightLine);
     b.spin(tr("Cursor width"), s.cursorWidth, 1, 4, QStringLiteral(" px"));
 

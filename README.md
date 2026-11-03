@@ -12,6 +12,7 @@ C++20 + Qt 6 Widgets, sin WebView. Funciona en Windows 10/11 y en Linux (X11 y W
 - Títulos, negrita, cursiva, tachado, código, enlaces, citas, bloques de código, líneas horizontales.
 - Bloques de código con resaltado de sintaxis para 28 lenguajes (C, C++, C#, Java, JavaScript, TypeScript, Python, Go, Rust, Kotlin, Swift, PHP, Ruby, SQL, HTML, CSS, JSON, YAML, Bash, PowerShell…). El lenguaje se elige en la esquina del bloque o escribiendo ```` ```python ````, y un botón copia el bloque entero.
 - Listas con viñetas, numeradas y de tareas (casillas clicables) con anidado por Tab y Shift+Tab.
+- **Tablas Markdown**: Formato ▸ Insertar tabla, o escribir `| a | b |` + Intro. Tab y Shift+Tab pasan de celda (Tab en la última añade una fila), Intro baja de fila, Shift+Intro hace un salto dentro de la celda y Ctrl+Intro sale de la tabla. Con clic derecho se añaden o quitan filas y columnas y se alinea cada columna. Se guardan como tablas GFM alineadas (`| --- | :-: |`).
 - Formato al escribir, como el Bloc de notas de Windows 11:
   - `# ` a `###### ` crean títulos.
   - `- `, `1. ` y `[ ] ` crean listas.
@@ -22,10 +23,11 @@ C++20 + Qt 6 Widgets, sin WebView. Funciona en Windows 10/11 y en Linux (X11 y W
 - Retroceso en un primer renglón vacío sube el renglón siguiente.
 - `----` crea una línea horizontal al instante; Retroceso en la línea siguiente la devuelve a texto.
 - Ctrl+Z deshace la última conversión automática, de modo que `- ` vuelve a ser texto.
-- Se guarda en **Markdown estándar (.md)**, una línea del archivo por línea del editor. Los `.txt` y los archivos grandes abren en **texto plano**, que también continúa listas y respeta la sangría.
+- Se guarda en **Markdown estándar (.md)**, una línea del archivo por línea del editor. Los `.txt` y los archivos grandes abren en **texto plano**, que también continúa listas y respeta la sangría y puede mostrar números de línea (Ver ▸ Números de línea).
+- Pasar una nota de texto plano a Markdown (o al revés) cambia también la extensión del archivo al guardar: `notas.txt` pasa a `notas.md`.
 - Deshacer ilimitado agrupado por palabras. El historial se conserva aunque muevas la pestaña a otra ventana.
-- Al pegar desde la web se conserva solo lo que Markdown puede expresar; Ctrl+Shift+V pega sin formato.
-- Corrector ortográfico (Hunspell) con sugerencias, «añadir al diccionario» e «ignorar».
+- Al pegar desde la web se conserva solo lo que Markdown puede expresar; Ctrl+Shift+V pega sin formato. Pegar una lista sobre un punto vacío la deja en ese mismo renglón.
+- Corrector ortográfico (Hunspell) con sugerencias, «añadir al diccionario» e «ignorar». El AppImage y la versión de Windows traen diccionarios de español, inglés, portugués, francés, alemán e italiano (de LibreOffice).
 
 **Pestañas y ventanas**
 - Arrastra una pestaña fuera de la ventana para convertirla en ventana propia.
@@ -57,7 +59,8 @@ C++20 + Qt 6 Widgets, sin WebView. Funciona en Windows 10/11 y en Linux (X11 y W
 - Imprimir y exportar a PDF, archivos recientes, mostrar en carpeta y copiar ruta.
 - 8 temas (claro, oscuro, papel, solarizado, menta, nórdico, atardecer, medianoche). En automático siguen el modo claro u oscuro del sistema y aceptan cualquier color de acento.
 - Preferencias completas: fuente, tamaño, interlineado, ancho máximo de lectura, atajos configurables, etc.
-- Interfaz en español e inglés.
+- Interfaz en español, inglés, portugués, francés, alemán e italiano. El idioma cambia al momento, sin reiniciar.
+- Aviso discreto en la barra de título cuando sale una versión nueva (se puede desactivar en Preferencias ▸ General) y Ayuda ▸ Buscar actualizaciones.
 - Instancia única: abrir un archivo desde el explorador lo añade a la ventana abierta.
 - Modo portátil: un archivo `portable` junto al ejecutable hace que los datos se guarden ahí.
 
@@ -109,7 +112,7 @@ Formatos de distribución:
 - **AppImage** (casi cualquier distro; genéralo en la más antigua que quieras soportar, por ejemplo Ubuntu 22.04): `packaging/linux/build-appimage.sh`
 - **Flatpak:** `flatpak-builder --user --install build-flatpak packaging/flatpak/dev.inkling.Inkling.yml`
 
-Diccionarios para la ortografía: instala `hunspell-es_any` y `hunspell-en_us` (Arch) o `hunspell-es` y `hunspell-en-us` (Debian/Ubuntu). También puedes copiar archivos `.aff` y `.dic` en `~/.local/share/Inkling/dictionaries`.
+Diccionarios para la ortografía: instala `hunspell-es_any` y `hunspell-en_us` (Arch) o `hunspell-es` y `hunspell-en-us` (Debian/Ubuntu). También puedes copiar archivos `.aff` y `.dic` en `~/.local/share/Inkling/dictionaries`. `packaging/fetch-dictionaries.sh <carpeta>` descarga los mismos que traen el AppImage y la versión de Windows.
 
 ### Windows 10/11
 
@@ -122,6 +125,16 @@ Requisitos: Qt 6.5+ para MSVC, Visual Studio 2022 Build Tools, CMake y Ninja. Ab
 El resultado es una carpeta portable en `dist\Inkling` y, si tienes Inno Setup, el instalador `dist\Inkling-Setup-*.exe`.
 
 El flujo de `.github/workflows/build.yml` compila el AppImage y la versión de Windows en GitHub Actions.
+
+### Publicar una versión
+
+Sube el número en `CMakeLists.txt`, `packaging/windows/inkling.iss`, `inkling.rc`, `PKGBUILD` y `inkling.metainfo.xml`, y crea una etiqueta con las notas de la versión:
+
+```bash
+git tag -a v1.0.1 -m "Notas de la versión" && git push origin v1.0.1
+```
+
+`.github/workflows/release.yml` compila y, si existe el secreto `RELEASES_TOKEN`, publica en [Inkling-releases](https://github.com/Amariless/Inkling-releases), que es donde la app busca actualizaciones.
 
 ### Pruebas
 
@@ -158,4 +171,5 @@ Icono de la aplicación: [Smashicons](https://www.flaticon.com/authors/smashicon
 
 - **Wayland:** las aplicaciones no pueden colocar sus ventanas, así que una pestaña sacada a ventana propia aparece donde decida el compositor. Arrastrar y unir pestañas funciona igual. «Siempre visible» depende del compositor.
 - El interlineado se guarda dentro del documento; cambiarlo en Preferencias reinicia el deshacer de las notas con formato abiertas.
-- Solo se interpreta el Markdown que el editor puede mostrar. Tablas, imágenes y HTML se conservan como texto literal.
+- Solo se interpreta el Markdown que el editor puede mostrar. Imágenes y HTML se conservan como texto literal.
+- Los números de línea solo existen en texto plano; en Markdown cada renglón visible no siempre es una línea del archivo.

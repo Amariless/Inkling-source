@@ -18,6 +18,7 @@ struct Settings {
     int historyMinutes = 5;
     int historyMax = 25;
     int autosaveMs = 400;
+    bool checkUpdates = true;
 
     // Appearance
     QString theme = QStringLiteral("system");
@@ -38,6 +39,7 @@ struct Settings {
     int maxWidth = 900;             // px
     bool limitWidth = true;         // centred reading column
     bool wordWrap = true;
+    bool lineNumbers = false;
     int tabWidth = 4;
     bool useSpaces = false;
     bool highlightLine = false;

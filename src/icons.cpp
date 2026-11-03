@@ -424,18 +424,35 @@ void paint(QPainter *p, Icon id, const QRectF &r, const QColor &color)
         p->drawArc(QRectF(9.5, 8, 4, 4), 90 * 16, -180 * 16);
         p->drawPolyline(QPolygonF({QPointF(9.5, 10.5), QPointF(8, 12), QPointF(9.5, 13.5)}));
         break;
-    case Icon::LayoutCentered: // a centred column between two margins
-        p->drawLine(QPointF(2, 2.5), QPointF(2, 13.5));
-        p->drawLine(QPointF(14, 2.5), QPointF(14, 13.5));
-        p->drawLine(QPointF(5, 4.5), QPointF(11, 4.5));
-        p->drawLine(QPointF(5, 8), QPointF(11, 8));
-        p->drawLine(QPointF(5, 11.5), QPointF(9, 11.5));
+    case Icon::LayoutCentered: // a page with a narrow column of text in the middle
+        p->drawRoundedRect(QRectF(1.5, 2.5, 13, 11), 2, 2);
+        p->drawLine(QPointF(5.5, 5.7), QPointF(10.5, 5.7));
+        p->drawLine(QPointF(5.5, 8), QPointF(10.5, 8));
+        p->drawLine(QPointF(5.5, 10.3), QPointF(9, 10.3));
         break;
-    case Icon::LayoutFull: // lines from edge to edge, running past the side
-        p->drawLine(QPointF(2, 4.5), QPointF(14, 4.5));
-        p->drawLine(QPointF(2, 11.5), QPointF(10, 11.5));
-        p->drawLine(QPointF(2, 8), QPointF(13.5, 8));
-        p->drawPolyline(QPolygonF({QPointF(11.8, 6.2), QPointF(13.6, 8), QPointF(11.8, 9.8)}));
+    case Icon::LineNumbers: // a short column of digits beside lines of text
+        text(p, QRectF(0.5, 1.5, 5, 5), QStringLiteral("1"), false, false, false, 0.95);
+        text(p, QRectF(0.5, 9.5, 5, 5), QStringLiteral("2"), false, false, false, 0.95);
+        p->drawLine(QPointF(7.5, 4), QPointF(14.5, 4));
+        p->drawLine(QPointF(7.5, 12), QPointF(12.5, 12));
+        break;
+    case Icon::Table:
+        p->drawRoundedRect(QRectF(1.5, 2.5, 13, 11), 1.5, 1.5);
+        p->drawLine(QPointF(1.5, 6.2), QPointF(14.5, 6.2));
+        p->drawLine(QPointF(1.5, 9.9), QPointF(14.5, 9.9));
+        p->drawLine(QPointF(6.2, 2.5), QPointF(6.2, 13.5));
+        p->drawLine(QPointF(10.4, 6.2), QPointF(10.4, 13.5));
+        break;
+    case Icon::Update: // an arrow down into a tray
+        p->drawLine(QPointF(8, 2), QPointF(8, 10));
+        p->drawPolyline(QPolygonF({QPointF(4.8, 7), QPointF(8, 10.2), QPointF(11.2, 7)}));
+        p->drawPolyline(QPolygonF({QPointF(2.5, 10.5), QPointF(2.5, 13.5), QPointF(13.5, 13.5), QPointF(13.5, 10.5)}));
+        break;
+    case Icon::LayoutFull: // a page with an arrow reaching both edges
+        p->drawRoundedRect(QRectF(1.5, 2.5, 13, 11), 2, 2);
+        p->drawLine(QPointF(4, 8), QPointF(12, 8));
+        p->drawPolyline(QPolygonF({QPointF(6, 6), QPointF(4, 8), QPointF(6, 10)}));
+        p->drawPolyline(QPolygonF({QPointF(10, 6), QPointF(12, 8), QPointF(10, 10)}));
         break;
     case Icon::Fullscreen:
         p->drawPolyline(QPolygonF({QPointF(2.5, 6), QPointF(2.5, 2.5), QPointF(6, 2.5)}));

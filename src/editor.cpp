@@ -11,6 +11,8 @@
 #include <QKeyEvent>
 #include <QMenu>
 #include <QMimeData>
+#include <QRegularExpression>
+#include <QTextTable>
 #include <QPainter>
 #include <QScrollBar>
 #include <QStyle>
@@ -58,6 +60,28 @@ QString dropTrailingBreak(QString text, const QTextCursor &c)
             text.chop(1);
     }
     return text;
+}
+
+// Blank lines at the start of what is pasted on an empty line would push the
+// text one line down.
+QString dropLeadingBreaks(QString text, const QTextCursor &c)
+{
+    if (c.hasSelection() || c.block().length() > 1)
+        return text;
+    qsizetype n = 0;
+    while (n < text.size() && (text[n] == u'\n' || text[n] == u'\r'))
+        ++n;
+    return text.mid(n);
+}
+
+// Plain text from other programs often carries Markdown: lists, headings,
+// quotes or fences at the start of a line. Taken literally, "- a" pasted on a
+// list item would become a "- - a" item.
+bool looksLikeMarkdown(const QString &text)
+{
+    static const QRegularExpression re(QStringLiteral(R"(^[ \t]*(?:[-*+] |\d{1,9}[.)] |#{1,6} |> |```))"),
+                                       QRegularExpression::MultilineOption);
+    return re.match(text).hasMatch();
 }
 
 // Web pages often wrap a copied line in <br>s: trim them and blank edges.
@@ -580,6 +604,284 @@ void RichEditor::insertParagraph(QTextCursor &c)
     c.insertBlock(bf, cf);
 }
 
+// --- tables --------------------------------------------------------------------
+
+bool RichEditor::inTable() const
+{
+    return textCursor().currentTable() != nullptr;
+}
+
+void RichEditor::moveToCell(QTextTable *t, int row, int column)
+{
+    const QTextTableCell cell = t->cellAt(qBound(0, row, t->rows() - 1), qBound(0, column, t->columns() - 1));
+    if (!cell.isValid())
+        return;
+    setTextCursor(cell.lastCursorPosition());
+    ensureCursorVisible();
+}
+
+// Puts a table below the cursor's line, or in its place when the line is empty.
+QTextTable *RichEditor::placeTable(QTextCursor c, const QList<md::Block> &rows)
+{
+    QTextBlock b = c.block();
+    const bool emptyLine = b.length() <= 1 && b.previous().isValid() && !md::tableAt(b.previous());
+    if (emptyLine)
+        c.setPosition(b.previous().position() + b.previous().length() - 1);
+    else
+        c.movePosition(QTextCursor::EndOfBlock);
+    QTextTable *t = md::insertTable(c, rows, m_cfg.style);
+    QTextCursor after = t->lastCursorPosition();
+    after.movePosition(QTextCursor::NextBlock);
+    if (QTextList *l = after.currentList())
+        l->remove(after.block());
+    after.setBlockFormat(md::blockFormat(md::Block(), m_cfg.style));
+    after.setBlockCharFormat(QTextCharFormat());
+    if (emptyLine && after.block().next() == b && b.length() <= 1) {
+        // The empty line the table took the place of.
+        QTextCursor rm(b);
+        rm.deletePreviousChar();
+    }
+    return t;
+}
+
+void RichEditor::insertTable(int rows, int columns)
+{
+    QTextCursor c = textCursor();
+    if (c.currentTable())
+        return;
+    QList<md::Block> blocks;
+    for (int r = 0; r < rows; ++r) {
+        md::Block row;
+        row.kind = md::Block::TableRow;
+        row.header = r == 0;
+        blocks << row;
+    }
+    blocks[0].cells.resize(columns);
+    c.beginEditBlock();
+    QTextTable *t = placeTable(c, blocks);
+    c.endEditBlock();
+    moveToCell(t, 0, 0);
+}
+
+void RichEditor::tableInsertRow(bool below)
+{
+    QTextCursor c = textCursor();
+    QTextTable *t = c.currentTable();
+    if (!t)
+        return;
+    const QTextTableCell cell = t->cellAt(c);
+    if (!cell.isValid())
+        return;
+    // Nothing goes above the header: Markdown tables have exactly one.
+    const int at = below ? cell.row() + 1 : qMax(1, cell.row());
+    c.beginEditBlock();
+    t->insertRows(at, 1);
+    for (int k = 0; k < t->columns(); ++k)
+        md::formatTableCell(t, at, k, m_cfg.style);
+    c.endEditBlock();
+    moveToCell(t, at, cell.column());
+}
+
+void RichEditor::tableInsertColumn(bool right)
+{
+    QTextCursor c = textCursor();
+    QTextTable *t = c.currentTable();
+    if (!t)
+        return;
+    const QTextTableCell cell = t->cellAt(c);
+    if (!cell.isValid())
+        return;
+    const int at = right ? cell.column() + 1 : cell.column();
+    c.beginEditBlock();
+    t->insertColumns(at, 1);
+    for (int r = 0; r < t->rows(); ++r)
+        md::formatTableCell(t, r, at, m_cfg.style);
+    c.endEditBlock();
+    moveToCell(t, cell.row(), at);
+}
+
+void RichEditor::tableRemoveRow()
+{
+    QTextCursor c = textCursor();
+    QTextTable *t = c.currentTable();
+    if (!t)
+        return;
+    const QTextTableCell cell = t->cellAt(c);
+    if (!cell.isValid())
+        return;
+    if (t->rows() <= 1) {
+        tableRemove();
+        return;
+    }
+    c.beginEditBlock();
+    if (cell.row() == 0) {
+        // The next row becomes the header and keeps the column alignments.
+        QList<int> align;
+        for (int k = 0; k < t->columns(); ++k)
+            align << t->cellAt(0, k).firstCursorPosition().blockFormat().intProperty(md::ColumnAlignProp);
+        t->removeRows(0, 1);
+        for (int k = 0; k < t->columns(); ++k) {
+            QTextCursor h = t->cellAt(0, k).firstCursorPosition();
+            QTextBlockFormat bf = h.blockFormat();
+            bf.setProperty(md::ColumnAlignProp, align.value(k));
+            h.setBlockFormat(bf);
+            md::formatTableCell(t, 0, k, m_cfg.style);
+            QTextCursor all = t->cellAt(0, k).firstCursorPosition();
+            all.setPosition(t->cellAt(0, k).lastPosition(), QTextCursor::KeepAnchor);
+            QTextCharFormat bold;
+            bold.setFontWeight(QFont::Bold);
+            all.mergeCharFormat(bold);
+        }
+    } else {
+        t->removeRows(cell.row(), 1);
+    }
+    c.endEditBlock();
+    moveToCell(t, qMin(cell.row(), t->rows() - 1), cell.column());
+}
+
+void RichEditor::tableRemoveColumn()
+{
+    QTextCursor c = textCursor();
+    QTextTable *t = c.currentTable();
+    if (!t)
+        return;
+    const QTextTableCell cell = t->cellAt(c);
+    if (!cell.isValid())
+        return;
+    if (t->columns() <= 1) {
+        tableRemove();
+        return;
+    }
+    c.beginEditBlock();
+    t->removeColumns(cell.column(), 1);
+    c.endEditBlock();
+    moveToCell(t, cell.row(), qMin(cell.column(), t->columns() - 1));
+}
+
+void RichEditor::tableRemove()
+{
+    QTextCursor c = textCursor();
+    QTextTable *t = c.currentTable();
+    if (!t)
+        return;
+    const int before = t->firstPosition() - 1;
+    c.beginEditBlock();
+    t->removeRows(0, t->rows());
+    c.endEditBlock();
+    QTextCursor out(document());
+    out.setPosition(qBound(0, before, document()->characterCount() - 1));
+    setTextCursor(out);
+}
+
+void RichEditor::tableAlignColumn(int align)
+{
+    QTextCursor c = textCursor();
+    QTextTable *t = c.currentTable();
+    if (!t)
+        return;
+    const int col = t->cellAt(c).column();
+    c.beginEditBlock();
+    QTextCursor h = t->cellAt(0, col).firstCursorPosition();
+    QTextBlockFormat bf = h.blockFormat();
+    bf.setProperty(md::ColumnAlignProp, align);
+    h.setBlockFormat(bf);
+    for (int r = 0; r < t->rows(); ++r)
+        md::formatTableCell(t, r, col, m_cfg.style);
+    c.endEditBlock();
+}
+
+// Tab and Enter move between cells (adding a row past the last one);
+// Shift+Enter breaks the line inside a cell and Ctrl+Enter leaves the table.
+bool RichEditor::handleTableKey(QKeyEvent *e)
+{
+    QTextCursor c = textCursor();
+    QTextTable *t = c.currentTable();
+    if (!t)
+        return false;
+    const int key = e->key();
+    const auto mods = e->modifiers() & ~Qt::KeypadModifier;
+    const QTextTableCell cell = t->cellAt(c);
+    if (!cell.isValid())
+        return false;
+    const int row = cell.row(), col = cell.column();
+    auto appendRow = [&] {
+        c.beginEditBlock();
+        t->appendRows(1);
+        for (int k = 0; k < t->columns(); ++k)
+            md::formatTableCell(t, t->rows() - 1, k, m_cfg.style);
+        c.endEditBlock();
+    };
+    if (key == Qt::Key_Tab && mods == Qt::NoModifier) {
+        m_lastWasBoundary = true;
+        if (col + 1 < t->columns()) {
+            moveToCell(t, row, col + 1);
+        } else {
+            if (row + 1 >= t->rows())
+                appendRow();
+            moveToCell(t, row + 1, 0);
+        }
+        return true;
+    }
+    if (key == Qt::Key_Backtab) {
+        if (col > 0)
+            moveToCell(t, row, col - 1);
+        else if (row > 0)
+            moveToCell(t, row - 1, t->columns() - 1);
+        return true;
+    }
+    if (key == Qt::Key_Return || key == Qt::Key_Enter) {
+        m_lastWasBoundary = true;
+        if (mods & Qt::ShiftModifier) {
+            c.insertText(QString(QChar::LineSeparator));
+            return true;
+        }
+        if (mods & Qt::ControlModifier) {
+            QTextCursor after = t->lastCursorPosition();
+            after.movePosition(QTextCursor::NextBlock);
+            if (after.block().length() > 1) {
+                after.beginEditBlock();
+                after.insertBlock(md::blockFormat(md::Block(), m_cfg.style), QTextCharFormat());
+                after.movePosition(QTextCursor::PreviousBlock);
+                after.endEditBlock();
+            }
+            setTextCursor(after);
+            ensureCursorVisible();
+            return true;
+        }
+        if (mods == Qt::NoModifier) {
+            if (row + 1 >= t->rows())
+                appendRow();
+            moveToCell(t, row + 1, col);
+            return true;
+        }
+    }
+    return false;
+}
+
+// "| a | b |" + Enter turns the line into a table with an empty first row.
+bool RichEditor::autoTable(QTextCursor &c)
+{
+    const QTextBlock b = c.block();
+    QStringList cells;
+    if (!m_cfg.autoFormat || c.hasSelection() || !c.atBlockEnd() || b.textList() || ops::headingLevel(b) > 0
+        || ops::quoteLevel(b) > 0 || ops::isCodeBlock(b) || md::tableAt(b) || !md::isTableHeaderLine(b.text(), &cells))
+        return false;
+    QString md = b.text().trimmed() + QStringLiteral("\n|"), empty = QStringLiteral("\n|");
+    for (int k = 0; k < cells.size(); ++k) {
+        md += QStringLiteral(" --- |");
+        empty += QStringLiteral("  |");
+    }
+    const QList<md::Block> rows = md::parse(QString(md + empty));
+    if (rows.size() != 2 || rows[0].kind != md::Block::TableRow)
+        return false;
+    QTextCursor line(b);
+    line.movePosition(QTextCursor::EndOfBlock, QTextCursor::KeepAnchor);
+    line.removeSelectedText();
+    QTextTable *t = placeTable(line, rows);
+    c = t->cellAt(1, 0).firstCursorPosition();
+    return true;
+}
+
 bool RichEditor::handleSpecialKey(QKeyEvent *e)
 {
     const int key = e->key();
@@ -587,6 +889,9 @@ bool RichEditor::handleSpecialKey(QKeyEvent *e)
     QTextCursor c = textCursor();
     QTextBlock b = c.block();
     const md::Style &st = m_cfg.style;
+    if (handleTableKey(e))
+        return true;
+    const bool inCell = c.currentTable() != nullptr;
 
     if ((key == Qt::Key_Return || key == Qt::Key_Enter) && (mods & Qt::ControlModifier) && !(mods & Qt::AltModifier)) {
         // Ctrl+Enter leaves a list, quote or code block: new plain line below.
@@ -609,7 +914,7 @@ bool RichEditor::handleSpecialKey(QKeyEvent *e)
         return true;
     }
 
-    if (key == Qt::Key_Backspace && mods == Qt::NoModifier && !c.hasSelection() && c.atBlockStart()
+    if (key == Qt::Key_Backspace && mods == Qt::NoModifier && !c.hasSelection() && c.atBlockStart() && !inCell
         && b.previous().isValid() && ops::isRule(b.previous()) && !ops::isRule(b)) {
         // Backspace right after a horizontal line turns it back into "---".
         m_lastWasBoundary = true;
@@ -639,7 +944,7 @@ bool RichEditor::handleSpecialKey(QKeyEvent *e)
         const QTextBlock item = back ? b.previous() : b;
         const QTextBlock line = back ? b : b.next();
         const bool atEdge = back ? c.atBlockStart() : c.atBlockEnd();
-        if (atEdge && item.isValid() && line.isValid() && item.length() <= 1
+        if (atEdge && item.isValid() && line.isValid() && item.length() <= 1 && !md::tableAt(item) && !md::tableAt(line)
             && (item.textList() || ops::quoteLevel(item) > 0) && !ops::isCodeBlock(item)
             && !line.textList() && ops::quoteLevel(line) == 0 && ops::headingLevel(line) == 0
             && !ops::isCodeBlock(line) && !ops::isRule(line)) {
@@ -683,6 +988,8 @@ bool RichEditor::handleSpecialKey(QKeyEvent *e)
                 ops::makeParagraph(b, st);
             else
                 insertParagraph(c);
+        } else if (autoTable(c)) {
+            // c is now in the first empty row
         } else if (m_cfg.autoFormat && ops::autoFenceOrRule(c, st)) {
             c = textCursor();
             if (ops::isRule(c.block()))
@@ -736,7 +1043,7 @@ bool RichEditor::handleSpecialKey(QKeyEvent *e)
             c.endEditBlock();
             return true;
         }
-        if (!b.previous().isValid() && b.length() <= 1 && b.next().isValid()) {
+        if (!b.previous().isValid() && b.length() <= 1 && b.next().isValid() && !md::tableAt(b.next())) {
             // Backspace on an empty first line pulls the next line up, format and all.
             c.deleteChar();
             return true;
@@ -795,9 +1102,9 @@ void RichEditor::keyPressEvent(QKeyEvent *e)
             const QTextCursor now = textCursor();
             if (m_cfg.autoLinks)
                 ops::autoLink(now, now.position() - 1);
-            if (m_cfg.autoFormat)
+            if (m_cfg.autoFormat && !inTable())
                 ops::autoBlock(textCursor(), m_cfg.style);
-        } else if (ch == u'-' && m_cfg.autoFormat) {
+        } else if (ch == u'-' && m_cfg.autoFormat && !inTable()) {
             QTextCursor now = textCursor();
             if (ops::autoDashRule(now, m_cfg.style)) {
                 now = textCursor();
@@ -960,10 +1267,11 @@ void RichEditor::paintBlockDecorations(QPainter &p, bool background)
         m_codeBoxes.clear();
         for (QTextBlock b = first; b.isValid();) {
             const QRectF br = lay->blockBoundingRect(b);
-            if (br.top() - dy > vh)
+            const bool cell = md::tableAt(b); // its rect is relative to the cell
+            if (br.top() - dy > vh && !cell)
                 break;
             if (!ops::isCodeBlock(b)) {
-                if (m_cfg.inlineCode.isValid() && br.bottom() - dy >= 0)
+                if (m_cfg.inlineCode.isValid() && (br.bottom() - dy >= 0 || cell))
                     paintInlineCode(p, b, QPointF(-dx, -dy));
                 b = b.next();
                 continue;
@@ -1025,7 +1333,13 @@ void RichEditor::paintInlineCode(QPainter &p, const QTextBlock &b, const QPointF
     if (!tl || tl->lineCount() == 0)
         return;
     const QFont base = document()->defaultFont();
-    const QPointF origin = tl->position() + offset;
+    QPointF origin = tl->position() + offset;
+    if (md::tableAt(b)) {
+        // Inside a table the layout position is relative to the cell.
+        const QTextLine first = tl->lineAt(0);
+        const QRect r = QTextEdit::cursorRect(QTextCursor(b));
+        origin = QPointF(r.left() - first.cursorToX(0), r.top() - first.y());
+    }
     int from = -1, to = -1;
     QFont font;
     auto flush = [&] {
@@ -1290,6 +1604,27 @@ void RichEditor::contextMenuEvent(QContextMenuEvent *e)
         sep->setSeparator(true);
         m->insertActions(first, {open, edit, rm, sep});
     }
+    if (QTextTable *table = cursorForPosition(e->pos()).currentTable()) {
+        if (table != textCursor().currentTable() || !textCursor().hasSelection())
+            setTextCursor(cursorForPosition(e->pos()));
+        QMenu *tm = new QMenu(T("Table"), m);
+        tm->addAction(T("Insert row above"), this, [this] { tableInsertRow(false); })
+            ->setEnabled(table->cellAt(textCursor()).row() > 0);
+        tm->addAction(T("Insert row below"), this, [this] { tableInsertRow(true); });
+        tm->addAction(T("Insert column left"), this, [this] { tableInsertColumn(false); });
+        tm->addAction(T("Insert column right"), this, [this] { tableInsertColumn(true); });
+        tm->addSeparator();
+        tm->addAction(T("Align left"), this, [this] { tableAlignColumn(1); });
+        tm->addAction(T("Align centre"), this, [this] { tableAlignColumn(2); });
+        tm->addAction(T("Align right"), this, [this] { tableAlignColumn(3); });
+        tm->addSeparator();
+        tm->addAction(T("Delete row"), this, [this] { tableRemoveRow(); });
+        tm->addAction(T("Delete column"), this, [this] { tableRemoveColumn(); });
+        tm->addAction(T("Delete table"), this, [this] { tableRemove(); });
+        QAction *first = m->actions().value(0);
+        m->insertMenu(first, tm);
+        m->insertSeparator(first);
+    }
     for (QAction *a : m->actions()) {
         if (a->objectName() == u"edit-paste") {
             auto *plain = new QAction(T("Paste as plain text"), m);
@@ -1316,7 +1651,24 @@ void RichEditor::insertMarkdown(const QString &markdown)
 {
     QTextDocument tmp;
     md::load(&tmp, markdown, m_cfg.style);
-    textCursor().insertFragment(QTextDocumentFragment(&tmp));
+    QTextCursor c = textCursor();
+    const QTextBlock first = tmp.firstBlock();
+    const bool ownKind = first.textList() || ops::headingLevel(first) > 0 || ops::quoteLevel(first) > 0
+        || ops::isCodeBlock(first) || ops::isRule(first);
+    if (!c.hasSelection() && c.block().length() <= 1 && ownKind) {
+        // On an empty line the pasted text keeps its own kind of line (a
+        // numbered list on an empty bullet stays numbered): it goes in below
+        // and the empty line is removed.
+        const int at = c.block().position();
+        md::load(&tmp, QString(u'\n' + markdown), m_cfg.style);
+        c.insertFragment(QTextDocumentFragment(&tmp));
+        QTextCursor r(document());
+        r.setPosition(at);
+        r.deleteChar();
+    } else {
+        c.insertFragment(QTextDocumentFragment(&tmp));
+    }
+    setTextCursor(c);
     ensureCursorVisible();
 }
 
@@ -1326,11 +1678,17 @@ void RichEditor::insertFromMimeData(const QMimeData *source)
         textCursor().insertText(pathsText(source));
         return;
     }
-    if (m_plainPaste || (!source->hasHtml() && !source->hasFormat(QStringLiteral("text/markdown")))) {
+    // Plain text is read as Markdown when it has several lines or lands on an
+    // empty one; "- a" pasted inside a sentence stays as typed.
+    const QString plain = source->hasText() ? source->text().trimmed() : QString();
+    const bool markdown = source->hasFormat(QStringLiteral("text/markdown"))
+        || (!m_plainPaste && !source->hasHtml() && looksLikeMarkdown(plain)
+            && (plain.contains(u'\n') || textCursor().block().length() <= 1));
+    if (m_plainPaste || (!source->hasHtml() && !markdown)) {
         if (source->hasText()) {
             QTextCursor c = textCursor();
             c.beginEditBlock();
-            c.insertText(dropTrailingBreak(source->text(), c));
+            c.insertText(dropTrailingBreak(dropLeadingBreaks(source->text(), c), c));
             c.endEditBlock();
             ensureCursorVisible();
             return;
@@ -1340,8 +1698,11 @@ void RichEditor::insertFromMimeData(const QMimeData *source)
     }
     QTextCursor c = textCursor();
     c.beginEditBlock();
-    if (source->hasFormat(QStringLiteral("text/markdown"))) {
-        insertMarkdown(dropTrailingBreak(QString::fromUtf8(source->data(QStringLiteral("text/markdown"))), c));
+    if (markdown) {
+        const QString text = source->hasFormat(QStringLiteral("text/markdown"))
+            ? QString::fromUtf8(source->data(QStringLiteral("text/markdown")))
+            : source->text();
+        insertMarkdown(dropTrailingBreak(dropLeadingBreaks(text, c), c));
     } else {
         // Foreign HTML is reduced to what Markdown can express, so pasting from
         // a web page never brings fonts, colours or tables along.
@@ -1462,6 +1823,24 @@ void RichEditor::removeLinkAtCursor()
 // ============================================================================
 // PlainEditor
 
+// The column of line numbers left of a plain text view.
+class LineNumbers : public QWidget
+{
+public:
+    explicit LineNumbers(PlainEditor *e)
+        : QWidget(e)
+        , m_editor(e)
+    {
+        setCursor(Qt::ArrowCursor);
+    }
+
+protected:
+    void paintEvent(QPaintEvent *e) override { m_editor->paintLineNumbers(e); }
+
+private:
+    PlainEditor *m_editor;
+};
+
 PlainEditor::PlainEditor(QTextDocument *doc, QWidget *parent)
     : QPlainTextEdit(parent)
 {
@@ -1478,6 +1857,63 @@ PlainEditor::PlainEditor(QTextDocument *doc, QWidget *parent)
     });
     connect(this, &QPlainTextEdit::selectionChanged, this, [this] { updateCurrentLine(); });
     connect(SpellChecker::instance(), &SpellChecker::dictionariesChanged, this, [this] { refreshSpelling(); });
+    m_gutter = new LineNumbers(this);
+    m_gutter->hide();
+    connect(this, &QPlainTextEdit::blockCountChanged, this, [this] {
+        if (m_cfg.lineNumbers && gutterWidth() != m_gutter->width())
+            setSideMargins(m_side);
+    });
+    connect(this, &QPlainTextEdit::updateRequest, this, [this](const QRect &r, int dy) {
+        if (!m_gutter->isVisible())
+            return;
+        if (dy)
+            m_gutter->scroll(0, dy);
+        else
+            m_gutter->update(0, r.y(), m_gutter->width(), r.height());
+    });
+    connect(this, &QPlainTextEdit::cursorPositionChanged, m_gutter, qOverload<>(&QWidget::update));
+}
+
+int PlainEditor::gutterWidth() const
+{
+    if (!m_cfg.lineNumbers)
+        return 0;
+    int digits = 2;
+    for (int n = blockCount(); n >= 100; n /= 10)
+        ++digits;
+    return fontMetrics().horizontalAdvance(u'9') * digits + 24;
+}
+
+void PlainEditor::placeGutter()
+{
+    const int g = gutterWidth();
+    m_gutter->setVisible(g > 0);
+    if (g > 0) {
+        const QRect vp = viewport()->geometry();
+        m_gutter->setGeometry(vp.left() - g, vp.top(), g, vp.height());
+    }
+}
+
+void PlainEditor::paintLineNumbers(QPaintEvent *e)
+{
+    QPainter p(m_gutter);
+    QFont f = font();
+    p.setFont(f);
+    const int current = textCursor().blockNumber();
+    const int right = m_gutter->width() - 14;
+    const QPointF offset = contentOffset();
+    for (QTextBlock b = firstVisibleBlock(); b.isValid(); b = b.next()) {
+        const QRectF r = blockBoundingGeometry(b).translated(offset);
+        if (r.top() > e->rect().bottom())
+            break;
+        if (!b.isVisible() || r.bottom() < e->rect().top())
+            continue;
+        const QTextLine line = b.layout()->lineAt(0);
+        const qreal h = line.isValid() ? line.height() : fontMetrics().height();
+        p.setPen(b.blockNumber() == current ? m_cfg.text : m_cfg.muted);
+        p.drawText(QRectF(0, r.top() + (line.isValid() ? line.y() : 0), right, h), Qt::AlignRight | Qt::AlignVCenter,
+                   QString::number(b.blockNumber() + 1));
+    }
 }
 
 void PlainEditor::applyConfigImpl()
@@ -1592,10 +2028,15 @@ void PlainEditor::keyPressEvent(QKeyEvent *e)
 
 void PlainEditor::setSideMargins(int side)
 {
-    if (viewportMargins().left() == side)
-        return;
-    setViewportMargins(side, 0, side, 0);
-    refreshWrapWidth();
+    // Line numbers sit in the left margin when it is wide enough, so a
+    // centred column stays centred; otherwise they push the text right.
+    m_side = side;
+    const int left = qMax(side, gutterWidth());
+    if (viewportMargins().left() != left || viewportMargins().right() != side) {
+        setViewportMargins(left, 0, side, 0);
+        refreshWrapWidth();
+    }
+    placeGutter();
 }
 
 void PlainEditor::showEvent(QShowEvent *e)

@@ -1,9 +1,11 @@
 // Line-oriented Markdown <-> QTextDocument bridge.
 //
 // Inkling keeps one QTextBlock per line of the file, the same way a notepad
-// does, so what the user sees maps 1:1 to what lands on disk. Only the subset
-// of Markdown the editor can render is interpreted; everything else survives
-// as literal text.
+// does, so what the user sees maps 1:1 to what lands on disk. Tables are the
+// exception: a QTextTable whose cells are blocks of their own, one table row
+// per line plus the delimiter line under the header. Only the subset of
+// Markdown the editor can render is interpreted; everything else survives as
+// literal text.
 #pragma once
 
 #include <QList>
@@ -16,6 +18,7 @@ class QTextDocument;
 class QTextCursor;
 class QTextBlock;
 class QTextList;
+class QTextTable;
 
 namespace md {
 
@@ -27,6 +30,7 @@ enum Property {
     CodeBlockProp = QTextFormat::UserProperty + 1,
     CodeLangProp,
     InlineCodeProp,
+    ColumnAlignProp, // on a header cell's block: 0 none, 1 left, 2 centre, 3 right
 };
 
 struct Run {
@@ -37,7 +41,7 @@ struct Run {
 };
 
 struct Block {
-    enum Kind { Paragraph, Heading, ListItem, CodeLine, Rule };
+    enum Kind { Paragraph, Heading, ListItem, CodeLine, Rule, TableRow };
     Kind kind = Paragraph;
     int heading = 0;   // 1..6
     int level = 0;     // list nesting, 1-based
@@ -47,6 +51,10 @@ struct Block {
     int quote = 0;     // blockquote depth
     QString lang;      // code fence info string (first line of a code group)
     QList<Run> runs;
+    // Table rows: a header row starts each table and carries the alignments.
+    bool header = false;
+    QList<QList<Run>> cells;
+    QList<int> align;  // per column, see ColumnAlignProp
 
     QString plainText() const;
 };
@@ -66,6 +74,13 @@ QString serializeInline(const QList<Run> &runs);
 // --- QTextDocument layer ---------------------------------------------------
 QList<Block> extract(const QTextBlock &first, const QTextBlock &last);
 QList<Block> extract(const QTextDocument *doc);
+
+// Tables in the document.
+QTextTable *tableAt(const QTextBlock &block);
+QTextTable *insertTable(QTextCursor &cursor, const QList<Block> &rows, const Style &style);
+void formatTableCell(QTextTable *table, int row, int column, const Style &style);
+// Is this line the header of a table ("| a | b |")? Gives its cells.
+bool isTableHeaderLine(QStringView line, QStringList *cells = nullptr);
 
 // Writes blocks at the cursor. With reuseCurrentBlock the first block replaces
 // the (empty) block under the cursor; otherwise every block is inserted after

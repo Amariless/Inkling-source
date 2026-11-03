@@ -3,6 +3,7 @@
 
 #include <QCoreApplication>
 #include <QFile>
+#include <QDir>
 #include <QFileInfo>
 #include <QPlainTextDocumentLayout>
 #include <QSaveFile>
@@ -261,6 +262,15 @@ Document::Eol Document::defaultEol()
 #endif
 }
 
+namespace {
+bool isMarkdownSuffix(const QString &suffix)
+{
+    static const QStringList rich = {QStringLiteral("md"), QStringLiteral("markdown"), QStringLiteral("mdown"),
+                                     QStringLiteral("mkd"), QStringLiteral("mkdn")};
+    return rich.contains(suffix.toLower());
+}
+} // namespace
+
 Document::Mode Document::modeForPath(const QString &path, qint64 size)
 {
     if (size > qint64(cfg().largeFileMB) * 1024 * 1024)
@@ -268,10 +278,21 @@ Document::Mode Document::modeForPath(const QString &path, qint64 size)
     const auto chosen = cfg().fileModes.constFind(QFileInfo(path).absoluteFilePath());
     if (chosen != cfg().fileModes.cend())
         return *chosen == u"rich" ? Mode::Rich : Mode::Plain;
-    const QString suffix = QFileInfo(path).suffix().toLower();
-    static const QStringList rich = {QStringLiteral("md"), QStringLiteral("markdown"), QStringLiteral("mdown"),
-                                     QStringLiteral("mkd"), QStringLiteral("mkdn")};
-    return rich.contains(suffix) ? Mode::Rich : Mode::Plain;
+    return isMarkdownSuffix(QFileInfo(path).suffix()) ? Mode::Rich : Mode::Plain;
+}
+
+QString Document::pathForMode(const QString &path, Mode mode)
+{
+    const QFileInfo fi(path);
+    const QString suffix = fi.suffix();
+    QString wanted;
+    if (mode == Mode::Rich && suffix.compare(u"txt", Qt::CaseInsensitive) == 0)
+        wanted = QStringLiteral("md");
+    else if (mode == Mode::Plain && isMarkdownSuffix(suffix))
+        wanted = QStringLiteral("txt");
+    if (wanted.isEmpty() || fi.completeBaseName().isEmpty())
+        return path;
+    return fi.dir().filePath(fi.completeBaseName() + u'.' + wanted);
 }
 
 QString Document::encName(Enc e, bool bom)

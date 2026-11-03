@@ -46,6 +46,9 @@ public:
     bool currentIsPristine() const;
     void saveViewStates();
     void applySettings();
+    // Puts every text in the window in the current language.
+    void retranslate();
+    void updateNotice();
     void themeChanged();
     void applyShortcuts();
     void restoreFromJson(const class QJsonObject &o);
@@ -66,6 +69,7 @@ protected:
 private:
     void buildActions();
     void buildMenus();
+    void applyTexts();
     QAction *act(const char *id) const;
     void onAction(const QString &id);
     void currentChanged(int index);
@@ -118,6 +122,8 @@ private:
     QMenu *m_recentMenu = nullptr;
     QMenu *m_closedMenu = nullptr;
     QMenu *m_themeMenu = nullptr;
+    QMenu *m_saveWith = nullptr;
+    QMenu *m_reopenWith = nullptr;
 
     QTimer m_countTimer;
     QTimer m_outlineTimer;

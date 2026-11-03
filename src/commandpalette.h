@@ -15,6 +15,7 @@ class CommandPalette : public QFrame
 public:
     explicit CommandPalette(QWidget *parent);
     void open(const QList<QAction *> &actions);
+    void retranslate();
 
 protected:
     bool eventFilter(QObject *o, QEvent *e) override;

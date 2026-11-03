@@ -15,29 +15,24 @@ FindBar::FindBar(QWidget *parent)
     setAttribute(Qt::WA_StyledBackground);
 
     m_find = new QLineEdit(this);
-    m_find->setPlaceholderText(tr("Find"));
     m_find->setClearButtonEnabled(true);
     m_find->setMinimumWidth(220);
     m_count = new QLabel(this);
     m_count->setObjectName(QStringLiteral("Hint"));
     m_count->setMinimumWidth(64);
     m_count->setAlignment(Qt::AlignCenter);
-    m_case = tool(int(Icon::MatchCase), tr("Match case"), true);
-    m_word = tool(int(Icon::WholeWord), tr("Whole word"), true);
-    m_regex = tool(int(Icon::Regex), tr("Regular expression"), true);
-    m_prev = tool(int(Icon::ChevronUp), tr("Previous match (Shift+Enter)"), false);
-    m_next = tool(int(Icon::ChevronDown), tr("Next match (Enter)"), false);
-    m_toggle = tool(int(Icon::Replace), tr("Replace"), true);
-    m_close = tool(int(Icon::Close), tr("Close (Esc)"), false);
+    m_case = tool(int(Icon::MatchCase), true);
+    m_word = tool(int(Icon::WholeWord), true);
+    m_regex = tool(int(Icon::Regex), true);
+    m_prev = tool(int(Icon::ChevronUp), false);
+    m_next = tool(int(Icon::ChevronDown), false);
+    m_toggle = tool(int(Icon::Replace), true);
+    m_close = tool(int(Icon::Close), false);
 
     m_replace = new QLineEdit(this);
-    m_replace->setPlaceholderText(tr("Replace with"));
     m_one = new QToolButton(this);
-    m_one->setText(tr("Replace"));
     m_all = new QToolButton(this);
-    m_all->setText(tr("All"));
-    m_one->setToolTip(tr("Replace this match"));
-    m_all->setToolTip(tr("Replace all matches"));
+    retranslate();
 
     auto *row1 = new QHBoxLayout;
     row1->setSpacing(2);
@@ -89,11 +84,27 @@ FindBar::FindBar(QWidget *parent)
     hide();
 }
 
-QToolButton *FindBar::tool(int icon, const QString &tip, bool checkable)
+void FindBar::retranslate()
+{
+    m_find->setPlaceholderText(tr("Find"));
+    m_case->setToolTip(tr("Match case"));
+    m_word->setToolTip(tr("Whole word"));
+    m_regex->setToolTip(tr("Regular expression"));
+    m_prev->setToolTip(tr("Previous match (Shift+Enter)"));
+    m_next->setToolTip(tr("Next match (Enter)"));
+    m_toggle->setToolTip(tr("Replace"));
+    m_close->setToolTip(tr("Close (Esc)"));
+    m_replace->setPlaceholderText(tr("Replace with"));
+    m_one->setText(tr("Replace"));
+    m_all->setText(tr("All"));
+    m_one->setToolTip(tr("Replace this match"));
+    m_all->setToolTip(tr("Replace all matches"));
+}
+
+QToolButton *FindBar::tool(int icon, bool checkable)
 {
     auto *b = new QToolButton(this);
     b->setProperty("iconId", icon);
-    b->setToolTip(tip);
     b->setCheckable(checkable);
     b->setFocusPolicy(Qt::NoFocus);
     b->setIconSize(QSize(16, 16));

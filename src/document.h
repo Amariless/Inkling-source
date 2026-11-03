@@ -69,6 +69,9 @@ public:
     static QByteArray encode(const QString &text, Enc enc, bool bom);
     static Eol detectEol(const QByteArray &raw, Eol fallback);
     static Eol defaultEol();
+    // The same path with the extension that matches the mode: notes.txt in
+    // Markdown becomes notes.md and the reverse. Other extensions stay.
+    static QString pathForMode(const QString &path, Mode mode);
     static Mode modeForPath(const QString &path, qint64 size);
     static QString encName(Enc e, bool bom);
     static QString eolName(Eol e);

@@ -1,7 +1,9 @@
 # Maintainer: Inkling
 # Builds Inkling from the source tree this file lives in:  makepkg -si
 pkgname=inkling
-pkgver=1.2.5
+# The numbering restarted at 1.0.0 with the first stable release.
+epoch=1
+pkgver=1.0.0
 pkgrel=1
 pkgdesc="Fast, tabbed notepad that never loses what you write"
 arch=('x86_64' 'aarch64')
@@ -9,7 +11,10 @@ license=('MIT')
 depends=('qt6-base' 'hunspell')
 optdepends=('hunspell-es_any: Spanish spell checking'
             'hunspell-en_us: English spell checking'
-            'qt6-translations: Spanish texts in standard dialogs')
+            'hunspell-fr: French spell checking'
+            'hunspell-de: German spell checking'
+            'hunspell-it: Italian spell checking'
+            'qt6-translations: translated texts in standard dialogs')
 makedepends=('cmake' 'ninja')
 
 build() {

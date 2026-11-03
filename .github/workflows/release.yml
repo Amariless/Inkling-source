@@ -80,10 +80,16 @@ jobs:
       - name: Tools
         run: choco install ninja innosetup -y --no-progress
 
+      - name: Hunspell
+        shell: pwsh
+        run: |
+          & "$env:VCPKG_INSTALLATION_ROOT\vcpkg.exe" install hunspell:x64-windows
+          if ($LASTEXITCODE -ne 0) { throw "vcpkg failed" }
+
       - name: Build and package
         shell: pwsh
         run: |
-          .\packaging\windows\build-windows.ps1 -QtDir $env:QT_ROOT_DIR
+          .\packaging\windows\build-windows.ps1 -QtDir $env:QT_ROOT_DIR -HunspellDir "$env:VCPKG_INSTALLATION_ROOT\installed\x64-windows"
           $version = (Select-String -Path CMakeLists.txt -Pattern 'project\(Inkling VERSION ([0-9.]+)').Matches[0].Groups[1].Value
           New-Item -ItemType Directory -Force out | Out-Null
           Move-Item "dist\Inkling-Setup-$version.exe" "out\Inkling-$version-Windows-Setup.exe"

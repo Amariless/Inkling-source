@@ -17,6 +17,7 @@ class MainWindow;
 class PreferencesDialog;
 class QFileSystemWatcher;
 class QLocalServer;
+class Updates;
 class Session;
 
 class App : public QApplication
@@ -53,6 +54,7 @@ public:
     void unwatch(Document *d);
     void checkExternalChanges(MainWindow *w);
     Session *session() const { return m_session; }
+    Updates *updates() const { return m_updates; }
     MainWindow *windowOf(const Document *d) const;
     DocPage *pageOf(const Document *d) const;
 
@@ -64,6 +66,7 @@ public:
     QString defaultEditorFamily() const;
     QString defaultMonoFamily() const;
     void showPreferences(QWidget *parent, int page = 0);
+    void retranslate();
     void addRecent(const QString &path);
     void rememberFileMode(const QString &path, Document::Mode mode);
 
@@ -97,6 +100,7 @@ private:
     QHash<QString, Document *> m_docs;
     QFileSystemWatcher *m_watcher = nullptr;
     QLocalServer *m_server = nullptr;
+    Updates *m_updates = nullptr;
     QPointer<PreferencesDialog> m_prefs;
     Settings m_applied;
     bool m_quitting = false;
