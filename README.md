@@ -62,6 +62,14 @@ C++20 + Qt 6 Widgets, sin WebView. Funciona en Windows 10/11 y en Linux (X11 y W
 - Interfaz en español, inglés, portugués, francés, alemán e italiano. El idioma cambia al momento, sin reiniciar.
 - Aviso discreto en la barra de título cuando sale una versión nueva (se puede desactivar en Preferencias ▸ General) y Ayuda ▸ Buscar actualizaciones.
 - Instancia única: abrir un archivo desde el explorador lo añade a la ventana abierta.
+
+**Integración con el sistema**
+- Los archivos que abres o guardas aparecen en los recientes del sistema: en Linux, en Dolphin, el menú de Plasma y las apps GTK (`recently-used.xbel`); en Windows, en Recientes y en la lista de saltos.
+- Windows: clic derecho en el icono de la barra de tareas muestra los archivos recientes y «Nueva ventana».
+- Si el equipo se reinicia o cierras sesión con Inkling abierto, vuelve a abrirse solo al entrar (Preferencias ▸ General). En Windows lo hace el propio sistema; en Linux, una entrada de autoarranque de un solo uso.
+- «Nuevo ▸ Documento Markdown» en el Explorador de Windows y una plantilla en la carpeta Plantillas de Linux (Dolphin y Nautilus la ofrecen al crear un archivo).
+- En Windows, Inkling aparece en Configuración ▸ Aplicaciones ▸ Aplicaciones predeterminadas, y el instalador puede abrir esa página para elegirlo para `.txt` y `.md`.
+- Lanzador, instalador y ficha de la tienda de software en los seis idiomas.
 - Modo portátil: un archivo `portable` junto al ejecutable hace que los datos se guarden ahí.
 
 ## Atajos principales
