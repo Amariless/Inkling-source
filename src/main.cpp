@@ -1,4 +1,5 @@
 #include "app.h"
+#include "platform.h"
 
 #include <QElapsedTimer>
 #include <QAction>
@@ -16,12 +17,14 @@ int main(int argc, char *argv[])
     App app(argc, argv);
 
     QStringList files;
-    bool newWindow = false, bench = false;
+    bool newWindow = false, bench = false, restoring = false;
     const QStringList args = QCoreApplication::arguments();
     for (int i = 1; i < args.size(); ++i) {
         const QString &a = args[i];
         if (a == u"--new-window" || a == u"-n")
             newWindow = true;
+        else if (a == QLatin1String(platform::kRestoreArg))
+            restoring = true;
         else if (a == u"--bench")
             bench = true;
         else if (a == u"--version" || a == u"-v") {
@@ -34,7 +37,7 @@ int main(int argc, char *argv[])
             files << a;
     }
 
-    if (!app.start(files, newWindow))
+    if (!app.start(files, newWindow, restoring))
         return 0; // handed over to the running instance
     // Developer aid: INKLING_SCREENSHOT=out.png renders the front window to a
     // file; INKLING_SCREENSHOT_ACTION and INKLING_SCREENSHOT_TYPE drive it first.

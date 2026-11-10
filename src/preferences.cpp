@@ -252,6 +252,7 @@ void PreferencesDialog::resetSection(int page)
     case General:
         s.language = d.language;
         s.restoreSession = d.restoreSession;
+        s.reopenAfterRestart = d.reopenAfterRestart;
         s.secondLaunchNewWindow = d.secondLaunchNewWindow;
         s.confirmClose = d.confirmClose;
         s.closedMax = d.closedMax;
@@ -330,6 +331,7 @@ QWidget *PreferencesDialog::buildGeneral()
 
     b.section(tr("Startup and windows"));
     b.check(tr("Restore tabs and windows from the last session"), s.restoreSession);
+    b.check(tr("Open Inkling again after restarting the computer, if it was open"), s.reopenAfterRestart);
     auto *c = new QComboBox;
     c->setSizeAdjustPolicy(QComboBox::AdjustToMinimumContentsLengthWithIcon);
     c->setMinimumContentsLength(14);

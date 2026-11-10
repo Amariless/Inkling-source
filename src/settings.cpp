@@ -100,6 +100,7 @@ void Settings::load()
     dateFormat = str("editor/dateFormat", d.dateFormat);
     spellcheck = bl("editor/spellcheck", d.spellcheck);
     checkUpdates = bl("app/checkUpdates", d.checkUpdates);
+    reopenAfterRestart = bl("app/reopenAfterRestart", d.reopenAfterRestart);
     spellLanguages = s->value(QStringLiteral("editor/spellLanguages"), d.spellLanguages).toStringList();
 
     defaultMode = str("files/defaultMode", d.defaultMode);
@@ -117,6 +118,7 @@ void Settings::load()
     s->endGroup();
 
     firstRunDone = bl("state/firstRunDone", false);
+    templateOffered = bl("state/templateOffered", false);
     fileModes.clear();
     for (const QString &e : s->value(QStringLiteral("state/fileModes")).toStringList()) {
         const int bar = int(e.indexOf(u'|'));
@@ -170,6 +172,7 @@ void Settings::save() const
     s->setValue(QStringLiteral("editor/dateFormat"), dateFormat);
     s->setValue(QStringLiteral("editor/spellcheck"), spellcheck);
     s->setValue(QStringLiteral("app/checkUpdates"), checkUpdates);
+    s->setValue(QStringLiteral("app/reopenAfterRestart"), reopenAfterRestart);
     s->setValue(QStringLiteral("editor/spellLanguages"), spellLanguages);
 
     s->setValue(QStringLiteral("files/defaultMode"), defaultMode);
@@ -187,6 +190,7 @@ void Settings::save() const
     s->endGroup();
 
     s->setValue(QStringLiteral("state/firstRunDone"), firstRunDone);
+    s->setValue(QStringLiteral("state/templateOffered"), templateOffered);
     QStringList modes;
     for (auto it = fileModes.cbegin(); it != fileModes.cend(); ++it)
         modes << it.value() + u'|' + it.key();

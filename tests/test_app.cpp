@@ -10,8 +10,10 @@
 #include "settings.h"
 #include "tabbar.h"
 #include "updates.h"
+#include "platform.h"
 
 #include <QFile>
+#include <QDir>
 #include <QJsonDocument>
 #include <QJsonObject>
 #include <QTemporaryDir>
@@ -368,6 +370,67 @@ private Q_SLOTS:
         cfg().language = QStringLiteral("en");
         inkApp()->applySettings();
     }
+
+#if defined(Q_OS_UNIX) && !defined(Q_OS_MACOS)
+    void desktopIntegration()
+    {
+        qputenv("INKLING_DESKTOP_TEST", "1");
+        const QString data = dir + QStringLiteral("/data"), config = dir + QStringLiteral("/config");
+
+        // recently-used.xbel: created, then updated in place without touching other apps' entries.
+        const QString xbel = data + QStringLiteral("/recently-used.xbel");
+        QDir().mkpath(data);
+        {
+            QFile f(xbel);
+            QVERIFY(f.open(QIODevice::WriteOnly));
+            f.write("<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<xbel version=\"1.0\" "
+                    "xmlns:bookmark=\"http://www.freedesktop.org/standards/desktop-bookmarks\" "
+                    "xmlns:mime=\"http://www.freedesktop.org/standards/shared-mime-info\">\n"
+                    "<bookmark href=\"file:///otra/foto.png\" added=\"2026-01-01T00:00:00Z\" modified=\"2026-01-01T00:00:00Z\" "
+                    "visited=\"2026-01-01T00:00:00Z\"><info><metadata owner=\"http://freedesktop.org\">"
+                    "<mime:mime-type type=\"image/png\"/><bookmark:applications><bookmark:application name=\"Gwenview\" "
+                    "exec=\"&apos;gwenview %u&apos;\" modified=\"2026-01-01T00:00:00Z\" count=\"3\"/>"
+                    "</bookmark:applications></metadata></info></bookmark>\n</xbel>\n");
+        }
+        const QString note = dir + QStringLiteral("/con espacio.md");
+        QFile(note).open(QIODevice::WriteOnly);
+        platform::addRecentDocument(note);
+        platform::addRecentDocument(note);
+        QFile f(xbel);
+        QVERIFY(f.open(QIODevice::ReadOnly));
+        const QString text = QString::fromUtf8(f.readAll());
+        QVERIFY(text.contains(u"file:///otra/foto.png"));
+        QVERIFY(text.contains(u"name=\"Gwenview\""));
+        QVERIFY(text.contains(u"con%20espacio.md"));
+        QCOMPARE(text.count(u"con%20espacio.md"), 1);
+        QVERIFY(text.contains(u"type=\"text/markdown\""));
+        QVERIFY(text.contains(u"name=\"inkling\""));
+        QVERIFY(text.contains(u"count=\"2\""));
+
+        // The template goes into XDG_TEMPLATES_DIR, never into the home folder.
+        QDir().mkpath(config);
+        QFile dirs(config + QStringLiteral("/user-dirs.dirs"));
+        QVERIFY(dirs.open(QIODevice::WriteOnly));
+        dirs.write(QStringLiteral("XDG_TEMPLATES_DIR=\"%1/Plantillas\"\n").arg(dir).toUtf8());
+        dirs.close();
+        QVERIFY(!platform::installTemplate(QStringLiteral("Documento Markdown"))); // the folder does not exist
+        QDir().mkpath(dir + QStringLiteral("/Plantillas"));
+        QVERIFY(platform::installTemplate(QStringLiteral("Documento Markdown")));
+        QVERIFY(QFileInfo::exists(dir + QStringLiteral("/Plantillas/Documento Markdown.md")));
+
+        // One-shot autostart entry: written when the session ends, gone at the next start.
+        const QString autostart = config + QStringLiteral("/autostart/inkling-reopen.desktop");
+        platform::rememberForNextLogin();
+        QFile a(autostart);
+        QVERIFY(a.open(QIODevice::ReadOnly));
+        const QString entry = QString::fromUtf8(a.readAll());
+        a.close();
+        QVERIFY(entry.contains(QStringLiteral("Exec=\"") + QCoreApplication::applicationFilePath() + QStringLiteral("\" --restore-session")));
+        platform::startup(true);
+        QVERIFY(!QFileInfo::exists(autostart));
+        qunsetenv("INKLING_DESKTOP_TEST");
+    }
+#endif
 
     void versionsCompare()
     {

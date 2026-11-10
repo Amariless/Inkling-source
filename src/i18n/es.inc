@@ -424,3 +424,7 @@
     {"Later", "Más tarde"},
     {"Inkling %1", "Inkling %1"},
     {"A new version of Inkling is available. Click to open the download page.", "Hay una versión nueva de Inkling. Haz clic para abrir la página de descarga."},
+    // Desktop integration
+    {"Recent files", "Archivos recientes"},
+    {"Markdown document", "Documento Markdown"},
+    {"Open Inkling again after restarting the computer, if it was open", "Volver a abrir Inkling al reiniciar el equipo, si estaba abierto"},

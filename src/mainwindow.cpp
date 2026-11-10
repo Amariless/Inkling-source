@@ -468,6 +468,7 @@ void MainWindow::buildRecentMenu()
     connect(m_recentMenu->addAction(tr("Clear list")), &QAction::triggered, this, [] {
         cfg().recentFiles.clear();
         cfg().save();
+        inkApp()->updateJumpList();
     });
 }
 

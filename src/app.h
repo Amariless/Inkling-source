@@ -28,7 +28,9 @@ public:
     ~App() override;
 
     // Returns false when another instance took over the request.
-    bool start(const QStringList &files, bool newWindow);
+    // restoring: started by the system after a restart; quietly does
+    // nothing when Inkling is already running.
+    bool start(const QStringList &files, bool newWindow, bool restoring = false);
     void bench();
 
     // --- windows ---
@@ -68,6 +70,7 @@ public:
     void showPreferences(QWidget *parent, int page = 0);
     void retranslate();
     void addRecent(const QString &path);
+    void updateJumpList();
     void rememberFileMode(const QString &path, Document::Mode mode);
 
     // --- lifecycle ---

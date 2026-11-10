@@ -387,3 +387,6 @@
     {"Later", "Mais tarde"},
     {"Inkling %1", "Inkling %1"},
     {"A new version of Inkling is available. Click to open the download page.", "Há uma nova versão do Inkling. Clique para abrir a página de download."},
+    {"Recent files", "Arquivos recentes"},
+    {"Markdown document", "Documento Markdown"},
+    {"Open Inkling again after restarting the computer, if it was open", "Abrir o Inkling de novo ao reiniciar o computador, se estava aberto"},

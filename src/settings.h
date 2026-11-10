@@ -19,6 +19,7 @@ struct Settings {
     int historyMax = 25;
     int autosaveMs = 400;
     bool checkUpdates = true;
+    bool reopenAfterRestart = true;   // after a reboot or logout, if it was open
 
     // Appearance
     QString theme = QStringLiteral("system");
@@ -64,6 +65,7 @@ struct Settings {
 
     // State
     bool firstRunDone = false;
+    bool templateOffered = false;   // "Markdown document" in the Templates folder
     QHash<QString, QString> fileModes;  // path -> "rich" | "plain", chosen by the user
     QStringList recentFiles;
     QByteArray prefsGeometry;

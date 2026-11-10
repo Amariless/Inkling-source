@@ -4,6 +4,7 @@
 #include "i18n.h"
 #include "icons.h"
 #include "mainwindow.h"
+#include "platform.h"
 #include "preferences.h"
 #include "session.h"
 #include "spell.h"
@@ -74,9 +75,11 @@ QString absolutePath(const QString &p)
 
 #ifdef Q_OS_UNIX
 int g_sigFd[2] = {-1, -1};
-void onSignal(int)
+void onSignal(int sig)
 {
-    const char c = 1;
+    // SIGTERM and SIGHUP are how the session ends on Wayland, where Qt gets no
+    // logout notice; SIGINT is someone pressing Ctrl+C in a terminal.
+    const char c = sig == SIGINT ? 0 : 1;
     [[maybe_unused]] const auto n = ::write(g_sigFd[0], &c, 1);
 }
 #endif
@@ -101,10 +104,16 @@ App::~App()
     delete m_server;
 }
 
-bool App::start(const QStringList &files, bool newWindowRequested)
+bool App::start(const QStringList &files, bool newWindowRequested, bool restoring)
 {
-    if (forwardToRunningInstance(files, newWindowRequested))
+    if (restoring) {
+        QLocalSocket s;
+        s.connectToServer(serverName());
+        if (s.waitForConnected(200))
+            return false; // already running
+    } else if (forwardToRunningInstance(files, newWindowRequested)) {
         return false;
+    }
 
     cfg().load();
     m_applied = cfg();
@@ -175,6 +184,16 @@ bool App::start(const QStringList &files, bool newWindowRequested)
 
     startServer();
     installSignalHandlers();
+    // Desktop integration, off the startup path.
+    QTimer::singleShot(1500, this, [this] {
+        platform::startup(cfg().reopenAfterRestart);
+        updateJumpList();
+        if (!cfg().templateOffered) {
+            platform::installTemplate(tr("Markdown document"));
+            cfg().templateOffered = true;
+            cfg().save();
+        }
+    });
     // Once shortly after starting and then once a day. Never from the tests
     // or the screenshot runs.
     if (platformName() != u"offscreen" && qEnvironmentVariableIsEmpty("INKLING_SCREENSHOT")) {
@@ -190,9 +209,18 @@ bool App::start(const QStringList &files, bool newWindowRequested)
                 m_updates->check();
         });
     }
-    connect(this, &QGuiApplication::commitDataRequest, this, [this](QSessionManager &) {
+    connect(this, &QGuiApplication::commitDataRequest, this, [this](QSessionManager &sm) {
         // Logging out or shutting down: persist everything, ask nothing, and
         // keep the windows in the session even if the system closes them.
+#ifndef Q_OS_WIN
+        // Started again by our own autostart entry, the same on X11 and
+        // Wayland, rather than by the X11 session manager as well.
+        sm.setRestartHint(QSessionManager::RestartNever);
+        if (cfg().reopenAfterRestart && !m_windows.isEmpty())
+            platform::rememberForNextLogin();
+#else
+        Q_UNUSED(sm);
+#endif
         for (MainWindow *w : std::as_const(m_windows))
             w->saveViewStates();
         m_session->flushNow(true);
@@ -332,7 +360,9 @@ void App::installSignalHandlers()
     auto *sn = new QSocketNotifier(g_sigFd[1], QSocketNotifier::Read, this);
     connect(sn, &QSocketNotifier::activated, this, [this] {
         char c;
-        [[maybe_unused]] const auto n = ::read(g_sigFd[1], &c, 1);
+        const auto n = ::read(g_sigFd[1], &c, 1);
+        if (n == 1 && c == 1 && cfg().reopenAfterRestart && !m_windows.isEmpty())
+            platform::rememberForNextLogin();
         quitApp();
     });
     struct sigaction sa = {};
@@ -935,6 +965,8 @@ void App::applySettings()
 
     if (old.language != s.language)
         retranslate();
+    if (old.reopenAfterRestart != s.reopenAfterRestart)
+        platform::startup(s.reopenAfterRestart);
     if (old.theme != s.theme || old.themeLight != s.themeLight || old.themeDark != s.themeDark || old.accent != s.accent
         || old.uiFontSize != s.uiFontSize)
         applyTheme();
@@ -972,6 +1004,7 @@ void App::applySettings()
 void App::retranslate()
 {
     i18n::install();
+    updateJumpList();
     for (MainWindow *w : std::as_const(m_windows))
         w->retranslate();
     if (m_prefs) {
@@ -1013,6 +1046,13 @@ void App::addRecent(const QString &path)
 {
     cfg().addRecent(path);
     cfg().save();
+    platform::addRecentDocument(path);
+    updateJumpList();
+}
+
+void App::updateJumpList()
+{
+    platform::updateJumpList(cfg().recentFiles, {tr("Recent files"), tr("New window")});
 }
 
 // --- lifecycle -----------------------------------------------------------------------------
