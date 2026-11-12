@@ -405,3 +405,4 @@
     {"Insert image…", "Insérer une image…"},
     {"Insert image", "Insérer une image"},
     {"Images (%1)", "Images (%1)"},
+    {"Find in all tabs…", "Rechercher dans tous les onglets…"},

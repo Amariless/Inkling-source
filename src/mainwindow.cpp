@@ -83,7 +83,7 @@ QHash<QString, Icon> actionIcons()
         {"edit.undo", Icon::Undo}, {"edit.redo", Icon::Redo}, {"edit.cut", Icon::Cut}, {"edit.copy", Icon::Copy},
         {"edit.paste", Icon::Paste}, {"edit.pastePlain", Icon::PastePlain}, {"edit.selectAll", Icon::SelectAll},
         {"edit.find", Icon::Search}, {"edit.findNext", Icon::ArrowDown}, {"edit.findPrev", Icon::ArrowUp},
-        {"edit.replace", Icon::Replace}, {"edit.gotoLine", Icon::GotoLine}, {"edit.duplicateLine", Icon::Duplicate},
+        {"edit.replace", Icon::Replace}, {"edit.findAll", Icon::Search}, {"edit.gotoLine", Icon::GotoLine}, {"edit.duplicateLine", Icon::Duplicate},
         {"edit.deleteLine", Icon::Trash}, {"edit.moveUp", Icon::ArrowUp}, {"edit.moveDown", Icon::ArrowDown},
         {"edit.sortAsc", Icon::Sort}, {"edit.sortDesc", Icon::Sort}, {"edit.unique", Icon::Sort},
         {"edit.upper", Icon::Case}, {"edit.lower", Icon::Case}, {"edit.title", Icon::Case},
@@ -428,7 +428,7 @@ void MainWindow::buildMenus()
 
     QMenu *edit = mb->addMenu(tr("&Edit"));
     add(edit, {"edit.undo", "edit.redo", "", "edit.cut", "edit.copy", "edit.paste", "edit.pastePlain", "edit.selectAll", "",
-               "edit.find", "edit.findNext", "edit.findPrev", "edit.replace", ""});
+               "edit.find", "edit.findNext", "edit.findPrev", "edit.replace", "edit.findAll", ""});
     QMenu *lines = edit->addMenu(tr("Lines"));
     add(lines, {"edit.duplicateLine", "edit.deleteLine", "edit.moveUp", "edit.moveDown", "", "edit.sortAsc", "edit.sortDesc", "edit.unique"});
     QMenu *cases = edit->addMenu(tr("Change case"));
@@ -645,6 +645,7 @@ void MainWindow::onAction(const QString &id)
     else if (id == u"view.fullscreen") setFullscreen(act("view.fullscreen")->isChecked());
     else if (id == u"view.focus") setFocusMode(act("view.focus")->isChecked());
     else if (id == u"view.onTop") setOnTop(act("view.onTop")->isChecked());
+    else if (id == u"edit.findAll") findInAllTabs();
     else if (id == u"view.palette") {
         QList<QAction *> list;
         for (const ActionDef &def : actions::all())
@@ -1356,6 +1357,112 @@ void MainWindow::gotoLine()
     e->setTextCursor(c);
     e->centerOnCursor();
     e->widget()->setFocus();
+}
+
+namespace {
+
+// The lines of a note as the editor shows them, without loading it into one.
+QStringList linesOf(Document *d)
+{
+    if (QTextDocument *td = d->text()) {
+        QStringList out;
+        for (QTextBlock b = td->firstBlock(); b.isValid(); b = b.next())
+            out << b.text();
+        return out;
+    }
+    QString raw;
+    Session *s = inkApp()->session();
+    if (s->hasContent(d->id())) {
+        raw = s->readContent(d->id());
+    } else if (!d->path.isEmpty()) {
+        QFile f(d->path);
+        if (f.size() > 50 * 1024 * 1024 || !f.open(QIODevice::ReadOnly))
+            return {};
+        Document::Enc enc;
+        bool bom = false;
+        raw = Document::decode(f.readAll(), &enc, &bom);
+    }
+    if (d->mode == Document::Mode::Plain)
+        return raw.split(u'\n');
+    QStringList out;
+    for (const md::Block &b : md::parse(raw)) {
+        if (b.kind == md::Block::TableRow) {
+            for (const QList<md::Run> &cell : b.cells) {
+                QString t;
+                for (const md::Run &r : cell)
+                    t += (r.flags & md::Image) ? QString(QChar::ObjectReplacementCharacter) : r.text;
+                out << t;
+            }
+        } else {
+            QString t;
+            for (const md::Run &r : b.runs)
+                t += (r.flags & md::Image) ? QString(QChar::ObjectReplacementCharacter) : r.text;
+            out << t;
+        }
+    }
+    return out;
+}
+
+} // namespace
+
+void MainWindow::findInAllTabs()
+{
+    QString seed;
+    if (Editor *e = currentEditor())
+        seed = e->textCursor().selectedText();
+    if (seed.contains(QChar::ParagraphSeparator))
+        seed.clear();
+    m_palette->openSearch(tr("Find in all tabs…"), seed, [this](const QString &query) {
+        QList<CommandPalette::Result> results;
+        const QString q = query.trimmed().isEmpty() ? QString() : query;
+        if (q.isEmpty())
+            return results;
+        // This window's tabs first, then the others.
+        QList<Document *> docs = documents();
+        for (MainWindow *w : inkApp()->windows())
+            if (w != this)
+                docs += w->documents();
+        constexpr int kMax = 500;
+        for (Document *d : std::as_const(docs)) {
+            const QStringList lines = linesOf(d);
+            int occurrence = 0;
+            for (int ln = 0; ln < lines.size() && results.size() < kMax; ++ln) {
+                const QString &line = lines[ln];
+                for (int at = int(line.indexOf(q, 0, Qt::CaseInsensitive)); at >= 0 && results.size() < kMax;
+                     at = int(line.indexOf(q, at + q.size(), Qt::CaseInsensitive))) {
+                    const int from = qMax(0, at - 40);
+                    QString snippet = line.mid(from, at - from + q.size() + 80).simplified();
+                    snippet.remove(QChar::ObjectReplacementCharacter);
+                    if (from > 0)
+                        snippet.prepend(QStringLiteral("…"));
+                    const QPointer<Document> doc(d);
+                    const int nth = occurrence++;
+                    results.append({snippet, d->displayName(), [doc, q, nth] {
+                        MainWindow *w = doc ? inkApp()->windowOf(doc) : nullptr;
+                        if (!w)
+                            return;
+                        w->activateDocument(doc);
+                        Editor *e = w->currentEditor();
+                        if (!e || !e->document())
+                            return;
+                        QTextCursor c(e->document()), hit;
+                        for (int i = 0; i <= nth; ++i) {
+                            const QTextCursor f = e->document()->find(q, c);
+                            if (f.isNull())
+                                break;
+                            hit = c = f;
+                        }
+                        if (!hit.isNull()) {
+                            e->setTextCursor(hit);
+                            e->centerOnCursor();
+                        }
+                        e->widget()->setFocus();
+                    }});
+                }
+            }
+        }
+        return results;
+    });
 }
 
 void MainWindow::insertImage()

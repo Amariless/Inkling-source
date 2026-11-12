@@ -405,3 +405,4 @@
     {"Insert image…", "Inserisci immagine…"},
     {"Insert image", "Inserisci immagine"},
     {"Images (%1)", "Immagini (%1)"},
+    {"Find in all tabs…", "Trova in tutte le schede…"},

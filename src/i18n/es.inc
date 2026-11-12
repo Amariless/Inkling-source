@@ -443,3 +443,4 @@
     {"Insert image…", "Insertar imagen…"},
     {"Insert image", "Insertar imagen"},
     {"Images (%1)", "Imágenes (%1)"},
+    {"Find in all tabs…", "Buscar en todas las pestañas…"},

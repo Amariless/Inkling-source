@@ -1,6 +1,7 @@
 // End-to-end checks of the application layer: persistence, closing and
 // reopening tabs, moving tabs between windows and external file changes.
 #include "app.h"
+#include "commandpalette.h"
 #include "docpage.h"
 #include "document.h"
 #include "editor.h"
@@ -26,6 +27,8 @@
 #include <QFileInfo>
 #include <QToolButton>
 #include <QLabel>
+#include <QLineEdit>
+#include <QListWidget>
 #include <QClipboard>
 #include <QMimeData>
 #include <QAbstractTextDocumentLayout>
@@ -575,6 +578,32 @@ private Q_SLOTS:
         w->currentEditor()->paste();
         const QString text = w->currentDoc()->contentText();
         QVERIFY2(text.startsWith(QStringLiteral("![](") + Settings::dataDir() + QStringLiteral("/images/image-")), qPrintable(text));
+        w->closeTab(w->currentIndex());
+    }
+
+    void findInAllTabs()
+    {
+        MainWindow *w = win();
+        w->newTab();
+        QTest::keyClicks(w->currentEditor()->widget(), QStringLiteral("una aguja en el pajar"));
+        Document *target = w->currentDoc();
+        w->newTab();
+        QTest::keyClicks(w->currentEditor()->widget(), QStringLiteral("nada que ver"));
+
+        w->findInAllTabs();
+        auto *palette = w->findChild<CommandPalette *>();
+        QVERIFY(palette && palette->isVisible());
+        auto *edit = palette->findChild<QLineEdit *>();
+        auto *list = palette->findChild<QListWidget *>();
+        QTest::keyClicks(edit, QStringLiteral("AGUJA"));
+        QTRY_VERIFY(list->count() >= 1);
+        QCOMPARE(list->item(0)->text(), QStringLiteral("una aguja en el pajar"));
+        QTest::keyClick(edit, Qt::Key_Return);
+        QVERIFY(!palette->isVisible());
+        QCOMPARE(w->currentDoc(), target);
+        QCOMPARE(w->currentEditor()->textCursor().selectedText(), QStringLiteral("aguja"));
+        QCOMPARE(w->currentEditor()->textCursor().selectionStart(), 4);
+        w->closeTab(w->currentIndex());
         w->closeTab(w->currentIndex());
     }
 
