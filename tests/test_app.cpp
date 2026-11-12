@@ -26,6 +26,10 @@
 #include <QFileInfo>
 #include <QToolButton>
 #include <QLabel>
+#include <QClipboard>
+#include <QMimeData>
+#include <QAbstractTextDocumentLayout>
+#include <QTextBlock>
 
 static QString readFile(const QString &path)
 {
@@ -517,6 +521,60 @@ private Q_SLOTS:
         QVERIFY(w->saveDocument(d, false));
         QCOMPARE(d->path, txt);
         QVERIFY(!QFileInfo::exists(md));
+        w->closeTab(w->currentIndex());
+    }
+
+    void imagesInNotes()
+    {
+        QDir(dir).mkpath(QStringLiteral("pics"));
+        QImage red(40, 20, QImage::Format_RGB32);
+        red.fill(Qt::red);
+        QVERIFY(red.save(dir + QStringLiteral("/pics/red.png")));
+        const QString path = dir + QStringLiteral("/fotos.md");
+        writeFile(path, "Mira ![rojo](pics/red.png) y ![falta](pics/no.png)\n");
+        MainWindow *w = win();
+        inkApp()->openFiles({path}, w);
+        Document *d = w->currentDoc();
+        QCOMPARE(d->path, path);
+        QTextDocument *td = d->text();
+        const QImage shown = td->resource(QTextDocument::ImageResource, QUrl(QStringLiteral("pics/red.png"))).value<QImage>();
+        QCOMPARE(shown.size(), QSize(40, 20));
+        QCOMPARE(shown.pixelColor(5, 5), QColor(Qt::red));
+        // A missing one shows a box with its name instead of nothing.
+        QVERIFY(!td->resource(QTextDocument::ImageResource, QUrl(QStringLiteral("pics/no.png"))).value<QImage>().isNull());
+        QVERIFY(td->documentLayout()->blockBoundingRect(td->firstBlock()).height() >= 20);
+        {
+            // Printing and PDF export work on a copy.
+            std::unique_ptr<QTextDocument> copy(td->clone());
+            QCOMPARE(copy->resource(QTextDocument::ImageResource, QUrl(QStringLiteral("pics/red.png"))).value<QImage>().size(), QSize(40, 20));
+        }
+
+        // A pasted picture is stored next to the note.
+        Editor *e = w->currentEditor();
+        QTextCursor c = e->textCursor();
+        c.movePosition(QTextCursor::End);
+        e->setTextCursor(c);
+        auto *m = new QMimeData;
+        QImage blue(10, 10, QImage::Format_RGB32);
+        blue.fill(Qt::blue);
+        m->setImageData(blue);
+        QGuiApplication::clipboard()->setMimeData(m);
+        e->paste();
+        const QStringList saved = QDir(dir + QStringLiteral("/images")).entryList({QStringLiteral("*.png")});
+        QCOMPARE(saved.size(), 1);
+        QVERIFY(d->contentText().contains(QStringLiteral("![](images/") + saved.first() + u')'));
+        QCOMPARE(QImage(dir + QStringLiteral("/images/") + saved.first()).pixelColor(1, 1), QColor(Qt::blue));
+        QString err;
+        QVERIFY(d->saveToFile(path, &err));
+        QVERIFY(readFile(path).startsWith(QStringLiteral("Mira ![rojo](pics/red.png) y ![falta](pics/no.png)\n![](images/")));
+
+        // A note that was never saved keeps them in the data folder.
+        w->newTab();
+        QGuiApplication::clipboard()->setMimeData(m = new QMimeData);
+        m->setImageData(blue);
+        w->currentEditor()->paste();
+        const QString text = w->currentDoc()->contentText();
+        QVERIFY2(text.startsWith(QStringLiteral("![](") + Settings::dataDir() + QStringLiteral("/images/image-")), qPrintable(text));
         w->closeTab(w->currentIndex());
     }
 

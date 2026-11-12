@@ -93,6 +93,7 @@ private:
     void insertDate();
     void gotoLine();
     void editLink();
+    void insertImage();
     void showHistory();
     void printDocument(bool pdf);
     void renameTab(int index);

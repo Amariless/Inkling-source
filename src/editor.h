@@ -157,6 +157,8 @@ public:
     void applyLink(const QString &text, const QString &href);
     void removeLinkAtCursor();
     void insertMarkdown(const QString &markdown);
+    // References to image files at the cursor, relative to the note when they can be.
+    void insertImages(const QStringList &files);
 
     // Tables. Block-level formatting (headings, lists, quotes…) does not
     // apply inside one; the window checks inTable() before offering it.

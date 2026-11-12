@@ -54,7 +54,7 @@ void FormatBar::build(const QHash<QString, QAction *> &a)
     for (const char *id : {"format.bullets", "format.numbers", "format.tasks"})
         add(id);
     sep();
-    for (const char *id : {"format.quote", "format.codeBlock", "format.rule", "format.table"})
+    for (const char *id : {"format.quote", "format.codeBlock", "format.rule", "format.table", "format.image"})
         add(id);
     sep();
     add("format.clear");

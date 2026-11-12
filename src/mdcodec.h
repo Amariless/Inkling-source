@@ -13,6 +13,7 @@
 #include <QStringList>
 #include <QTextCharFormat>
 #include <QTextBlockFormat>
+#include <QTextImageFormat>
 
 class QTextDocument;
 class QTextCursor;
@@ -22,7 +23,8 @@ class QTextTable;
 
 namespace md {
 
-enum Flag { Bold = 1, Italic = 2, Strike = 4, Code = 8 };
+// An Image run is "![text](href)": its text is the alt text, href the source.
+enum Flag { Bold = 1, Italic = 2, Strike = 4, Code = 8, Image = 16 };
 constexpr int EmphasisMask = Bold | Italic | Strike;
 
 // Custom format properties stored inside the QTextDocument.
@@ -31,6 +33,7 @@ enum Property {
     CodeLangProp,
     InlineCodeProp,
     ColumnAlignProp, // on a header cell's block: 0 none, 1 left, 2 centre, 3 right
+    ImageAltProp,    // on an image: its alt text
 };
 
 struct Run {
@@ -101,9 +104,15 @@ QTextCharFormat headingCharFormat(int level);
 QTextCharFormat codeCharFormat(const Style &style);
 QTextCharFormat linkCharFormat(const QString &href);
 QTextCharFormat runFormat(const Run &run, const QTextCharFormat &base, const Style &style);
+// Inserts a run with runFormat(), or an image for an Image run.
+void insertRun(QTextCursor &cursor, const Run &run, const QTextCharFormat &base, const Style &style);
+QTextImageFormat imageFormat(const QString &source, const QString &alt);
 QTextBlockFormat blockFormat(const Block &b, const Style &style);
 QTextCharFormat blockCharFormat(const Block &b, const Style &style);
 int headingSizeAdjustment(int level);
+// Line spacing stretches with the tallest thing on a line, so lines with an
+// image keep single spacing instead of a gap the size of a text line.
+int lineHeightFor(const QTextBlock &block, int lineHeight);
 int headingTopMargin(int level);
 bool isOrderedStyle(int style);
 int bulletStyleForLevel(int level);

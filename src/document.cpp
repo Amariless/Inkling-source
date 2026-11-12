@@ -1,4 +1,5 @@
 #include "document.h"
+#include "images.h"
 #include "settings.h"
 
 #include <QCoreApplication>
@@ -81,6 +82,8 @@ QTextDocument *Document::makeDoc(Mode m)
     d->setUndoRedoEnabled(false);
     if (m == Mode::Plain)
         d->setDocumentLayout(new QPlainTextDocumentLayout(d));
+    else
+        images::install(d, [this] { return path.isEmpty() ? QString() : QFileInfo(path).absolutePath(); });
     d->setDocumentMargin(m == Mode::Rich ? 22 : 16);
     d->setIndentWidth(26);
     return d;

@@ -211,7 +211,14 @@ private Q_SLOTS:
         QTest::newRow("quote list") << QStringLiteral("> - a\n> - b");
         QTest::newRow("snake") << QStringLiteral("2 * 3 snake_case_name");
         QTest::newRow("code with fence") << QStringLiteral("````\n```\n````");
-        QTest::newRow("image literal") << QStringLiteral("![alt](img.png)");
+        QTest::newRow("image") << QStringLiteral("Un ![gato gris](img/gato.png) aquí");
+        QTest::newRow("two images") << QStringLiteral("![a](x.png)![a](x.png)");
+        QTest::newRow("bold image") << QStringLiteral("**![a](x.png) y texto**");
+        QTest::newRow("image path with spaces") << QStringLiteral("![](<mis fotos/a b.png>)");
+        QTest::newRow("image alt brackets") << QStringLiteral("![a \\[1\\]](x.png)");
+        QTest::newRow("not an image") << QStringLiteral("di!\\[no](x)");
+        QTest::newRow("bang before link") << QStringLiteral("hey\\![link](http://a.com)");
+        QTest::newRow("image in table") << QStringLiteral("| ![a](x.png) | b                         |\n| ----------- | ------------------------- |\n| c           | ![d](https://e.org/f.svg) |");
         QTest::newRow("headings") << QStringLiteral("## Dos\n###### Seis");
         QTest::newRow("link with emphasis") << QStringLiteral("[**neg** y normal](https://x.org/a_b)");
     }
@@ -221,6 +228,27 @@ private Q_SLOTS:
         QTextDocument d;
         md::load(&d, text, style);
         QCOMPARE(md::save(&d), text);
+    }
+
+    void imagesAreObjects()
+    {
+        QTextDocument d;
+        md::load(&d, u"a ![gato](img/g.png) b\n[![x](y.png)](http://l.org)", style);
+        const QTextBlock b = d.firstBlock();
+        QCOMPARE(b.text(), QStringLiteral("a \uFFFC b"));
+        QTextCursor c(&d);
+        c.setPosition(3);
+        QVERIFY(c.charFormat().isImageFormat());
+        QCOMPARE(c.charFormat().toImageFormat().name(), QStringLiteral("img/g.png"));
+        // An image inside link text stays text: a link has one address.
+        QVERIFY(!b.next().text().contains(QChar::ObjectReplacementCharacter));
+        QVERIFY(b.next().text().startsWith(u"![x]"));
+
+        // Deleting it removes the Markdown too.
+        c.setPosition(2);
+        c.setPosition(3, QTextCursor::KeepAnchor);
+        c.removeSelectedText();
+        QVERIFY(md::save(&d).startsWith(u"a  b\n"));
     }
 
     void plainTextIsLiteral()

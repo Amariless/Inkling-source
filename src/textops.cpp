@@ -103,7 +103,7 @@ void setHeadingOnBlock(QTextBlock b, int level, const md::Style &st)
     QTextDocument *doc = const_cast<QTextDocument *>(b.document());
     removeFromList(b);
     QTextBlockFormat bf = b.blockFormat();
-    bf.setLineHeight(st.lineHeight, QTextBlockFormat::ProportionalHeight);
+    bf.setLineHeight(md::lineHeightFor(b, st.lineHeight), QTextBlockFormat::ProportionalHeight);
     if (level > 0) {
         bf.setHeadingLevel(level);
         bf.setTopMargin(md::headingTopMargin(level));
@@ -227,7 +227,7 @@ void makeParagraph(QTextBlock block, const md::Style &st)
     const bool wasCode = isCodeBlock(block);
     removeFromList(block);
     QTextBlockFormat f;
-    f.setLineHeight(st.lineHeight, QTextBlockFormat::ProportionalHeight);
+    f.setLineHeight(md::lineHeightFor(block, st.lineHeight), QTextBlockFormat::ProportionalHeight);
     const int q = quoteLevel(block);
     if (q > 0) {
         f.setProperty(QTextFormat::BlockQuoteLevel, q);

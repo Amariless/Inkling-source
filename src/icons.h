@@ -13,7 +13,7 @@ enum class Icon {
     Folder, CopyPath, Quit, Undo, Redo, Cut, Copy, Paste, PastePlain, SelectAll, ArrowUp, ArrowDown,
     GotoLine, Duplicate, Trash, Sort, Case, Calendar, Gear, Heading, Paragraph, Indent, Outdent,
     ZoomIn, ZoomOut, ZoomReset, Wrap, Fullscreen, Focus, Terminal, Keyboard, Info, Theme, Markdown,
-    Window, TabNext, TabPrev, LayoutCentered, LayoutFull, LineNumbers, Table, Update,
+    Window, TabNext, TabPrev, LayoutCentered, LayoutFull, LineNumbers, Table, Image, Update,
 };
 
 namespace icons {

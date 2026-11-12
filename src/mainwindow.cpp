@@ -30,6 +30,7 @@
 #include <QDir>
 #include <QDrag>
 #include <QFileDialog>
+#include <QImageReader>
 #include <QFileInfo>
 #include <QJsonArray>
 #include <QAbstractButton>
@@ -93,7 +94,7 @@ QHash<QString, Icon> actionIcons()
         {"format.code", Icon::Code}, {"format.link", Icon::Link}, {"format.bullets", Icon::ListBullet},
         {"format.numbers", Icon::ListNumber}, {"format.tasks", Icon::ListTask}, {"format.indent", Icon::Indent},
         {"format.outdent", Icon::Outdent}, {"format.quote", Icon::Quote}, {"format.codeBlock", Icon::CodeBlock},
-        {"format.rule", Icon::Rule}, {"format.table", Icon::Table}, {"format.clear", Icon::ClearFormat}, {"format.richMode", Icon::Markdown},
+        {"format.rule", Icon::Rule}, {"format.table", Icon::Table}, {"format.image", Icon::Image}, {"format.clear", Icon::ClearFormat}, {"format.richMode", Icon::Markdown},
         {"view.zoomIn", Icon::ZoomIn}, {"view.zoomOut", Icon::ZoomOut}, {"view.zoomReset", Icon::ZoomReset},
         {"view.wordWrap", Icon::Wrap}, {"view.lineNumbers", Icon::LineNumbers}, {"view.readingWidth", Icon::Indent}, {"view.outline", Icon::Outline},
         {"view.fullscreen", Icon::Fullscreen}, {"view.focus", Icon::Focus}, {"view.onTop", Icon::Pin},
@@ -443,7 +444,7 @@ void MainWindow::buildMenus()
     add(more, {"format.h4", "format.h5", "format.h6"});
     add(format, {"", "format.bold", "format.italic", "format.strike", "format.code", "format.link", "",
                  "format.bullets", "format.numbers", "format.tasks", "format.indent", "format.outdent", "",
-                 "format.quote", "format.codeBlock", "format.rule", "format.table", "", "format.clear", "", "format.richMode"});
+                 "format.quote", "format.codeBlock", "format.rule", "format.table", "format.image", "", "format.clear", "", "format.richMode"});
 
     QMenu *view = mb->addMenu(tr("&View"));
     m_themeMenu = view->addMenu(tr("Theme"));
@@ -621,6 +622,7 @@ void MainWindow::onAction(const QString &id)
         else if (id == u"format.codeBlock") r->toggleCodeBlock();
         else if (id == u"format.rule") r->insertRule();
         else if (id == u"format.table") r->insertTable();
+        else if (id == u"format.image") insertImage();
         else if (id == u"format.clear") r->clearFormatting();
         updateFormatState();
         r->setFocus();
@@ -1034,13 +1036,17 @@ void MainWindow::updateCounts()
     const QTextCursor c = e->textCursor();
     const QLocale loc;
     auto words = [&](int n) { return n == 1 ? tr("1 word") : tr("%1 words").arg(loc.toString(n)); };
-    auto chars = [&](int n) { return n == 1 ? tr("1 character") : tr("%1 characters").arg(loc.toString(n)); };
+    auto chars = [&](const QString &s) {
+        // Images are one U+FFFC in the text but no character of it.
+        const int n = int(s.size() - s.count(QChar::ObjectReplacementCharacter));
+        return n == 1 ? tr("1 character") : tr("%1 characters").arg(loc.toString(n));
+    };
     if (c.hasSelection()) {
         const QString s = c.selectedText();
-        m_status->counts()->setText(tr("Selection: %1").arg(words(countWords(s))) + QStringLiteral(" · ") + chars(int(s.size())));
+        m_status->counts()->setText(tr("Selection: %1").arg(words(countWords(s))) + QStringLiteral(" · ") + chars(s));
     } else {
         const QString s = e->document()->toPlainText();
-        m_status->counts()->setText(words(countWords(s)) + QStringLiteral(" · ") + chars(int(s.size())));
+        m_status->counts()->setText(words(countWords(s)) + QStringLiteral(" · ") + chars(s));
     }
 }
 
@@ -1350,6 +1356,24 @@ void MainWindow::gotoLine()
     e->setTextCursor(c);
     e->centerOnCursor();
     e->widget()->setFocus();
+}
+
+void MainWindow::insertImage()
+{
+    auto *r = dynamic_cast<RichEditor *>(currentEditor());
+    Document *d = currentDoc();
+    if (!r || !d)
+        return;
+    QStringList patterns;
+    for (const QByteArray &f : QImageReader::supportedImageFormats())
+        patterns << QStringLiteral("*.") + QString::fromLatin1(f);
+    const QString dir = d->isUntitled() ? QStandardPaths::writableLocation(QStandardPaths::PicturesLocation) : QFileInfo(d->path).absolutePath();
+    const QStringList files = QFileDialog::getOpenFileNames(this, tr("Insert image"), dir,
+        tr("Images (%1)").arg(patterns.join(u' ')) + QStringLiteral(";;") + tr("All files (*)"));
+    if (files.isEmpty())
+        return;
+    r->insertImages(files);
+    r->setFocus();
 }
 
 void MainWindow::editLink()

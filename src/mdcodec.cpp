@@ -8,6 +8,7 @@
 #include <QTextTable>
 #include <QVarLengthArray>
 #include <vector>
+#include <algorithm>
 
 namespace md {
 
@@ -351,9 +352,15 @@ QString escapeText(const QString &t, QChar before, QChar after)
                 o += c;
             break;
         case u'[':
-            // "![..](..)" stays literal on parse, so it needs no escape.
-            if (p != u'!' && (t.indexOf(u']', i + 1) >= 0 || i + 1 == t.size()))
+            if (t.indexOf(u']', i + 1) >= 0 || i + 1 == t.size())
                 o += QStringLiteral("\\[");
+            else
+                o += c;
+            break;
+        case u'!':
+            // "!" right before a link would turn it into an image.
+            if (i + 1 == t.size() && after == u'[')
+                o += QStringLiteral("\\!");
             else
                 o += c;
             break;
@@ -413,9 +420,9 @@ QString linkDest(const QString &href)
 
 void appendRun(QList<Run> &runs, const Run &r)
 {
-    if (r.text.isEmpty())
+    if (r.text.isEmpty() && !(r.flags & Image))
         return;
-    if (!runs.isEmpty() && runs.last().flags == r.flags && runs.last().href == r.href)
+    if (!runs.isEmpty() && runs.last().flags == r.flags && runs.last().href == r.href && !(r.flags & Image))
         runs.last().text += r.text;
     else
         runs.append(r);
@@ -432,7 +439,7 @@ QList<Run> normalizeRuns(const QList<Run> &in)
     for (int i = 0; i < r.size(); ++i) {
         const Run &cur = r[i];
         const int emph = cur.flags & EmphasisMask;
-        if (!emph || (cur.flags & Code)) {
+        if (!emph || (cur.flags & (Code | Image))) {
             appendRun(out, cur);
             continue;
         }
@@ -581,32 +588,45 @@ Qt::Alignment cellAlignment(int align)
     return align == 2 ? Qt::AlignHCenter : align == 3 ? Qt::AlignRight : Qt::AlignLeft;
 }
 
+// The runs of one fragment; an image is one U+FFFC with an image format.
+void appendFragment(QList<Run> &runs, const QTextFragment &fr, bool boldAllowed)
+{
+    if (!fr.isValid())
+        return;
+    const QTextCharFormat cf = fr.charFormat();
+    int flags = 0;
+    if (isCodeFormat(cf))
+        flags |= Code;
+    if (boldAllowed && cf.fontWeight() >= QFont::DemiBold)
+        flags |= Bold;
+    if (cf.fontItalic())
+        flags |= Italic;
+    if (cf.fontStrikeOut())
+        flags |= Strike;
+    QString t = fr.text();
+    if (cf.isImageFormat()) {
+        const QTextImageFormat img = cf.toImageFormat();
+        if (img.name().isEmpty())
+            return;
+        const QString alt = img.stringProperty(ImageAltProp);
+        for (QChar ch : t)
+            if (ch == QChar::ObjectReplacementCharacter)
+                appendRun(runs, {alt, (flags & EmphasisMask) | Image, img.name()});
+        return;
+    }
+    t.remove(QChar::ObjectReplacementCharacter);
+    if (!t.isEmpty())
+        appendRun(runs, {t, flags, cf.isAnchor() ? cf.anchorHref() : QString()});
+}
+
 QList<Run> cellRuns(const QTextTableCell &cell, bool header)
 {
     QList<Run> runs;
     for (QTextBlock b = cell.firstCursorPosition().block(); b.isValid() && b.position() <= cell.lastPosition(); b = b.next()) {
         if (!runs.isEmpty())
             runs.append({QString(QChar::LineSeparator)});
-        for (auto it = b.begin(); !it.atEnd(); ++it) {
-            const QTextFragment fr = it.fragment();
-            if (!fr.isValid())
-                continue;
-            QString t = fr.text();
-            t.remove(QChar::ObjectReplacementCharacter);
-            if (t.isEmpty())
-                continue;
-            const QTextCharFormat cf = fr.charFormat();
-            int flags = 0;
-            if (isCodeFormat(cf))
-                flags |= Code;
-            if (!header && cf.fontWeight() >= QFont::DemiBold)
-                flags |= Bold;
-            if (cf.fontItalic())
-                flags |= Italic;
-            if (cf.fontStrikeOut())
-                flags |= Strike;
-            appendRun(runs, {t, flags, cf.isAnchor() ? cf.anchorHref() : QString()});
-        }
+        for (auto it = b.begin(); !it.atEnd(); ++it)
+            appendFragment(runs, it.fragment(), !header);
     }
     return runs;
 }
@@ -666,26 +686,8 @@ Block blockFrom(const QTextBlock &blk)
         b.kind = Block::Heading;
         b.heading = qBound(1, f.headingLevel(), 6);
     }
-    for (auto it = blk.begin(); !it.atEnd(); ++it) {
-        const QTextFragment fr = it.fragment();
-        if (!fr.isValid())
-            continue;
-        QString t = fr.text();
-        t.remove(QChar::ObjectReplacementCharacter);
-        if (t.isEmpty())
-            continue;
-        const QTextCharFormat cf = fr.charFormat();
-        int flags = 0;
-        if (isCodeFormat(cf))
-            flags |= Code;
-        if (b.kind != Block::Heading && cf.fontWeight() >= QFont::DemiBold)
-            flags |= Bold;
-        if (cf.fontItalic())
-            flags |= Italic;
-        if (cf.fontStrikeOut())
-            flags |= Strike;
-        appendRun(b.runs, {t, flags, cf.isAnchor() ? cf.anchorHref() : QString()});
-    }
+    for (auto it = blk.begin(); !it.atEnd(); ++it)
+        appendFragment(b.runs, it.fragment(), b.kind != Block::Heading);
     return b;
 }
 
@@ -746,7 +748,15 @@ int matchUrlAt(QStringView s, int pos)
     return e > pre ? e : 0;
 }
 
+static QList<Run> parseInlineImpl(QStringView s, bool images);
+
 QList<Run> parseInline(QStringView s)
+{
+    return parseInlineImpl(s, true);
+}
+
+// Images inside link text stay literal: a run has one href.
+static QList<Run> parseInlineImpl(QStringView s, bool images)
 {
     std::vector<Node> nodes;
     QString buf;
@@ -793,8 +803,19 @@ QList<Run> parseInline(QStringView s)
             int ts, te;
             QString h;
             const int end = parseLink(s, i + 1, &ts, &te, &h);
+            if (end > 0 && images && !h.isEmpty()) {
+                flush();
+                Node nd;
+                for (const Run &r : parseInlineImpl(s.mid(ts, te - ts), false))
+                    nd.text += r.text;
+                nd.flags = Image;
+                nd.href = h;
+                nodes.push_back(std::move(nd));
+                i = end;
+                continue;
+            }
             if (end > 0) {
-                buf += s.mid(i, end - i); // images stay literal
+                buf += s.mid(i, end - i);
                 i = end;
                 continue;
             }
@@ -808,7 +829,7 @@ QList<Run> parseInline(QStringView s)
             const int end = parseLink(s, i, &ts, &te, &h);
             if (end > 0 && !h.isEmpty() && te > ts) {
                 flush();
-                const QList<Run> inner = parseInline(s.mid(ts, te - ts));
+                const QList<Run> inner = parseInlineImpl(s.mid(ts, te - ts), false);
                 for (const Run &r : inner) {
                     Node nd;
                     nd.text = r.text;
@@ -911,7 +932,8 @@ QString serializeInline(const QList<Run> &input)
     };
     QList<Seg> segs;
     for (int i = 0; i < runs.size(); ++i) {
-        if (!runs[i].href.isEmpty() && !segs.isEmpty() && segs.last().href == runs[i].href && segs.last().last == i - 1)
+        if (!runs[i].href.isEmpty() && !(runs[i].flags & Image) && !segs.isEmpty() && segs.last().href == runs[i].href
+            && segs.last().last == i - 1 && !(runs[i - 1].flags & Image))
             segs.last().last = i;
         else
             segs.append({i, i, runs[i].href});
@@ -941,9 +963,25 @@ QString serializeInline(const QList<Run> &input)
             }
         }
         const QChar before = out.isEmpty() ? QChar(u' ') : out.back();
-        const QChar after = si + 1 < segs.size() && !runs[segs[si + 1].first].text.isEmpty()
-            ? runs[segs[si + 1].first].text.front() : QChar(u' ');
-        if (!sg.href.isEmpty()) {
+        QChar after = u' ';
+        if (si + 1 < segs.size()) {
+            const Run &nr = runs[segs[si + 1].first];
+            if (nr.flags & Image)
+                after = u'!';
+            else if (!nr.href.isEmpty())
+                after = u'[';
+            else if (!nr.text.isEmpty())
+                after = nr.text.front();
+        }
+        if (runs[sg.first].flags & Image) {
+            QString alt;
+            for (QChar ch : runs[sg.first].text) {
+                if (ch == u'\\' || ch == u'[' || ch == u']')
+                    alt += u'\\';
+                alt += ch;
+            }
+            out += QStringLiteral("![") + alt + QStringLiteral("](") + linkDest(sg.href) + u')';
+        } else if (!sg.href.isEmpty()) {
             QList<Run> inner;
             QString plain;
             bool styled = false;
@@ -1430,10 +1468,38 @@ QTextCharFormat runFormat(const Run &run, const QTextCharFormat &base, const Sty
     return f;
 }
 
+QTextImageFormat imageFormat(const QString &source, const QString &alt)
+{
+    QTextImageFormat f;
+    f.setName(source);
+    f.setProperty(ImageAltProp, alt);
+    f.setToolTip(alt.isEmpty() ? source : alt);
+    // Never wider than the page (Qt 6.8+; older versions ignore it).
+    f.setProperty(0x5015 /* QTextFormat::ImageMaxWidth */, QTextLength(QTextLength::PercentageLength, 100));
+    return f;
+}
+
+void insertRun(QTextCursor &cursor, const Run &run, const QTextCharFormat &base, const Style &style)
+{
+    if (!(run.flags & Image)) {
+        cursor.insertText(run.text, runFormat(run, base, style));
+        return;
+    }
+    QTextCharFormat f = runFormat({QString(), run.flags & EmphasisMask, QString()}, base, style);
+    f.merge(imageFormat(run.href, run.text));
+    cursor.insertImage(f.toImageFormat());
+}
+
+int lineHeightFor(const QTextBlock &block, int lineHeight)
+{
+    return block.text().contains(QChar::ObjectReplacementCharacter) ? qMin(lineHeight, 100) : lineHeight;
+}
+
 QTextBlockFormat blockFormat(const Block &b, const Style &style)
 {
     QTextBlockFormat f;
-    f.setLineHeight(style.lineHeight, QTextBlockFormat::ProportionalHeight);
+    const bool image = std::any_of(b.runs.cbegin(), b.runs.cend(), [](const Run &r) { return r.flags & Image; });
+    f.setLineHeight(image ? qMin(style.lineHeight, 100) : style.lineHeight, QTextBlockFormat::ProportionalHeight);
     switch (b.kind) {
     case Block::Heading:
         f.setHeadingLevel(b.heading);
@@ -1598,7 +1664,7 @@ QTextTable *insertTable(QTextCursor &c, const QList<Block> &rows, const Style &s
                 if (run.text == QString(QChar::LineSeparator))
                     cc.insertText(run.text, base);
                 else
-                    cc.insertText(run.text, runFormat(run, base, style));
+                    insertRun(cc, run, base, style);
             }
         }
     }
@@ -1684,7 +1750,7 @@ void build(QTextCursor &c, const QList<Block> &blocks, const Style &style, bool 
             contiguousFromStart = false;
         }
         for (const Run &r : b.runs)
-            c.insertText(r.text, runFormat(r, cf, style));
+            insertRun(c, r, cf, style);
     }
 
     // Join a list that continues right after the inserted range.

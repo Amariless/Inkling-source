@@ -443,6 +443,12 @@ void paint(QPainter *p, Icon id, const QRectF &r, const QColor &color)
         p->drawLine(QPointF(6.2, 2.5), QPointF(6.2, 13.5));
         p->drawLine(QPointF(10.4, 6.2), QPointF(10.4, 13.5));
         break;
+    case Icon::Image: { // a picture: frame, sun and hill
+        p->drawRoundedRect(QRectF(1.5, 2.5, 13, 11), 1.5, 1.5);
+        p->drawEllipse(QPointF(5.5, 6), 1.3, 1.3);
+        p->drawPolyline(QPolygonF({QPointF(1.8, 12.5), QPointF(6.5, 8.5), QPointF(9, 10.5), QPointF(11.5, 8), QPointF(14.2, 10.5)}));
+        break;
+    }
     case Icon::Update: // an arrow down into a tray
         p->drawLine(QPointF(8, 2), QPointF(8, 10));
         p->drawPolyline(QPolygonF({QPointF(4.8, 7), QPointF(8, 10.2), QPointF(11.2, 7)}));

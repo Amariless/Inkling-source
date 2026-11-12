@@ -1,4 +1,5 @@
 #include "app.h"
+#include "images.h"
 #include "actions.h"
 #include "docpage.h"
 #include "i18n.h"
@@ -253,6 +254,7 @@ bool App::start(const QStringList &files, bool newWindowRequested, bool restorin
 #ifndef Q_OS_WIN
     installEventFilter(this);
 #endif
+    images::setFallbackFolder(Settings::dataDir());
 
     // Work that is not needed to show the first window.
     QTimer::singleShot(400, this, [this] {
@@ -951,7 +953,7 @@ void App::applyLineHeight()
             QTextBlockFormat f = b.blockFormat();
             if (f.boolProperty(md::CodeBlockProp))
                 continue;
-            f.setLineHeight(cfg().lineHeight, QTextBlockFormat::ProportionalHeight);
+            f.setLineHeight(md::lineHeightFor(b, cfg().lineHeight), QTextBlockFormat::ProportionalHeight);
             c.setPosition(b.position());
             c.setBlockFormat(f);
         }

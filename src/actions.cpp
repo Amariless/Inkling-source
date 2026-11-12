@@ -74,6 +74,7 @@ const QList<ActionDef> &all()
         {"format.codeBlock", QT_TRANSLATE_NOOP("Inkling", "Code block"), "Ctrl+Shift+E", true},
         {"format.rule", QT_TRANSLATE_NOOP("Inkling", "Horizontal line"), ""},
         {"format.table", QT_TRANSLATE_NOOP("Inkling", "Insert table"), ""},
+        {"format.image", QT_TRANSLATE_NOOP("Inkling", "Insert image…"), ""},
         {"format.clear", QT_TRANSLATE_NOOP("Inkling", "Clear formatting"), "Ctrl+Space"},
         {"format.richMode", QT_TRANSLATE_NOOP("Inkling", "Formatted text (Markdown)"), "", true},
         // View

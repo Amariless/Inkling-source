@@ -55,9 +55,10 @@ add_library(inkling_core STATIC
     src/editor.h src/editor.cpp
     src/spell.h src/spell.cpp
     src/syntax.h src/syntax.cpp
+    src/images.h src/images.cpp
 )
 target_include_directories(inkling_core PUBLIC src)
-target_link_libraries(inkling_core PUBLIC Qt6::Widgets)
+target_link_libraries(inkling_core PUBLIC Qt6::Widgets Qt6::Network)
 if(INKLING_HAVE_HUNSPELL)
     target_compile_definitions(inkling_core PUBLIC INKLING_HAVE_HUNSPELL)
     target_link_libraries(inkling_core PUBLIC ${HUNSPELL_TARGET})

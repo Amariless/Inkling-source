@@ -1,4 +1,5 @@
 #include "editor.h"
+#include "images.h"
 #include "spell.h"
 #include "textops.h"
 
@@ -18,6 +19,8 @@
 #include <QStyle>
 #include <QTextBlock>
 #include <QTextDocumentFragment>
+#include <QFileInfo>
+#include <QImage>
 #include <QTextList>
 #include <QToolTip>
 #include <QStyleOptionSlider>
@@ -37,6 +40,39 @@ bool hasLocalFiles(const QMimeData *m)
         if (!u.isLocalFile())
             return false;
     return !urls.isEmpty();
+}
+
+bool onlyImages(const QMimeData *m)
+{
+    for (const QUrl &u : m->urls())
+        if (!images::isImageFile(u.toLocalFile()))
+            return false;
+    return true;
+}
+
+// Images of a pasted web page only make sense with an absolute web address.
+void dropLocalImages(QList<md::Block> &blocks)
+{
+    auto clean = [](QList<md::Run> &runs) {
+        runs.removeIf([](const md::Run &r) {
+            return (r.flags & md::Image) && !r.href.startsWith(QStringLiteral("https://")) && !r.href.startsWith(QStringLiteral("http://"));
+        });
+    };
+    for (md::Block &b : blocks) {
+        clean(b.runs);
+        for (QList<md::Run> &cell : b.cells)
+            clean(cell);
+    }
+}
+
+void insertImageRun(QTextCursor &c, const QString &ref, const QString &alt)
+{
+    c.insertImage(md::imageFormat(ref, alt));
+    QTextBlockFormat f = c.blockFormat();
+    if (f.lineHeightType() == QTextBlockFormat::ProportionalHeight && f.lineHeight() > 100) {
+        f.setLineHeight(100, QTextBlockFormat::ProportionalHeight);
+        c.setBlockFormat(f);
+    }
 }
 
 QString pathsText(const QMimeData *m)
@@ -1604,6 +1640,20 @@ void RichEditor::contextMenuEvent(QContextMenuEvent *e)
         sep->setSeparator(true);
         m->insertActions(first, {open, edit, rm, sep});
     }
+    const int hit = document()->documentLayout()->hitTest(e->pos() + QPoint(horizontalScrollBar()->value(), verticalScrollBar()->value()), Qt::ExactHit);
+    if (hit >= 0) {
+        QTextCursor ic(document());
+        ic.setPosition(hit + 1);
+        if (ic.charFormat().isImageFormat()) {
+            const QUrl url = images::resolve(ic.charFormat().toImageFormat().name(), images::folderOf(document()));
+            QAction *first = m->actions().value(0);
+            auto *open = new QAction(T("Open image"), m);
+            open->setEnabled(url.isValid());
+            connect(open, &QAction::triggered, this, [url] { QDesktopServices::openUrl(url); });
+            m->insertAction(first, open);
+            m->insertSeparator(first);
+        }
+    }
     if (QTextTable *table = cursorForPosition(e->pos()).currentTable()) {
         if (table != textCursor().currentTable() || !textCursor().hasSelection())
             setTextCursor(cursorForPosition(e->pos()));
@@ -1643,7 +1693,9 @@ void RichEditor::contextMenuEvent(QContextMenuEvent *e)
 bool RichEditor::canInsertFromMimeData(const QMimeData *source) const
 {
     if (hasLocalFiles(source))
-        return false; // dropped files open as tabs, handled by the window
+        return onlyImages(source); // other files open as tabs, handled by the window
+    if (source->hasImage())
+        return true;
     return source->hasFormat(QStringLiteral("text/markdown")) || QTextEdit::canInsertFromMimeData(source);
 }
 
@@ -1674,8 +1726,30 @@ void RichEditor::insertMarkdown(const QString &markdown)
 
 void RichEditor::insertFromMimeData(const QMimeData *source)
 {
+    const QString folder = images::folderOf(document());
+    if (hasLocalFiles(source) && onlyImages(source)) {
+        QStringList files;
+        for (const QUrl &u : source->urls())
+            files << u.toLocalFile();
+        insertImages(files);
+        return;
+    }
     if (hasLocalFiles(source)) {
         textCursor().insertText(pathsText(source));
+        return;
+    }
+    if (source->hasImage() && !source->hasText()) {
+        // A screenshot or a copied picture: stored next to the note.
+        QString error;
+        const QString ref = images::savePasted(qvariant_cast<QImage>(source->imageData()), folder, &error);
+        if (ref.isEmpty()) {
+            QToolTip::showText(viewport()->mapToGlobal(cursorRect().bottomLeft()), T("Could not save the pasted image: %1").arg(error), this);
+            return;
+        }
+        QTextCursor c = textCursor();
+        insertImageRun(c, ref, QString());
+        setTextCursor(c);
+        ensureCursorVisible();
         return;
     }
     // Plain text is read as Markdown when it has several lines or lands on an
@@ -1710,6 +1784,7 @@ void RichEditor::insertFromMimeData(const QMimeData *source)
         tmp.setHtml(source->html());
         trimDocumentEdges(&tmp);
         QList<md::Block> blocks = md::extract(&tmp);
+        dropLocalImages(blocks);
         while (blocks.size() > 1 && blocks.last().kind == md::Block::Paragraph && blocks.last().runs.isEmpty())
             blocks.removeLast();
         while (blocks.size() > 1 && blocks.first().kind == md::Block::Paragraph && blocks.first().runs.isEmpty())
@@ -1720,6 +1795,18 @@ void RichEditor::insertFromMimeData(const QMimeData *source)
         textCursor().insertFragment(QTextDocumentFragment(&clean));
     }
     c.endEditBlock();
+    ensureCursorVisible();
+}
+
+void RichEditor::insertImages(const QStringList &files)
+{
+    const QString folder = images::folderOf(document());
+    QTextCursor c = textCursor();
+    c.beginEditBlock();
+    for (const QString &file : files)
+        insertImageRun(c, images::referenceFor(file, folder), QFileInfo(file).completeBaseName());
+    c.endEditBlock();
+    setTextCursor(c);
     ensureCursorVisible();
 }
 
