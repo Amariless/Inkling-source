@@ -7,6 +7,10 @@ name: Release
 # The tag message becomes the release notes. It can also be run by hand from
 # the Actions tab (that only builds, it publishes nothing).
 #
+# Each build is attached to a draft release of the same tag in this private
+# repo (release files do not use the Actions artifact quota); the publish job
+# copies them from there.
+#
 # Secret (Settings → Secrets and variables → Actions):
 #   RELEASES_TOKEN  fine-grained PAT with "Contents: read & write" on
 #                   Amariless/Inkling-releases. The normal GITHUB_TOKEN cannot
@@ -17,6 +21,9 @@ on:
   push:
     tags: ['v*']
   workflow_dispatch:
+
+permissions:
+  contents: write
 
 env:
   QT_VERSION: '6.8.3'
@@ -58,10 +65,22 @@ jobs:
           mkdir -p out
           mv build-appimage/Inkling*.AppImage "out/Inkling-$VERSION-Linux-x86_64.AppImage"
 
+      - name: Attach to the draft release
+        if: github.ref_type == 'tag'
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ github.ref_name }}
+        run: |
+          gh release create "$TAG" --repo "$GITHUB_REPOSITORY" --draft --title "Inkling ${TAG#v}" --notes "Builds of $TAG" 2>/dev/null || true
+          gh release upload "$TAG" out/* --repo "$GITHUB_REPOSITORY" --clobber
+
       - uses: actions/upload-artifact@v4
+        if: github.ref_type != 'tag'
         with:
           name: inkling-linux
           if-no-files-found: error
+          retention-days: 3
           path: out/*
 
   windows:
@@ -95,10 +114,22 @@ jobs:
           Move-Item "dist\Inkling-Setup-$version.exe" "out\Inkling-$version-Windows-Setup.exe"
           Compress-Archive -Path dist\Inkling -DestinationPath "out\Inkling-$version-Windows-portable.zip"
 
+      - name: Attach to the draft release
+        if: github.ref_type == 'tag'
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ github.ref_name }}
+        run: |
+          gh release create "$TAG" --repo "$GITHUB_REPOSITORY" --draft --title "Inkling ${TAG#v}" --notes "Builds of $TAG" 2>/dev/null || true
+          gh release upload "$TAG" out/* --repo "$GITHUB_REPOSITORY" --clobber
+
       - uses: actions/upload-artifact@v4
+        if: github.ref_type != 'tag'
         with:
           name: inkling-windows
           if-no-files-found: error
+          retention-days: 3
           path: out/*
 
   publish:
@@ -110,18 +141,19 @@ jobs:
     steps:
       - name: Warn when the publishing token is missing
         if: env.RELEASES_TOKEN == ''
-        run: echo "::warning::RELEASES_TOKEN is missing — the builds are artifacts of this run but were NOT published."
+        run: echo "::warning::RELEASES_TOKEN is missing — the builds are attached to the draft release in this repo but were NOT published."
 
       - uses: actions/checkout@v4
         if: env.RELEASES_TOKEN != ''
         with:
           fetch-depth: 0
 
-      - uses: actions/download-artifact@v4
+      - name: Fetch the builds
         if: env.RELEASES_TOKEN != ''
-        with:
-          path: out
-          merge-multiple: true
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ github.ref_name }}
+        run: gh release download "$TAG" --repo "$GITHUB_REPOSITORY" -D out
 
       - name: Publish in the public repo
         if: env.RELEASES_TOKEN != ''

@@ -29,6 +29,7 @@ jobs:
         with:
           name: Inkling-linux-AppImage
           path: build-appimage/*.AppImage
+          retention-days: 3
 
   windows:
     runs-on: windows-2022
@@ -49,3 +50,4 @@ jobs:
         with:
           name: Inkling-windows
           path: dist/
+          retention-days: 3
