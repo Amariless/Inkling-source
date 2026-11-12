@@ -32,6 +32,7 @@
 #include <QFileDialog>
 #include <QFileInfo>
 #include <QJsonArray>
+#include <QAbstractButton>
 #include <QLabel>
 #include <QJsonObject>
 #include <QLocale>
@@ -138,6 +139,13 @@ MainWindow::MainWindow()
     v->setContentsMargins(1, 1, 1, 1);
     v->setSpacing(0);
     v->addWidget(m_header);
+    m_storage = new QLabel(this);
+    m_storage->setObjectName(QStringLiteral("Banner"));
+    m_storage->setAttribute(Qt::WA_StyledBackground);
+    m_storage->setWordWrap(true);
+    m_storage->setContentsMargins(14, 8, 14, 8);
+    m_storage->hide();
+    v->addWidget(m_storage);
     v->addWidget(m_format);
     v->addWidget(m_body, 1);
     v->addWidget(m_status);
@@ -298,7 +306,22 @@ void MainWindow::applyTexts()
     m_status->zoom()->setToolTip(tr("Zoom. Drag up or down to change it; click to go back to 100%."));
     m_saveWith->setTitle(tr("Save with encoding"));
     m_reopenWith->setTitle(tr("Reopen with encoding"));
+    m_header->retranslate();
     updateNotice();
+    // Buttons that only show an icon are named after their tooltip for screen readers.
+    for (QAbstractButton *b : findChildren<QAbstractButton *>())
+        if (b->text().isEmpty() && !b->toolTip().isEmpty())
+            b->setAccessibleName(b->toolTip());
+    showStorageError(inkApp()->session() ? inkApp()->session()->storageError() : QString());
+}
+
+void MainWindow::showStorageError(const QString &error)
+{
+    m_storage->setVisible(!error.isEmpty());
+    if (!error.isEmpty())
+        m_storage->setText(tr("Inkling cannot keep a copy of your notes in %1 (%2). Your text is still here: save the notes you need "
+                              "as files until there is free space or the folder can be written again.")
+                               .arg(QDir::toNativeSeparators(inkApp()->session()->root()), error));
 }
 
 void MainWindow::updateNotice()
@@ -817,6 +840,18 @@ bool MainWindow::saveDocument(Document *d, bool saveAs)
         if (QFileInfo(path).suffix().isEmpty() && selected != all)
             path += selected == md ? QStringLiteral(".md") : QStringLiteral(".txt");
     }
+    if (!Document::canEncode(d->contentText(), d->enc)) {
+        const QString enc = Document::encName(d->enc, d->bom);
+        const int r = dialogs::ask(this, tr("Save"), tr("“%1” has characters that %2 cannot store.").arg(d->displayName(), enc),
+                                   tr("Saved as UTF-8 every character is kept. In %1 they would turn into question marks.").arg(enc),
+                                   {tr("Save as UTF-8"), tr("Save anyway"), tr("Cancel")});
+        if (r == 0) {
+            d->enc = Document::Enc::Utf8;
+            d->bom = false;
+        } else if (r != 1) {
+            return false;
+        }
+    }
     QString err;
     inkApp()->unwatch(d);
     if (!d->isUntitled() && !saveAs) {
@@ -831,8 +866,10 @@ bool MainWindow::saveDocument(Document *d, bool saveAs)
     const bool ok = d->saveToFile(path, &err);
     inkApp()->watch(d);
     if (!ok) {
-        dialogs::message(this, tr("Could not save"), tr("“%1” could not be saved:\n%2").arg(QDir::toNativeSeparators(path), err));
-        return false;
+        // A read-only file or folder, a full disk, a missing drive: offer another place.
+        const int r = dialogs::ask(this, tr("Could not save"), tr("“%1” could not be saved:\n%2").arg(QDir::toNativeSeparators(path), err),
+                                   tr("Your text is still here and safe. You can save it somewhere else."), {tr("Save as…"), tr("Cancel")});
+        return r == 0 && saveDocument(d, true);
     }
     if (Document::modeForPath(path, 0) != d->mode)
         inkApp()->rememberFileMode(path, d->mode);

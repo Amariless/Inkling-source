@@ -64,6 +64,12 @@ void AsyncWriter::remove(const QString &path) { push({Job::Remove, path, {}}); }
 void AsyncWriter::removeTree(const QString &dir) { push({Job::RemoveTree, dir, {}}); }
 void AsyncWriter::prune(const QString &dir, int keep) { push({Job::Prune, dir, {}, keep}); }
 
+void AsyncWriter::setResultHandler(ResultHandler f)
+{
+    std::lock_guard<std::mutex> lk(m_mutex);
+    m_onResult = std::move(f);
+}
+
 void AsyncWriter::flush()
 {
     std::unique_lock<std::mutex> lk(m_mutex);
@@ -88,15 +94,27 @@ void AsyncWriter::run()
             QDir().mkpath(QFileInfo(job.path).absolutePath());
             QSaveFile f(job.path);
             f.setDirectWriteFallback(true);
-            if (f.open(QIODevice::WriteOnly)) {
-                f.write(job.data);
-                f.commit();
+            const bool ok = f.open(QIODevice::WriteOnly) && f.write(job.data) == job.data.size() && f.commit();
+            ResultHandler report;
+            {
+                std::lock_guard<std::mutex> lk(m_mutex);
+                report = m_onResult;
             }
+            if (report)
+                report(job.path, ok, ok ? QString() : f.errorString());
             break;
         }
-        case Job::Remove:
+        case Job::Remove: {
             QFile::remove(job.path);
+            ResultHandler report;
+            {
+                std::lock_guard<std::mutex> lk(m_mutex);
+                report = m_onResult;
+            }
+            if (report)
+                report(job.path, true, QString());
             break;
+        }
         case Job::RemoveTree:
             QDir(job.path).removeRecursively();
             break;
@@ -125,6 +143,34 @@ Session::Session(QObject *parent)
     , m_root(Settings::dataDir())
 {
     QDir().mkpath(m_root + QStringLiteral("/session/docs"));
+    m_writer.setResultHandler([this](const QString &path, bool ok, const QString &error) {
+        QMetaObject::invokeMethod(this, [this, path, ok, error] {
+            // Only the session (notes and their index) counts; the warning
+            // stays until every file that failed has been written.
+            if (!path.startsWith(m_root + QStringLiteral("/session/")))
+                return;
+            if (ok)
+                m_failing.remove(path);
+            else
+                m_failing.insert(path);
+            if (!m_failing.isEmpty() && !m_retryTimer.isActive())
+                m_retryTimer.start();
+            const bool failing = !m_failing.isEmpty();
+            if (failing == !m_storageError.isEmpty())
+                return;
+            m_storageError = failing ? (error.isEmpty() ? QStringLiteral("?") : error) : QString();
+            Q_EMIT storageErrorChanged(m_storageError);
+        }, Qt::QueuedConnection);
+    });
+    // Writes that failed are tried again until they work.
+    m_retryTimer.setSingleShot(true);
+    m_retryTimer.setInterval(5000);
+    connect(&m_retryTimer, &QTimer::timeout, this, [this] {
+        for (const QString &path : std::as_const(m_failing))
+            if (Document *d = m_written.value(path))
+                m_pending.insert(d, d);
+        flushDocs(); // also rewrites the index
+    });
     m_docTimer.setSingleShot(true);
     m_metaTimer.setSingleShot(true);
     connect(&m_docTimer, &QTimer::timeout, this, &Session::flushDocs);
@@ -133,6 +179,7 @@ Session::Session(QObject *parent)
 
 Session::~Session()
 {
+    m_writer.setResultHandler({});
     m_writer.flush();
 }
 
@@ -230,6 +277,7 @@ void Session::flushDocs()
         if (need) {
             text = d->contentText();
             m_writer.write(contentPath(id), text.toUtf8());
+            m_written.insert(contentPath(id), d);
             m_stored[id] = true;
             d->sessionSerial = d->serial;
         } else if (m_stored.value(id)) {
@@ -283,6 +331,7 @@ void Session::forget(const QString &id, bool keepHistory)
             ++it;
     }
     m_writer.remove(contentPath(id));
+    m_written.remove(contentPath(id));
     m_stored.remove(id);
     if (!keepHistory)
         m_writer.removeTree(m_root + QStringLiteral("/history/") + id);

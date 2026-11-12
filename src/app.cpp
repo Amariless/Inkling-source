@@ -127,6 +127,10 @@ bool App::start(const QStringList &files, bool newWindowRequested, bool restorin
     });
 
     m_session = new Session(this);
+    connect(m_session, &Session::storageErrorChanged, this, [this](const QString &error) {
+        for (MainWindow *w : std::as_const(m_windows))
+            w->showStorageError(error);
+    });
     m_updates = new Updates(this);
     connect(m_updates, &Updates::available, this, [this] {
         for (MainWindow *w : std::as_const(m_windows))

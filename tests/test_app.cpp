@@ -25,6 +25,7 @@
 #include <QApplication>
 #include <QFileInfo>
 #include <QToolButton>
+#include <QLabel>
 
 static QString readFile(const QString &path)
 {
@@ -393,7 +394,7 @@ private Q_SLOTS:
                     "</bookmark:applications></metadata></info></bookmark>\n</xbel>\n");
         }
         const QString note = dir + QStringLiteral("/con espacio.md");
-        QFile(note).open(QIODevice::WriteOnly);
+        QVERIFY(QFile(note).open(QIODevice::WriteOnly));
         platform::addRecentDocument(note);
         platform::addRecentDocument(note);
         QFile f(xbel);
@@ -431,6 +432,34 @@ private Q_SLOTS:
         qunsetenv("INKLING_DESKTOP_TEST");
     }
 #endif
+
+    void encodingsThatLoseCharacters()
+    {
+        QVERIFY(Document::canEncode(QStringLiteral("año, café"), Document::Enc::Latin1));
+        QVERIFY(!Document::canEncode(QStringLiteral("€ and 日本"), Document::Enc::Latin1));
+        QVERIFY(Document::canEncode(QStringLiteral("€ and 日本"), Document::Enc::Utf8));
+        QVERIFY(Document::canEncode(QStringLiteral("€ and 日本"), Document::Enc::Utf16LE));
+    }
+
+    void warnsWhenNotesCannotBeWritten()
+    {
+        MainWindow *w = win();
+        auto *bar = w->findChild<QLabel *>(QStringLiteral("Banner"));
+        QVERIFY(bar);
+        QVERIFY(!bar->isVisibleTo(w));
+        const QString docs = inkApp()->session()->root() + QStringLiteral("/session/docs");
+        QFile::setPermissions(docs, QFileDevice::ReadOwner | QFileDevice::ExeOwner);
+        w->newTab();
+        QTest::keyClicks(w->currentEditor()->widget(), QStringLiteral("no space"));
+        inkApp()->session()->flushNow(true);
+        QTRY_VERIFY(bar->isVisibleTo(w));
+        QVERIFY(bar->text().contains(QDir::toNativeSeparators(inkApp()->session()->root())));
+        QFile::setPermissions(docs, QFileDevice::ReadOwner | QFileDevice::WriteOwner | QFileDevice::ExeOwner);
+        // Retried on its own, without typing again.
+        QTRY_VERIFY_WITH_TIMEOUT(!bar->isVisibleTo(w), 10000);
+        QCOMPARE(inkApp()->session()->readContent(w->currentDoc()->id()), QStringLiteral("no space"));
+        w->closeTab(w->tabCount() - 1);
+    }
 
     void versionsCompare()
     {

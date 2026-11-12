@@ -222,6 +222,20 @@ void Header::setTitle(const QString &t)
 void Header::setMaximized(bool m)
 {
     m_max->setMaximized(m);
+    retranslate();
+}
+
+void Header::retranslate()
+{
+    const QList<QPair<QAbstractButton *, QString>> buttons = {
+        {m_min, tr("Minimize")},
+        {m_max, m_max->showsRestore() ? tr("Restore window") : tr("Maximize")},
+        {m_close, tr("Close")},
+    };
+    for (const auto &[b, text] : buttons) {
+        b->setToolTip(text);
+        b->setAccessibleName(text);
+    }
 }
 
 void Header::setTabsVisible(bool v)

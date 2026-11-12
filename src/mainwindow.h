@@ -14,6 +14,7 @@ class FormatBar;
 class Header;
 class Outline;
 class QAction;
+class QLabel;
 class QMenu;
 class QMouseEvent;
 class QStackedWidget;
@@ -49,6 +50,7 @@ public:
     // Puts every text in the window in the current language.
     void retranslate();
     void updateNotice();
+    void showStorageError(const QString &error);
     void themeChanged();
     void applyShortcuts();
     void restoreFromJson(const class QJsonObject &o);
@@ -116,6 +118,7 @@ private:
     QWidget *m_body;
     FindBar *m_find;
     Outline *m_outline;
+    QLabel *m_storage = nullptr;
     StatusBar *m_status;
     CommandPalette *m_palette;
     QHash<QString, QAction *> m_act;

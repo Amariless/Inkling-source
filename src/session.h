@@ -4,6 +4,7 @@
 #pragma once
 
 #include <QHash>
+#include <QSet>
 #include <QJsonObject>
 #include <QObject>
 #include <QPointer>
@@ -26,6 +27,10 @@ public:
     void removeTree(const QString &dir);
     void prune(const QString &dir, int keep);
     void flush();
+    // Called from the writer thread after every file written or removed:
+    // the path, whether it worked and the error.
+    using ResultHandler = std::function<void(const QString &, bool, const QString &)>;
+    void setResultHandler(ResultHandler f);
 
 private:
     struct Job {
@@ -43,6 +48,7 @@ private:
     std::deque<Job> m_queue;
     bool m_stop = false;
     bool m_busy = false;
+    ResultHandler m_onResult;
     std::thread m_thread;
 };
 
@@ -100,6 +106,12 @@ public:
     // Once the final save on exit is done, nothing may overwrite the index
     // with a half-closed layout.
     void setFrozen(bool f) { m_frozen = f; }
+    // Empty when the last write worked.
+    QString storageError() const { return m_storageError; }
+
+Q_SIGNALS:
+    // The notes can (no longer) be written to disk: full disk, no permission…
+    void storageErrorChanged(const QString &error);
 
 private:
     void flushDocs();
@@ -117,4 +129,8 @@ private:
     QList<Closed> m_closed;
     std::function<QJsonObject()> m_layout;
     bool m_frozen = false;
+    QString m_storageError;
+    QSet<QString> m_failing; // session files whose last write failed
+    QHash<QString, QPointer<Document>> m_written; // content file -> its note
+    QTimer m_retryTimer;
 };

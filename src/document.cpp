@@ -223,6 +223,17 @@ QByteArray Document::encode(const QString &text, Enc enc, bool bom)
     return encoder(text);
 }
 
+bool Document::canEncode(const QString &text, Enc enc)
+{
+    if (enc != Enc::Latin1 && enc != Enc::System)
+        return true;
+    const QByteArray data = encode(text, enc, false);
+    if (enc == Enc::Latin1)
+        return QString::fromLatin1(data) == text;
+    QStringDecoder sys(QStringConverter::System);
+    return QString(sys(data)) == text;
+}
+
 Document::Eol Document::detectEol(const QByteArray &raw, Eol fallback)
 {
     const qsizetype n = qMin<qsizetype>(raw.size(), 1 << 16);

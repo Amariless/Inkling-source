@@ -67,6 +67,8 @@ public:
 
     static QString decode(const QByteArray &raw, Enc *enc, bool *bom);
     static QByteArray encode(const QString &text, Enc enc, bool bom);
+    // False when some character would be lost (turned into "?") in this encoding.
+    static bool canEncode(const QString &text, Enc enc);
     static Eol detectEol(const QByteArray &raw, Eol fallback);
     static Eol defaultEol();
     // The same path with the extension that matches the mode: notes.txt in

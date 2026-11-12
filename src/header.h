@@ -17,6 +17,7 @@ public:
     enum Kind { Minimize, Maximize, Close };
     TitleButton(Kind kind, QWidget *parent);
     void setMaximized(bool m);
+    bool showsRestore() const { return m_max; }
     void setNcHover(bool h);
     QSize sizeHint() const override { return {46, 34}; }
 
@@ -74,6 +75,8 @@ public:
     void setMaximized(bool m);
     void setTabsVisible(bool v);
     void updateIcons();
+    // Tooltips and screen reader names of the window buttons.
+    void retranslate();
     // 0 = client, 1 = caption, 2 = maximize button (Windows hit testing).
     int hitTest(const QPoint &posInHeader) const;
 

@@ -12,10 +12,18 @@ Settings &Settings::instance()
     return s;
 }
 
+// The folder the user sees the program in: next to the .exe, or next to the
+// AppImage file rather than inside its temporary mount.
+static QString programDir()
+{
+    const QString appImage = qEnvironmentVariable("APPIMAGE");
+    return appImage.isEmpty() ? QCoreApplication::applicationDirPath() : QFileInfo(appImage).absolutePath();
+}
+
 bool Settings::portable()
 {
     static const bool p = [] {
-        const QDir d(QCoreApplication::applicationDirPath());
+        const QDir d(programDir());
         return d.exists(QStringLiteral("portable")) || d.exists(QStringLiteral("portable.txt"));
     }();
     return p;
@@ -24,14 +32,14 @@ bool Settings::portable()
 QString Settings::configDir()
 {
     if (portable())
-        return QCoreApplication::applicationDirPath() + QStringLiteral("/data");
+        return programDir() + QStringLiteral("/data");
     return QStandardPaths::writableLocation(QStandardPaths::AppConfigLocation);
 }
 
 QString Settings::dataDir()
 {
     if (portable())
-        return QCoreApplication::applicationDirPath() + QStringLiteral("/data");
+        return programDir() + QStringLiteral("/data");
     return QStandardPaths::writableLocation(QStandardPaths::AppDataLocation);
 }
 
