@@ -1,6 +1,6 @@
 name: Release
 
-# Builds Inkling for Linux (AppImage) and Windows (installer + portable zip)
+# Builds Inkling for Linux (AppImage, .deb, .rpm, Flatpak) and Windows (installer + portable zip)
 # and publishes them in the PUBLIC repo Amariless/Inkling-releases; the source
 # stays here, private. Runs when a v* tag is pushed:
 #   git tag -a v1.2.6 -m "Notes for this version" && git push origin v1.2.6
@@ -47,7 +47,7 @@ jobs:
           sudo apt-get update
           sudo apt-get install -y ninja-build libhunspell-dev libxkbcommon-x11-0 libxcb-cursor0 \
             libxcb-icccm4 libxcb-image0 libxcb-keysyms1 libxcb-render-util0 libxcb-shape0 libegl1 \
-            fonts-dejavu-core
+            fonts-dejavu-core zsync
 
       - name: Tests
         run: |
@@ -63,7 +63,11 @@ jobs:
           export VERSION=$(grep -oP 'project\(Inkling VERSION \K[0-9.]+' CMakeLists.txt)
           packaging/linux/build-appimage.sh
           mkdir -p out
-          mv build-appimage/Inkling*.AppImage "out/Inkling-$VERSION-Linux-x86_64.AppImage"
+          NAME="Inkling-$VERSION-Linux-x86_64.AppImage"
+          mv "build-appimage/$NAME" out/
+          # The .zsync lets AppImageUpdate (and AppImageLauncher) fetch only what changed.
+          if [ -f "build-appimage/$NAME.zsync" ]; then mv "build-appimage/$NAME.zsync" out/
+          else (cd out && zsyncmake -u "$NAME" -o "$NAME.zsync" "$NAME"); fi
 
       - name: Attach to the draft release
         if: github.ref_type == 'tag'
@@ -132,8 +136,98 @@ jobs:
           retention-days: 3
           path: out/*
 
+  # Native packages, built on the distribution they are for: Debian 13 (also
+  # Ubuntu 25.04 and later) and Fedora. Runs after the Linux job so the draft
+  # release already exists.
+  packages:
+    needs: linux
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - image: debian:trixie
+            kind: deb
+          - image: fedora:44
+            kind: rpm
+    container: ${{ matrix.image }}
+    steps:
+      - name: Tools
+        run: |
+          if [ "${{ matrix.kind }}" = deb ]; then
+            apt-get update
+            DEBIAN_FRONTEND=noninteractive apt-get install -y cmake ninja-build g++ qt6-base-dev \
+              libhunspell-dev pkg-config dpkg-dev file gh
+          else
+            dnf -y install cmake ninja-build gcc-c++ qt6-qtbase-devel hunspell-devel rpm-build \
+              pkgconf-pkg-config gh
+          fi
+
+      - uses: actions/checkout@v4
+
+      - name: Build and package
+        run: |
+          VERSION=$(sed -n 's/^project(Inkling VERSION \([0-9.]*\).*/\1/p' CMakeLists.txt)
+          cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release -DCMAKE_INSTALL_PREFIX=/usr
+          cmake --build build
+          (cd build && cpack -G "$(echo ${{ matrix.kind }} | tr a-z A-Z)")
+          mkdir -p out
+          if [ "${{ matrix.kind }}" = deb ]; then
+            mv build/inkling_*.deb "out/Inkling-$VERSION-Debian-Ubuntu-amd64.deb"
+          else
+            mv build/inkling-*.rpm "out/Inkling-$VERSION-Fedora-x86_64.rpm"
+          fi
+
+      - name: Attach to the draft release
+        if: github.ref_type == 'tag'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ github.ref_name }}
+        run: gh release upload "$TAG" out/* --repo "$GITHUB_REPOSITORY" --clobber
+
+      - uses: actions/upload-artifact@v4
+        if: github.ref_type != 'tag'
+        with:
+          name: inkling-${{ matrix.kind }}
+          if-no-files-found: error
+          retention-days: 3
+          path: out/*
+
+  # Single-file Flatpak bundle; the KDE runtime comes from Flathub on install.
+  flatpak:
+    needs: linux
+    runs-on: ubuntu-latest
+    container:
+      image: ghcr.io/flathub-infra/flatpak-github-actions:kde-6.10
+      options: --privileged
+    steps:
+      - uses: actions/checkout@v4
+      - name: Version
+        run: echo "VERSION=$(sed -n 's/^project(Inkling VERSION \([0-9.]*\).*/\1/p' CMakeLists.txt)" >> "$GITHUB_ENV"
+      - uses: flatpak/flatpak-github-actions/flatpak-builder@v6
+        with:
+          manifest-path: packaging/flatpak/dev.inkling.Inkling.yml
+          bundle: Inkling-${{ env.VERSION }}-Linux-x86_64.flatpak
+          upload-artifact: false
+          cache-key: flatpak-${{ github.sha }}
+      - name: Attach to the draft release
+        if: github.ref_type == 'tag'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ github.ref_name }}
+        run: |
+          command -v gh >/dev/null || dnf -y install gh
+          gh release upload "$TAG" "Inkling-$VERSION-Linux-x86_64.flatpak" --repo "$GITHUB_REPOSITORY" --clobber
+      - uses: actions/upload-artifact@v4
+        if: github.ref_type != 'tag'
+        with:
+          name: inkling-flatpak
+          if-no-files-found: error
+          retention-days: 3
+          path: Inkling-*.flatpak
+
   publish:
-    needs: [linux, windows]
+    needs: [linux, windows, packages, flatpak]
     if: startsWith(github.ref, 'refs/tags/v')
     runs-on: ubuntu-latest
     env:

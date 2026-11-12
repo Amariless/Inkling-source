@@ -26,6 +26,12 @@ for p in libqwayland.so libqwayland-generic.so libqwayland-egl.so; do
 done
 export EXTRA_PLATFORM_PLUGINS="$PLATFORMS"
 export EXTRA_QT_MODULES="waylandcompositor"
+if [ -n "${VERSION:-}" ]; then
+    # Release builds: a fixed name, and where to look for newer versions
+    # (AppImageUpdate, AppImageLauncher), matched by the .zsync next to it.
+    export LDAI_OUTPUT="Inkling-$VERSION-Linux-x86_64.AppImage"
+    export LDAI_UPDATE_INFORMATION="gh-releases-zsync|Amariless|Inkling-releases|latest|Inkling-*-Linux-x86_64.AppImage.zsync"
+fi
 ./linuxdeploy-x86_64.AppImage --appdir AppDir \
     --desktop-file "$ROOT/packaging/linux/inkling.desktop" \
     --icon-file "$ROOT/resources/icons/inkling-256.png" --icon-filename inkling \
