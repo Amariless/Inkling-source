@@ -214,7 +214,7 @@ QVariant provide(QTextDocument *doc, const QUrl &url)
         }
         return placeholder(QStringLiteral("data:"));
     }
-    const QString path = localPath(url, docs().value(doc).folder ? docs().value(doc).folder() : QString());
+    const QString path = localPath(url, folderOf(doc));
     if (!path.isEmpty()) {
         QImageReader r(path);
         const QImage img = fit(r);
