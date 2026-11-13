@@ -14,6 +14,8 @@ optdepends=('hunspell-es_any: Spanish spell checking'
             'hunspell-fr: French spell checking'
             'hunspell-de: German spell checking'
             'hunspell-it: Italian spell checking'
+            'qt6-imageformats: WebP, TIFF and other images in notes'
+            'qt6-svg: SVG images in notes'
             'qt6-translations: translated texts in standard dialogs')
 makedepends=('cmake' 'ninja')
 
