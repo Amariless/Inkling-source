@@ -537,6 +537,14 @@ RichEditor::RichEditor(QTextDocument *doc, QWidget *parent)
     setCursor(Qt::IBeamCursor);
     installSlimBars(this);
     viewport()->setMouseTracking(true);
+    // Text typed next to Markdown kept verbatim (a titled link) is ordinary text.
+    connect(this, &QTextEdit::currentCharFormatChanged, this, [this](const QTextCharFormat &f) {
+        if (f.hasProperty(md::RawProp) && !textCursor().hasSelection()) {
+            QTextCharFormat clean = f;
+            clean.clearProperty(md::RawProp);
+            setCurrentCharFormat(clean);
+        }
+    });
     connect(this, &QTextEdit::cursorPositionChanged, this, [this] {
         updateCurrentLine();
         updatePlaceholder();

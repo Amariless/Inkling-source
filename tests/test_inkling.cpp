@@ -216,6 +216,8 @@ private Q_SLOTS:
         QTest::newRow("bold image") << QStringLiteral("**![a](x.png) y texto**");
         QTest::newRow("image path with spaces") << QStringLiteral("![](<mis fotos/a b.png>)");
         QTest::newRow("image alt brackets") << QStringLiteral("![a \\[1\\]](x.png)");
+        QTest::newRow("titled image") << QStringLiteral("![a](x.png \"Un título\")");
+        QTest::newRow("titled link") << QStringLiteral("[a](http://x.org \"t\") y más");
         QTest::newRow("not an image") << QStringLiteral("di!\\[no](x)");
         QTest::newRow("bang before link") << QStringLiteral("hey\\![link](http://a.com)");
         QTest::newRow("image in table") << QStringLiteral("| ![a](x.png) | b                         |\n| ----------- | ------------------------- |\n| c           | ![d](https://e.org/f.svg) |");
@@ -267,6 +269,19 @@ private Q_SLOTS:
             "<pre><code class=\"language-cpp\">int a &lt; b;</code></pre>\n<hr>\n"
             "<table>\n<thead><tr><th style=\"text-align:center\">a</th><th style=\"text-align:right\">b</th></tr></thead>\n<tbody>\n"
             "<tr><td style=\"text-align:center\">1</td><td style=\"text-align:right\">2</td></tr>\n</tbody></table>\n"));
+    }
+
+    void typingAfterVerbatimTextIsEscaped()
+    {
+        auto *d = newDoc(QStringLiteral("[a](http://x.org \"t\")"));
+        auto *e = newEditor(d);
+        QTextCursor c(d);
+        c.movePosition(QTextCursor::End);
+        e->setTextCursor(c);
+        QVERIFY(!e->currentCharFormat().hasProperty(md::RawProp));
+        type(e, QStringLiteral(" [b]"));
+        QCOMPARE(md::save(d), QStringLiteral("[a](http://x.org \"t\") \\[b]"));
+        delete e;
     }
 
     void plainTextIsLiteral()

@@ -23,6 +23,7 @@ C++20 + Qt 6 Widgets, sin WebView. Funciona en Windows 10/11 y en Linux (X11 y W
 - Retroceso en un primer renglón vacío sube el renglón siguiente.
 - `----` crea una línea horizontal al instante; Retroceso en la línea siguiente la devuelve a texto.
 - Ctrl+Z deshace la última conversión automática, de modo que `- ` vuelve a ser texto.
+- **Imágenes**: `![texto](ruta)` se ve como la imagen, en su línea, dentro del texto o en una celda de tabla. Las rutas son relativas a la carpeta de la nota (también valen rutas absolutas, `file:`, `data:` y direcciones web, que se descargan en segundo plano). Pegar una captura la guarda como PNG en una carpeta `images` junto a la nota; soltar archivos de imagen o Formato ▸ Insertar imagen añade la referencia. Clic derecho ▸ Abrir imagen la abre en el visor del sistema. Las imágenes nunca son más anchas que la página y las que faltan se ven como un recuadro con su nombre.
 - Se guarda en **Markdown estándar (.md)**, una línea del archivo por línea del editor. Los `.txt` y los archivos grandes abren en **texto plano**, que también continúa listas y respeta la sangría y puede mostrar números de línea (Ver ▸ Números de línea).
 - Pasar una nota de texto plano a Markdown (o al revés) cambia también la extensión del archivo al guardar: `notas.txt` pasa a `notas.md`.
 - Deshacer ilimitado agrupado por palabras. El historial se conserva aunque muevas la pestaña a otra ventana.
@@ -48,6 +49,7 @@ C++20 + Qt 6 Widgets, sin WebView. Funciona en Windows 10/11 y en Linux (X11 y W
 
 **Más**
 - Buscar con resaltado y salto (Ctrl+F, F3 / Shift+F3): mayúsculas, palabra completa y expresiones regulares.
+- **Buscar en todas las pestañas** (Ctrl+Alt+F): busca en todas las notas abiertas, de todas las ventanas, y lleva a la coincidencia elegida.
 - Reemplazar uno o todos (Ctrl+H).
 - Ir a línea, duplicar, eliminar y mover líneas, ordenar, quitar repetidas, MAYÚSCULAS / minúsculas / Tipo Título.
 - Fecha y hora con F5.
@@ -56,11 +58,11 @@ C++20 + Qt 6 Widgets, sin WebView. Funciona en Windows 10/11 y en Linux (X11 y W
 - Texto centrado en una columna que crece con la ventana, o a todo el ancho desde el borde izquierdo y sin cortar las líneas (las largas se desplazan hacia los lados). Se cambia con el botón de la barra de estado junto a «Markdown» o en Ver ▸ Márgenes de lectura.
 - Flecha arriba en la primera línea lleva al inicio del documento y flecha abajo en la última, al final (con Shift, selecciona).
 - Codificaciones UTF-8 (con o sin BOM), UTF-16, ISO-8859-1 y ANSI, y saltos de línea LF, CRLF o CR. Se detectan y se respetan al guardar.
-- Imprimir y exportar a PDF, archivos recientes, mostrar en carpeta y copiar ruta.
-- 8 temas (claro, oscuro, papel, solarizado, menta, nórdico, atardecer, medianoche). En automático siguen el modo claro u oscuro del sistema y aceptan cualquier color de acento.
+- Imprimir, exportar a PDF y **exportar a HTML** (una sola página con las imágenes incrustadas y estilo claro/oscuro), archivos recientes, mostrar en carpeta y copiar ruta.
+- 8 temas (claro, oscuro, papel, solarizado, menta, nórdico, atardecer, medianoche). En automático siguen el modo claro u oscuro del sistema y aceptan cualquier color de acento, o el del sistema.
 - Preferencias completas: fuente, tamaño, interlineado, ancho máximo de lectura, atajos configurables, etc.
 - Interfaz en español, inglés, portugués, francés, alemán e italiano. El idioma cambia al momento, sin reiniciar.
-- Aviso discreto en la barra de título cuando sale una versión nueva (se puede desactivar en Preferencias ▸ General) y Ayuda ▸ Buscar actualizaciones.
+- Aviso discreto en la barra de título cuando sale una versión nueva (se puede desactivar en Preferencias ▸ General) y Ayuda ▸ Buscar actualizaciones. Con el instalador de Windows o el AppImage, «Actualizar ahora» descarga la versión nueva, comprueba su SHA-256 y la instala; Inkling se cierra un momento y vuelve a abrirse con las notas como estaban.
 - Instancia única: abrir un archivo desde el explorador lo añade a la ventana abierta.
 
 **Integración con el sistema**
@@ -80,6 +82,7 @@ C++20 + Qt 6 Widgets, sin WebView. Funciona en Windows 10/11 y en Linux (X11 y W
 | Abrir · Guardar · Guardar como | Ctrl+O · Ctrl+S · Ctrl+Shift+S |
 | Cerrar pestaña · Reabrir cerrada | Ctrl+W · Ctrl+Shift+T |
 | Buscar · Siguiente · Anterior · Reemplazar | Ctrl+F · F3 · Shift+F3 · Ctrl+H |
+| Buscar en todas las pestañas | Ctrl+Alt+F |
 | Títulos 1–6 | Ctrl+1 … Ctrl+6 |
 | Negrita · Cursiva · Tachado · Código · Enlace | Ctrl+B · Ctrl+I · Ctrl+Shift+X · Ctrl+E · Ctrl+K |
 | Viñetas · Numerada · Tareas | Ctrl+Shift+8 · Ctrl+Shift+7 · Ctrl+Shift+9 |
@@ -117,8 +120,9 @@ packaging/linux/deploy-programas.sh
 
 Formatos de distribución:
 - **Arch / CachyOS:** `cd packaging/linux && makepkg -si`
-- **AppImage** (casi cualquier distro; genéralo en la más antigua que quieras soportar, por ejemplo Ubuntu 22.04): `packaging/linux/build-appimage.sh`
-- **Flatpak:** `flatpak-builder --user --install build-flatpak packaging/flatpak/dev.inkling.Inkling.yml`
+- **AppImage** (casi cualquier distro; genéralo en la más antigua que quieras soportar, por ejemplo Ubuntu 22.04): `packaging/linux/build-appimage.sh`. Con `VERSION=x.y.z` lleva la información de actualización para AppImageUpdate y AppImageLauncher.
+- **Debian / Ubuntu (.deb)** y **Fedora (.rpm):** compila en esa distribución y ejecuta `cd build && cpack -G DEB` (o `-G RPM`); las dependencias salen de la propia distribución. El .deb de Debian 13 sirve también para Ubuntu 25.04 o posterior (hace falta Qt ≥ 6.8).
+- **Flatpak:** `flatpak-builder --user --install --force-clean build-flatpak packaging/flatpak/dev.inkling.Inkling.yml`
 
 Diccionarios para la ortografía: instala `hunspell-es_any` y `hunspell-en_us` (Arch) o `hunspell-es` y `hunspell-en-us` (Debian/Ubuntu). También puedes copiar archivos `.aff` y `.dic` en `~/.local/share/Inkling/dictionaries`. `packaging/fetch-dictionaries.sh <carpeta>` descarga los mismos que traen el AppImage y la versión de Windows.
 
@@ -132,7 +136,7 @@ Requisitos: Qt 6.5+ para MSVC, Visual Studio 2022 Build Tools, CMake y Ninja. Ab
 
 El resultado es una carpeta portable en `dist\Inkling` y, si tienes Inno Setup, el instalador `dist\Inkling-Setup-*.exe`.
 
-El flujo de `.github/workflows/build.yml` compila el AppImage y la versión de Windows en GitHub Actions.
+El flujo de `.github/workflows/build.yml` compila el AppImage y la versión de Windows en GitHub Actions y comprueba que no falten traducciones (`tools/check_translations.py`; `tools/add_translations.py` añade textos nuevos a los seis idiomas).
 
 ### Publicar una versión
 
@@ -142,7 +146,7 @@ Sube el número en `CMakeLists.txt`, `packaging/windows/inkling.iss`, `inkling.r
 git tag -a v1.0.1 -m "Notas de la versión" && git push origin v1.0.1
 ```
 
-`.github/workflows/release.yml` compila y, si existe el secreto `RELEASES_TOKEN`, publica en [Inkling-releases](https://github.com/Amariless/Inkling-releases), que es donde la app busca actualizaciones.
+`.github/workflows/release.yml` compila el AppImage (con su `.zsync`), el .deb, el .rpm, el paquete Flatpak, el instalador y el zip de Windows, los deja en un borrador de versión de este repositorio y, si existe el secreto `RELEASES_TOKEN`, los publica en [Inkling-releases](https://github.com/Amariless/Inkling-releases), que es donde la app busca actualizaciones.
 
 ### Pruebas
 
@@ -166,6 +170,8 @@ QT_QPA_PLATFORM=offscreen ctest --test-dir build --output-on-failure
 | `src/textops.*` | Formato, listas, conversiones al escribir y operaciones de líneas |
 | `src/editor.*` | `RichEditor` (QTextEdit) y `PlainEditor` (QPlainTextEdit, layout perezoso para archivos enormes) |
 | `src/document.*` | Una nota: texto, archivo, codificación y saltos de línea |
+| `src/images.*` | Carga de imágenes de las notas (rutas relativas, web, escalado) y guardado de las pegadas |
+| `src/updates.*` | Busca versiones nuevas y actualiza el instalador de Windows o el AppImage |
 | `src/session.*` | Escritor atómico en un hilo aparte, sesión, pestañas cerradas e historial |
 | `src/app.*` | Ventanas, documentos, instancia única, vigilancia de archivos y temas |
 | `src/mainwindow.*`, `header.*`, `tabbar.*` | Ventana sin marco, barra de título y pestañas desmontables |
@@ -179,5 +185,5 @@ Icono de la aplicación: [Smashicons](https://www.flaticon.com/authors/smashicon
 
 - **Wayland:** las aplicaciones no pueden colocar sus ventanas, así que una pestaña sacada a ventana propia aparece donde decida el compositor. Arrastrar y unir pestañas funciona igual. «Siempre visible» depende del compositor.
 - El interlineado se guarda dentro del documento; cambiarlo en Preferencias reinicia el deshacer de las notas con formato abiertas.
-- Solo se interpreta el Markdown que el editor puede mostrar. Imágenes y HTML se conservan como texto literal.
+- Solo se interpreta el Markdown que el editor puede mostrar. El HTML se conserva como texto, y los enlaces e imágenes con título (`[a](b "título")`) se muestran y se guardan tal cual, sin interpretarse.
 - Los números de línea solo existen en texto plano; en Markdown cada renglón visible no siempre es una línea del archivo.

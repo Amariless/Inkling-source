@@ -161,7 +161,7 @@ QString unescape(QStringView s)
 }
 
 // Parses "[text](dest "title")" starting at s[i] == '['.
-int parseLink(QStringView s, int i, int *tStart, int *tEnd, QString *href)
+int parseLink(QStringView s, int i, int *tStart, int *tEnd, QString *href, bool *titled = nullptr)
 {
     int depth = 0;
     int j = i;
@@ -226,6 +226,8 @@ int parseLink(QStringView s, int i, int *tStart, int *tEnd, QString *href)
     }
     while (k < s.size() && s[k] == u' ')
         ++k;
+    if (titled)
+        *titled = k < s.size() && (s[k] == u'"' || s[k] == u'\'' || s[k] == u'(');
     if (k < s.size() && (s[k] == u'"' || s[k] == u'\'' || s[k] == u'(')) {
         const QChar endc = s[k] == u'(' ? QChar(u')') : s[k];
         int e = k + 1;
@@ -439,7 +441,7 @@ QList<Run> normalizeRuns(const QList<Run> &in)
     for (int i = 0; i < r.size(); ++i) {
         const Run &cur = r[i];
         const int emph = cur.flags & EmphasisMask;
-        if (!emph || (cur.flags & (Code | Image))) {
+        if (!emph || (cur.flags & (Code | Image | Raw))) {
             appendRun(out, cur);
             continue;
         }
@@ -603,6 +605,8 @@ void appendFragment(QList<Run> &runs, const QTextFragment &fr, bool boldAllowed)
         flags |= Italic;
     if (cf.fontStrikeOut())
         flags |= Strike;
+    if (cf.boolProperty(RawProp))
+        flags |= Raw;
     QString t = fr.text();
     if (cf.isImageFormat()) {
         const QTextImageFormat img = cf.toImageFormat();
@@ -955,14 +959,25 @@ static QList<Run> parseInlineImpl(QStringView s, bool images)
         if (c == u'!' && i + 1 < n && s[i + 1] == u'[') {
             int ts, te;
             QString h;
-            const int end = parseLink(s, i + 1, &ts, &te, &h);
-            if (end > 0 && images && !h.isEmpty()) {
+            bool titled = false;
+            const int end = parseLink(s, i + 1, &ts, &te, &h, &titled);
+            // A title has nowhere to go, so a titled image stays as typed.
+            if (end > 0 && images && !h.isEmpty() && !titled) {
                 flush();
                 Node nd;
                 for (const Run &r : parseInlineImpl(s.mid(ts, te - ts), false))
                     nd.text += r.text;
                 nd.flags = Image;
                 nd.href = h;
+                nodes.push_back(std::move(nd));
+                i = end;
+                continue;
+            }
+            if (end > 0 && titled) {
+                flush();
+                Node nd;
+                nd.text = s.mid(i, end - i).toString();
+                nd.flags = Raw;
                 nodes.push_back(std::move(nd));
                 i = end;
                 continue;
@@ -979,7 +994,17 @@ static QList<Run> parseInlineImpl(QStringView s, bool images)
         if (c == u'[') {
             int ts, te;
             QString h;
-            const int end = parseLink(s, i, &ts, &te, &h);
+            bool titled = false;
+            const int end = parseLink(s, i, &ts, &te, &h, &titled);
+            if (end > 0 && titled) { // kept as typed, title included
+                flush();
+                Node nd;
+                nd.text = s.mid(i, end - i).toString();
+                nd.flags = Raw;
+                nodes.push_back(std::move(nd));
+                i = end;
+                continue;
+            }
             if (end > 0 && !h.isEmpty() && te > ts) {
                 flush();
                 const QList<Run> inner = parseInlineImpl(s.mid(ts, te - ts), false);
@@ -1154,6 +1179,8 @@ QString serializeInline(const QList<Run> &input)
             const Run &r = runs[sg.first];
             if (r.flags & Code)
                 out += codeSpan(r.text);
+            else if (r.flags & Raw)
+                out += r.text;
             else
                 out += escapeText(r.text, before, after);
         }
@@ -1611,6 +1638,8 @@ QTextCharFormat runFormat(const Run &run, const QTextCharFormat &base, const Sty
         f.setFontItalic(true);
     if (run.flags & Strike)
         f.setFontStrikeOut(true);
+    if (run.flags & Raw)
+        f.setProperty(RawProp, true);
     if (run.flags & Code) {
         f.merge(codeCharFormat(style));
         f.setProperty(InlineCodeProp, true);

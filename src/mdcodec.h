@@ -25,7 +25,9 @@ class QTextTable;
 namespace md {
 
 // An Image run is "![text](href)": its text is the alt text, href the source.
-enum Flag { Bold = 1, Italic = 2, Strike = 4, Code = 8, Image = 16 };
+// A Raw run is Markdown the editor cannot show (a link title) and is written
+// back exactly as it was read.
+enum Flag { Bold = 1, Italic = 2, Strike = 4, Code = 8, Image = 16, Raw = 32 };
 constexpr int EmphasisMask = Bold | Italic | Strike;
 
 // Custom format properties stored inside the QTextDocument.
@@ -35,6 +37,7 @@ enum Property {
     InlineCodeProp,
     ColumnAlignProp, // on a header cell's block: 0 none, 1 left, 2 centre, 3 right
     ImageAltProp,    // on an image: its alt text
+    RawProp,         // text written back verbatim (see Raw)
 };
 
 struct Run {
