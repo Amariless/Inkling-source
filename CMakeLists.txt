@@ -138,6 +138,35 @@ elseif(WIN32)
     install(TARGETS inkling RUNTIME DESTINATION .)
 endif()
 
+# --- Linux packages: cpack -G DEB / cpack -G RPM -------------------------------
+# Build on the distribution the package is for (dependencies come from it).
+if(UNIX AND NOT APPLE)
+    set(CPACK_PACKAGE_NAME inkling)
+    set(CPACK_PACKAGE_VENDOR Inkling)
+    set(CPACK_PACKAGE_CONTACT "Inkling <https://github.com/Amariless/Inkling-releases/issues>")
+    set(CPACK_PACKAGE_DESCRIPTION_SUMMARY "Fast, tabbed notepad that never loses what you write")
+    set(CPACK_PACKAGE_DESCRIPTION "A tabbed notepad for plain text and Markdown that keeps every note,\nsaved or not, across restarts.")
+    set(CPACK_PACKAGE_HOMEPAGE_URL "https://github.com/Amariless/Inkling-releases")
+    set(CPACK_PACKAGING_INSTALL_PREFIX /usr)
+    set(CPACK_STRIP_FILES ON)
+    # Debian / Ubuntu
+    set(CPACK_DEBIAN_FILE_NAME DEB-DEFAULT)
+    set(CPACK_DEBIAN_PACKAGE_SECTION editors)
+    set(CPACK_DEBIAN_PACKAGE_SHLIBDEPS ON)
+    set(CPACK_DEBIAN_PACKAGE_DEPENDS "qt6-wayland | libqt6waylandclient6")
+    set(CPACK_DEBIAN_PACKAGE_RECOMMENDS "hunspell-en-us | hunspell-dictionary, qt6-image-formats-plugins, qt6-svg-plugins, qt6-translations-l10n")
+    # Fedora / openSUSE
+    set(CPACK_RPM_FILE_NAME RPM-DEFAULT)
+    set(CPACK_RPM_PACKAGE_LICENSE MIT)
+    set(CPACK_RPM_PACKAGE_GROUP Applications/Editors)
+    set(CPACK_RPM_PACKAGE_URL "${CPACK_PACKAGE_HOMEPAGE_URL}")
+    set(CPACK_RPM_PACKAGE_AUTOREQ ON)
+    set(CPACK_RPM_PACKAGE_SUGGESTS "hunspell-en-US, qt6-qtimageformats, qt6-qtsvg")
+    set(CPACK_RPM_EXCLUDE_FROM_AUTO_FILELIST_ADDITION
+        /usr/share/applications /usr/share/metainfo /usr/share/icons /usr/share/icons/hicolor)
+    include(CPack)
+endif()
+
 # --- Tests --------------------------------------------------------------------
 if(INKLING_TESTS)
     enable_testing()
