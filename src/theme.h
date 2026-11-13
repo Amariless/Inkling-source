@@ -33,7 +33,10 @@ namespace theme {
 const QList<Theme> &all();
 const Theme &byId(const QString &id);
 const Theme &current();
-// Resolves "system" against the OS colour scheme and applies the accent.
+// The desktop's accent colour, as Qt read it before Inkling set its palette.
+QColor systemAccent();
+// Resolves "system" against the OS colour scheme and applies the accent
+// (a colour, "system" for the desktop's, or empty for the theme's).
 Theme resolve(const QString &id, const QString &light, const QString &dark, const QString &accent, bool systemDark);
 void apply(const Theme &t, int uiFontSize);
 QString css(const QColor &c);

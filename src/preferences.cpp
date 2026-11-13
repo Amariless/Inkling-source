@@ -380,6 +380,7 @@ QWidget *PreferencesDialog::buildAppearance()
     ah->setContentsMargins(0, 0, 0, 0);
     auto *pick = new QPushButton(tr("Choose…"));
     auto *reset = new QPushButton(tr("Use theme colour"));
+    auto *system = new QPushButton(tr("Use system colour"));
     auto *swatch = new QLabel;
     swatch->setFixedSize(22, 22);
     auto updateSwatch = [swatch] {
@@ -389,6 +390,7 @@ QWidget *PreferencesDialog::buildAppearance()
     ah->addWidget(swatch);
     ah->addWidget(pick);
     ah->addWidget(reset);
+    ah->addWidget(system);
     ah->addStretch(1);
     connect(pick, &QPushButton::clicked, this, [this, updateSwatch] {
         const QColor c = dialogs::getColor(this, theme::current().accent, tr("Accent colour"));
@@ -400,6 +402,11 @@ QWidget *PreferencesDialog::buildAppearance()
     });
     connect(reset, &QPushButton::clicked, this, [this, updateSwatch] {
         cfg().accent.clear();
+        changed();
+        updateSwatch();
+    });
+    connect(system, &QPushButton::clicked, this, [this, updateSwatch] {
+        cfg().accent = QStringLiteral("system");
         changed();
         updateSwatch();
     });

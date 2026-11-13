@@ -59,10 +59,21 @@ const Theme &current()
     return g_current;
 }
 
+QColor systemAccent()
+{
+    // Read once, before the first apply() replaces the application palette.
+    static const QColor c = [] {
+        const QPalette p = QGuiApplication::palette();
+        const QColor a = p.color(QPalette::Accent);
+        return a.isValid() ? a : p.color(QPalette::Highlight);
+    }();
+    return c;
+}
+
 Theme resolve(const QString &id, const QString &light, const QString &dark, const QString &accent, bool systemDark)
 {
     Theme t = id == u"system" ? byId(systemDark ? dark : light) : byId(id);
-    const QColor a(accent);
+    const QColor a = accent == u"system" ? systemAccent() : QColor(accent);
     if (!accent.isEmpty() && a.isValid())
         t.accent = a;
     return t;

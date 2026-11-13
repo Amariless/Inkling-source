@@ -456,3 +456,4 @@
     {"Update now", "Actualizar ahora"},
     {"What's new", "Novedades"},
     {"Your notes stay as they are. Inkling closes for a moment and opens again.", "Tus notas se quedan como están. Inkling se cierra un momento y vuelve a abrirse."},
+    {"Use system colour", "Usar el color del sistema"},

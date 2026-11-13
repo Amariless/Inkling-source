@@ -1,6 +1,7 @@
 // End-to-end checks of the application layer: persistence, closing and
 // reopening tabs, moving tabs between windows and external file changes.
 #include "app.h"
+#include "theme.h"
 #include "commandpalette.h"
 #include "docpage.h"
 #include "document.h"
@@ -595,6 +596,20 @@ private Q_SLOTS:
         const QString text = w->currentDoc()->contentText();
         QVERIFY2(text.startsWith(QStringLiteral("![](") + Settings::dataDir() + QStringLiteral("/images/image-")), qPrintable(text));
         w->closeTab(w->currentIndex());
+    }
+
+    void systemAccent()
+    {
+        const QString before = cfg().accent;
+        cfg().accent = QStringLiteral("system");
+        inkApp()->applyTheme();
+        QVERIFY(theme::systemAccent().isValid());
+        QCOMPARE(theme::current().accent, theme::systemAccent());
+        cfg().accent = QStringLiteral("#ff0000");
+        inkApp()->applyTheme();
+        QCOMPARE(theme::current().accent, QColor(Qt::red));
+        cfg().accent = before;
+        inkApp()->applyTheme();
     }
 
     void findInAllTabs()

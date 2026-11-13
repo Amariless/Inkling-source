@@ -418,3 +418,4 @@
     {"Update now", "Jetzt aktualisieren"},
     {"What's new", "Neuigkeiten"},
     {"Your notes stay as they are. Inkling closes for a moment and opens again.", "Ihre Notizen bleiben, wie sie sind. Inkling schließt sich kurz und öffnet sich wieder."},
+    {"Use system colour", "Systemfarbe verwenden"},
