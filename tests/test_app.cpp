@@ -598,6 +598,27 @@ private Q_SLOTS:
         w->closeTab(w->currentIndex());
     }
 
+    void exportsHtml()
+    {
+        QDir(dir).mkpath(QStringLiteral("web"));
+        QImage green(4, 4, QImage::Format_RGB32);
+        green.fill(Qt::green);
+        QVERIFY(green.save(dir + QStringLiteral("/web/g.png")));
+        const QString path = dir + QStringLiteral("/web/pagina.md");
+        writeFile(path, "# Hola\n**negrita** ![verde](g.png) ![fuera](https://e.org/x.png)\n");
+        MainWindow *w = win();
+        inkApp()->openFiles({path}, w);
+        const QString out = dir + QStringLiteral("/pagina.html");
+        QVERIFY(w->exportHtml(w->currentDoc(), out));
+        const QString html = readFile(out);
+        QVERIFY(html.startsWith(QStringLiteral("<!DOCTYPE html>")));
+        QVERIFY(html.contains(QStringLiteral("<title>pagina.md</title>")));
+        QVERIFY(html.contains(QStringLiteral("<h1>Hola</h1>")));
+        QVERIFY(html.contains(QStringLiteral("<img src=\"data:image/png;base64,")));
+        QVERIFY(html.contains(QStringLiteral("<img src=\"https://e.org/x.png\" alt=\"fuera\">")));
+        w->closeTab(w->currentIndex());
+    }
+
     void systemAccent()
     {
         const QString before = cfg().accent;

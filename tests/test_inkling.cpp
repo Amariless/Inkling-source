@@ -251,6 +251,24 @@ private Q_SLOTS:
         QVERIFY(md::save(&d).startsWith(u"a  b\n"));
     }
 
+    void html()
+    {
+        const QString md = QStringLiteral(
+            "# Título <x>\nTexto **negrita** y [enlace](http://a.org?a=1&b=2) ![gato](g.png)\n\n"
+            "- uno\n  1. dos\n- [x] hecha\n> cita\n```cpp\nint a < b;\n```\n---\n"
+            "| a | b |\n| :-: | --: |\n| 1 | 2 |");
+        const QString html = md::toHtml(md::parse(md), [](const QString &src) { return QStringLiteral("data:") + src; });
+        QCOMPARE(html, QStringLiteral(
+            "<h1>Título &lt;x&gt;</h1>\n"
+            "<p>Texto <strong>negrita</strong> y <a href=\"http://a.org?a=1&amp;b=2\">enlace</a> <img src=\"data:g.png\" alt=\"gato\"></p>\n"
+            "<p class=\"empty\"></p>\n"
+            "<ul><li>uno<ol><li>dos</li></ol>\n</li>\n<li class=\"task\"><input type=\"checkbox\" disabled checked> hecha</li></ul>\n"
+            "<blockquote>\n<p>cita</p>\n</blockquote>\n"
+            "<pre><code class=\"language-cpp\">int a &lt; b;</code></pre>\n<hr>\n"
+            "<table>\n<thead><tr><th style=\"text-align:center\">a</th><th style=\"text-align:right\">b</th></tr></thead>\n<tbody>\n"
+            "<tr><td style=\"text-align:center\">1</td><td style=\"text-align:right\">2</td></tr>\n</tbody></table>\n"));
+    }
+
     void plainTextIsLiteral()
     {
         QTextDocument d;

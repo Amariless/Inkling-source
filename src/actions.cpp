@@ -21,6 +21,7 @@ const QList<ActionDef> &all()
         {"file.rename", QT_TRANSLATE_NOOP("Inkling", "Rename…"), "F2"},
         {"file.history", QT_TRANSLATE_NOOP("Inkling", "Version history…"), "Ctrl+Shift+H"},
         {"file.print", QT_TRANSLATE_NOOP("Inkling", "Print…"), "Ctrl+P"},
+        {"file.exportHtml", QT_TRANSLATE_NOOP("Inkling", "Export as HTML…"), ""},
         {"file.exportPdf", QT_TRANSLATE_NOOP("Inkling", "Export as PDF…"), ""},
         {"file.showInFolder", QT_TRANSLATE_NOOP("Inkling", "Show in folder"), ""},
         {"file.copyPath", QT_TRANSLATE_NOOP("Inkling", "Copy file path"), ""},

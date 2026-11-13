@@ -14,6 +14,7 @@
 #include "updates.h"
 #include "outline.h"
 #include "session.h"
+#include "images.h"
 #include "settings.h"
 #include "statusbar.h"
 #include "tabbar.h"
@@ -31,6 +32,8 @@
 #include <QDrag>
 #include <QFileDialog>
 #include <QImageReader>
+#include <QMimeDatabase>
+#include <QSaveFile>
 #include <QFileInfo>
 #include <QJsonArray>
 #include <QAbstractButton>
@@ -78,7 +81,7 @@ QHash<QString, Icon> actionIcons()
         {"file.reopenClosed", Icon::History}, {"file.save", Icon::Save}, {"file.saveAs", Icon::SaveAs},
         {"file.saveAll", Icon::SaveAll}, {"file.duplicate", Icon::Duplicate}, {"file.reload", Icon::Reload},
         {"file.rename", Icon::Rename}, {"file.history", Icon::History}, {"file.print", Icon::Print},
-        {"file.exportPdf", Icon::Pdf}, {"file.showInFolder", Icon::Folder}, {"file.copyPath", Icon::CopyPath},
+        {"file.exportPdf", Icon::Pdf}, {"file.exportHtml", Icon::Code}, {"file.showInFolder", Icon::Folder}, {"file.copyPath", Icon::CopyPath},
         {"file.closeTab", Icon::Close}, {"file.closeWindow", Icon::Window}, {"file.quit", Icon::Quit},
         {"edit.undo", Icon::Undo}, {"edit.redo", Icon::Redo}, {"edit.cut", Icon::Cut}, {"edit.copy", Icon::Copy},
         {"edit.paste", Icon::Paste}, {"edit.pastePlain", Icon::PastePlain}, {"edit.selectAll", Icon::SelectAll},
@@ -422,7 +425,7 @@ void MainWindow::buildMenus()
     add(file, {"", "file.save", "file.saveAs", "file.saveAll", "file.duplicate", "file.reload", "file.rename", "", "file.reopenClosed"});
     m_closedMenu = file->addMenu(tr("Recently closed"));
     connect(m_closedMenu, &QMenu::aboutToShow, this, &MainWindow::buildClosedMenu);
-    add(file, {"file.history", "", "file.print", "file.exportPdf", "", "file.showInFolder", "file.copyPath", "",
+    add(file, {"file.history", "", "file.print", "file.exportPdf", "file.exportHtml", "", "file.showInFolder", "file.copyPath", "",
                "file.closeTab", "file.closeWindow", "file.quit"});
 
     QMenu *edit = mb->addMenu(tr("&Edit"));
@@ -546,6 +549,7 @@ void MainWindow::onAction(const QString &id)
     else if (id == u"file.history") showHistory();
     else if (id == u"file.print") printDocument(false);
     else if (id == u"file.exportPdf") printDocument(true);
+    else if (id == u"file.exportHtml") { if (d) exportHtml(d, QString()); }
     else if (id == u"file.showInFolder") { if (d && !d->isUntitled()) showInFolder(d->path); }
     else if (id == u"file.copyPath") { if (d && !d->isUntitled()) QGuiApplication::clipboard()->setText(QDir::toNativeSeparators(d->path)); }
     else if (id == u"file.closeTab") closeTab(currentIndex());
@@ -1573,6 +1577,63 @@ void MainWindow::printDocument(bool pdf)
     QFont f = inkApp()->editorConfig().font;
     copy->setDefaultFont(f);
     copy->print(&printer);
+}
+
+bool MainWindow::exportHtml(Document *d, QString target)
+{
+    if (!d || !d->text())
+        return false;
+    if (target.isEmpty()) {
+        const QString base = QFileInfo(d->isUntitled() ? d->suggestedFileName() : d->path).completeBaseName();
+        const QString dir = d->isUntitled() ? QStandardPaths::writableLocation(QStandardPaths::DocumentsLocation) : QFileInfo(d->path).absolutePath();
+        target = QFileDialog::getSaveFileName(this, tr("Export as HTML"), dir + u'/' + base + QStringLiteral(".html"), tr("Web page (*.html *.htm)"));
+        if (target.isEmpty())
+            return false;
+    }
+    const QString folder = d->isUntitled() ? QString() : QFileInfo(d->path).absolutePath();
+    QString body;
+    if (d->mode == Document::Mode::Rich) {
+        // Pictures on this computer go inside the page, so it works anywhere.
+        const QMimeDatabase mimes;
+        body = md::toHtml(md::extract(d->text()), [&folder, &mimes](const QString &src) -> QString {
+            const QUrl url = images::resolve(src, folder);
+            if (!url.isLocalFile())
+                return src;
+            QFile f(url.toLocalFile());
+            if (f.size() > 20 * 1024 * 1024 || !f.open(QIODevice::ReadOnly))
+                return src;
+            return QStringLiteral("data:") + mimes.mimeTypeForFile(f.fileName()).name() + QStringLiteral(";base64,")
+                + QString::fromLatin1(f.readAll().toBase64());
+        });
+    } else {
+        body = QStringLiteral("<pre>") + d->text()->toPlainText().toHtmlEscaped() + QStringLiteral("</pre>\n");
+    }
+    const QString html = QStringLiteral(
+        "<!DOCTYPE html>\n<html lang=\"%1\">\n<head>\n<meta charset=\"utf-8\">\n"
+        "<meta name=\"viewport\" content=\"width=device-width, initial-scale=1\">\n"
+        "<meta name=\"generator\" content=\"Inkling\">\n<title>%2</title>\n<style>\n"
+        ":root { color-scheme: light dark; --muted: #6b6b76; --line: #d9d9e0; --code: #f2f2f5; --accent: #4f7cff; }\n"
+        "@media (prefers-color-scheme: dark) { :root { --muted: #a0a0ab; --line: #3a3a44; --code: #24242b; --accent: #7d9dff; } }\n"
+        "body { max-width: 46rem; margin: 2.5rem auto; padding: 0 1.25rem; font: 17px/1.6 system-ui, sans-serif; }\n"
+        "h1, h2, h3, h4, h5, h6 { line-height: 1.25; margin: 1.4em 0 .4em; }\n"
+        "p { margin: 0 0 .25em; } p.empty { min-height: .8em; }\n"
+        "a { color: var(--accent); } img { max-width: 100%; height: auto; vertical-align: middle; }\n"
+        "code, pre { font-family: ui-monospace, 'Cascadia Code', 'JetBrains Mono', monospace; font-size: .9em; }\n"
+        "code { background: var(--code); padding: .1em .35em; border-radius: 4px; }\n"
+        "pre { background: var(--code); padding: .8em 1em; border-radius: 6px; overflow-x: auto; }\n"
+        "pre code { background: none; padding: 0; }\n"
+        "blockquote { margin: .5em 0; padding-left: 1em; border-left: 3px solid var(--line); color: var(--muted); }\n"
+        "hr { border: 0; border-top: 1px solid var(--line); margin: 1.2em 0; }\n"
+        "table { border-collapse: collapse; margin: .6em 0; } th, td { border: 1px solid var(--line); padding: .35em .7em; }\n"
+        "li.task { list-style: none; } li.task input { margin: 0 .4em 0 -1.3em; }\n"
+        "</style>\n</head>\n<body>\n%3</body>\n</html>\n")
+        .arg(QLocale().name().section(u'_', 0, 0), d->displayName().toHtmlEscaped(), body);
+    QSaveFile f(target);
+    if (!f.open(QIODevice::WriteOnly) || f.write(html.toUtf8()) < 0 || !f.commit()) {
+        dialogs::message(this, tr("Export as HTML"), tr("Could not write %1.").arg(QDir::toNativeSeparators(target)) + u"\n\n" + f.errorString());
+        return false;
+    }
+    return true;
 }
 
 void MainWindow::renameTab(int index)

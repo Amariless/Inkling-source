@@ -42,6 +42,8 @@ public:
     DocPage *takeDocument(Document *d);
     void activateDocument(Document *d);
     void findInAllTabs();
+    // Writes the note as a web page; asks where when target is empty.
+    bool exportHtml(Document *d, QString target);
     void newTab();
     bool closeTab(int index);
     bool saveDocument(Document *d, bool saveAs);

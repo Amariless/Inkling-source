@@ -693,6 +693,159 @@ Block blockFrom(const QTextBlock &blk)
 
 } // namespace
 
+
+// --- HTML -------------------------------------------------------------------
+
+namespace {
+
+QString htmlInline(const QList<Run> &runs, const std::function<QString(const QString &)> &imageSource)
+{
+    QString out;
+    for (const Run &r : runs) {
+        if (r.flags & Image) {
+            const QString src = imageSource ? imageSource(r.href) : r.href;
+            QString img = QStringLiteral("<img src=\"") + src.toHtmlEscaped() + QStringLiteral("\" alt=\"") + r.text.toHtmlEscaped() + QStringLiteral("\">");
+            if (r.flags & Bold)
+                img = QStringLiteral("<strong>") + img + QStringLiteral("</strong>");
+            out += img;
+            continue;
+        }
+        QString t = r.text.toHtmlEscaped();
+        t.replace(QChar::LineSeparator, QStringLiteral("<br>"));
+        if (r.flags & Code)
+            t = QStringLiteral("<code>") + t + QStringLiteral("</code>");
+        if (r.flags & Strike)
+            t = QStringLiteral("<s>") + t + QStringLiteral("</s>");
+        if (r.flags & Italic)
+            t = QStringLiteral("<em>") + t + QStringLiteral("</em>");
+        if (r.flags & Bold)
+            t = QStringLiteral("<strong>") + t + QStringLiteral("</strong>");
+        if (!r.href.isEmpty())
+            t = QStringLiteral("<a href=\"") + r.href.toHtmlEscaped() + QStringLiteral("\">") + t + QStringLiteral("</a>");
+        out += t;
+    }
+    return out;
+}
+
+} // namespace
+
+QString toHtml(const QList<Block> &blocks, const std::function<QString(const QString &)> &imageSource)
+{
+    QString out;
+    struct List {
+        bool ordered;
+        bool itemOpen;
+    };
+    QList<List> lists;
+    int quote = 0;
+    bool inCode = false, inTable = false;
+    auto closeLists = [&](int keep) {
+        while (lists.size() > keep) {
+            if (lists.last().itemOpen)
+                out += QStringLiteral("</li>");
+            out += lists.last().ordered ? QStringLiteral("</ol>\n") : QStringLiteral("</ul>\n");
+            lists.removeLast();
+        }
+    };
+    auto closeCode = [&] {
+        if (inCode)
+            out += QStringLiteral("</code></pre>\n");
+        inCode = false;
+    };
+    auto closeTable = [&] {
+        if (inTable)
+            out += QStringLiteral("</tbody></table>\n");
+        inTable = false;
+    };
+    auto alignStyle = [](int a) {
+        return a == 2 ? QStringLiteral(" style=\"text-align:center\"")
+             : a == 3 ? QStringLiteral(" style=\"text-align:right\"")
+             : a == 1 ? QStringLiteral(" style=\"text-align:left\"") : QString();
+    };
+    QList<int> align;
+    for (const Block &b : blocks) {
+        const bool code = b.kind == Block::CodeLine;
+        if (!code || !b.lang.isEmpty())
+            closeCode();
+        if (b.kind != Block::TableRow || b.header)
+            closeTable();
+        if (b.kind != Block::ListItem || b.quote != quote)
+            closeLists(0);
+        while (quote < b.quote) {
+            out += QStringLiteral("<blockquote>\n");
+            ++quote;
+        }
+        while (quote > b.quote) {
+            out += QStringLiteral("</blockquote>\n");
+            --quote;
+        }
+        switch (b.kind) {
+        case Block::Heading: {
+            const QString n = QString::number(b.heading);
+            out += QStringLiteral("<h") + n + u'>' + htmlInline(b.runs, imageSource) + QStringLiteral("</h") + n + QStringLiteral(">\n");
+            break;
+        }
+        case Block::Rule:
+            out += QStringLiteral("<hr>\n");
+            break;
+        case Block::CodeLine:
+            if (!inCode) {
+                out += b.lang.isEmpty() ? QStringLiteral("<pre><code>")
+                                        : QStringLiteral("<pre><code class=\"language-") + b.lang.toHtmlEscaped() + QStringLiteral("\">");
+                inCode = true;
+            } else {
+                out += u'\n';
+            }
+            out += b.plainText().toHtmlEscaped();
+            break;
+        case Block::TableRow:
+            if (!inTable) {
+                align = b.align;
+                out += QStringLiteral("<table>\n<thead><tr>");
+                for (int k = 0; k < b.cells.size(); ++k)
+                    out += QStringLiteral("<th") + alignStyle(align.value(k)) + u'>' + htmlInline(b.cells[k], imageSource) + QStringLiteral("</th>");
+                out += QStringLiteral("</tr></thead>\n<tbody>\n");
+                inTable = true;
+            } else {
+                out += QStringLiteral("<tr>");
+                for (int k = 0; k < b.cells.size(); ++k)
+                    out += QStringLiteral("<td") + alignStyle(align.value(k)) + u'>' + htmlInline(b.cells[k], imageSource) + QStringLiteral("</td>");
+                out += QStringLiteral("</tr>\n");
+            }
+            break;
+        case Block::ListItem: {
+            const int level = qMax(1, b.level);
+            closeLists(level);
+            if (lists.size() == level && lists.last().ordered != b.ordered)
+                closeLists(level - 1);
+            while (lists.size() < level) {
+                const bool ordered = lists.size() == level - 1 ? b.ordered : false;
+                out += ordered ? (b.number != 1 ? QStringLiteral("<ol start=\"%1\">").arg(b.number) : QStringLiteral("<ol>"))
+                               : QStringLiteral("<ul>");
+                lists.append({ordered, false});
+            }
+            if (lists.last().itemOpen)
+                out += QStringLiteral("</li>\n");
+            out += b.task >= 0 ? QStringLiteral("<li class=\"task\"><input type=\"checkbox\" disabled%1> ").arg(b.task ? QStringLiteral(" checked") : QString())
+                               : QStringLiteral("<li>");
+            out += htmlInline(b.runs, imageSource);
+            lists.last().itemOpen = true;
+            break;
+        }
+        case Block::Paragraph:
+            out += b.runs.isEmpty() ? QStringLiteral("<p class=\"empty\"></p>\n")
+                                    : QStringLiteral("<p>") + htmlInline(b.runs, imageSource) + QStringLiteral("</p>\n");
+            break;
+        }
+    }
+    closeCode();
+    closeTable();
+    closeLists(0);
+    while (quote-- > 0)
+        out += QStringLiteral("</blockquote>\n");
+    return out;
+}
+
 // ============================================================================
 
 QString Block::plainText() const

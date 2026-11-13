@@ -419,3 +419,7 @@
     {"What's new", "Nouveautés"},
     {"Your notes stay as they are. Inkling closes for a moment and opens again.", "Vos notes restent telles quelles. Inkling se ferme un instant puis se rouvre."},
     {"Use system colour", "Utiliser la couleur du système"},
+    {"Export as HTML…", "Exporter en HTML…"},
+    {"Export as HTML", "Exporter en HTML"},
+    {"Web page (*.html *.htm)", "Page web (*.html *.htm)"},
+    {"Could not write %1.", "Impossible d'écrire %1."},

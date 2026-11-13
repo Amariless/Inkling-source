@@ -14,6 +14,7 @@
 #include <QTextCharFormat>
 #include <QTextBlockFormat>
 #include <QTextImageFormat>
+#include <functional>
 
 class QTextDocument;
 class QTextCursor;
@@ -73,6 +74,10 @@ QList<Block> parse(QStringView text);
 QString serialize(const QList<Block> &blocks);
 QList<Run> parseInline(QStringView text);
 QString serializeInline(const QList<Run> &runs);
+
+// The blocks as HTML (the body only). imageSource maps an image's source to
+// the one written, e.g. to embed it; by default it stays as it is.
+QString toHtml(const QList<Block> &blocks, const std::function<QString(const QString &)> &imageSource = {});
 
 // --- QTextDocument layer ---------------------------------------------------
 QList<Block> extract(const QTextBlock &first, const QTextBlock &last);
