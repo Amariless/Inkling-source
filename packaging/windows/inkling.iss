@@ -115,8 +115,15 @@ Root: HKA; Subkey: "Software\Classes\.md\Inkling.Markdown\ShellNew"; ValueType: 
 Filename: "ms-settings:defaultapps?registeredAppMachine=Inkling"; Flags: shellexec nowait skipifsilent; Tasks: assoc; Check: IsAdminInstallMode
 Filename: "ms-settings:defaultapps?registeredAppUser=Inkling"; Flags: shellexec nowait skipifsilent; Tasks: assoc; Check: not IsAdminInstallMode
 Filename: "{app}\inkling.exe"; Description: "{cm:LaunchProgram,Inkling}"; Flags: nowait postinstall skipifsilent
+; Updates started from Inkling (/update=1) open it again when they are done.
+Filename: "{app}\inkling.exe"; Flags: nowait runasoriginaluser; Check: IsUpdate
 
 [Code]
+function IsUpdate: Boolean;
+begin
+  Result := ExpandConstant('{param:update|0}') = '1';
+end;
+
 procedure CurUninstallStepChanged(CurUninstallStep: TUninstallStep);
 var
   Current: String;

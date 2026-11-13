@@ -494,6 +494,22 @@ private Q_SLOTS:
         QTRY_VERIFY_WITH_TIMEOUT(b->isVisibleTo(w), 20000);
         QCoreApplication::setApplicationVersion(version);
         qInfo() << b->text() << inkApp()->updates()->url();
+#ifdef Q_OS_LINUX
+        // An AppImage replaces itself with the verified download.
+        const QString appImage = dir + QStringLiteral("/Inkling-old.AppImage");
+        writeFile(appImage, "old");
+        qputenv("APPIMAGE", appImage.toUtf8());
+        qputenv("INKLING_UPDATE_TEST", "1");
+        Updates *u = inkApp()->updates();
+        QCOMPARE(Updates::kind(), Updates::Kind::AppImage);
+        QVERIFY(u->canInstall());
+        u->install(w);
+        QTRY_VERIFY_WITH_TIMEOUT(QFileInfo(appImage).size() > 1000000, 120000);
+        QVERIFY(QFileInfo(appImage).isExecutable());
+        QVERIFY(QDir(dir).entryList({QStringLiteral(".*.part")}, QDir::Hidden | QDir::Files).isEmpty());
+        qunsetenv("APPIMAGE");
+        qunsetenv("INKLING_UPDATE_TEST");
+#endif
     }
 
     void switchingModeRenamesTheFileOnSave()

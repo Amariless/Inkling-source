@@ -163,9 +163,7 @@ MainWindow::MainWindow()
     });
     connect(m_header, &Header::closeRequested, this, &QWidget::close);
     connect(m_header->newTabButton(), &QToolButton::clicked, this, &MainWindow::newTab);
-    connect(m_header->updateButton(), &QToolButton::clicked, this, [] {
-        QDesktopServices::openUrl(QUrl(inkApp()->updates()->url()));
-    });
+    connect(m_header->updateButton(), &QToolButton::clicked, this, [this] { inkApp()->updates()->offer(this); });
     connect(m_header->tabArea(), &DragArea::doubleClicked, this, &MainWindow::newTab);
     connect(m_tabs, &QTabBar::currentChanged, this, &MainWindow::currentChanged);
     connect(m_tabs, &QTabBar::tabCloseRequested, this, [this](int i) { closeTab(i); });
@@ -333,7 +331,8 @@ void MainWindow::updateNotice()
     if (!b->isVisible())
         return;
     b->setText(tr("Inkling %1").arg(u->latest()));
-    b->setToolTip(tr("A new version of Inkling is available. Click to open the download page."));
+    b->setToolTip(u->canInstall() ? tr("A new version of Inkling is available. Click to update.")
+                                  : tr("A new version of Inkling is available. Click to open the download page."));
 }
 
 void MainWindow::retranslate()
