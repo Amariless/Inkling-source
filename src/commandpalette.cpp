@@ -53,10 +53,13 @@ public:
         const QRect r = opt.rect.adjusted(10, 0, -10, 0);
         p->save();
         p->setPen(opt.palette.color(QPalette::Text));
-        p->drawText(r, Qt::AlignVCenter | Qt::AlignLeft, index.data(Qt::DisplayRole).toString());
+        const QFontMetrics fm(opt.font);
+        const int keysWidth = keys.isEmpty() ? 0 : qMin(fm.horizontalAdvance(keys), r.width() / 2) + 16;
+        const QString text = fm.elidedText(index.data(Qt::DisplayRole).toString(), Qt::ElideRight, r.width() - keysWidth);
+        p->drawText(r, Qt::AlignVCenter | Qt::AlignLeft, text);
         if (!keys.isEmpty()) {
             p->setPen(opt.palette.color(QPalette::PlaceholderText));
-            p->drawText(r, Qt::AlignVCenter | Qt::AlignRight, keys);
+            p->drawText(r, Qt::AlignVCenter | Qt::AlignRight, fm.elidedText(keys, Qt::ElideMiddle, r.width() / 2));
         }
         p->restore();
     }
@@ -85,7 +88,15 @@ CommandPalette::CommandPalette(QWidget *parent)
     v->setSpacing(6);
     v->addWidget(m_edit);
     v->addWidget(m_list);
-    connect(m_edit, &QLineEdit::textChanged, this, &CommandPalette::filter);
+    m_searchTimer.setSingleShot(true);
+    m_searchTimer.setInterval(120);
+    connect(&m_searchTimer, &QTimer::timeout, this, [this] { filter(m_edit->text()); });
+    connect(m_edit, &QLineEdit::textChanged, this, [this](const QString &t) {
+        if (m_search)
+            m_searchTimer.start(); // searching every note on each key would lag
+        else
+            filter(t);
+    });
     connect(m_list, &QListWidget::itemClicked, this, [this] { trigger(); });
     m_edit->installEventFilter(this);
     hide();
@@ -93,15 +104,37 @@ CommandPalette::CommandPalette(QWidget *parent)
 
 void CommandPalette::retranslate()
 {
-    m_edit->setPlaceholderText(tr("Type a command…"));
+    if (!m_search)
+        m_edit->setPlaceholderText(tr("Type a command…"));
+}
+
+void CommandPalette::openSearch(const QString &placeholder, const QString &query, Search search)
+{
+    m_actions.clear();
+    m_search = std::move(search);
+    m_edit->setPlaceholderText(placeholder);
+    m_edit->blockSignals(true);
+    m_edit->setText(query);
+    m_edit->blockSignals(false);
+    m_edit->selectAll();
+    filter(query);
+    reposition();
+    show();
+    raise();
+    m_edit->setFocus();
 }
 
 void CommandPalette::open(const QList<QAction *> &actions)
 {
+    m_search = nullptr;
+    m_results.clear();
+    retranslate();
+    m_edit->blockSignals(true);
+    m_edit->clear();
+    m_edit->blockSignals(false);
     m_actions.clear();
     for (QAction *a : actions)
         m_actions << a;
-    m_edit->clear();
     filter(QString());
     reposition();
     show();
@@ -120,6 +153,24 @@ void CommandPalette::reposition()
 
 void CommandPalette::filter(const QString &text)
 {
+    if (m_search) {
+        m_results = text.trimmed().isEmpty() ? QList<Result>() : m_search(text);
+        m_list->clear();
+        for (int i = 0; i < m_results.size(); ++i) {
+            auto *it = new QListWidgetItem(m_results[i].text, m_list);
+            it->setData(Qt::UserRole + 1, m_results[i].detail);
+            it->setData(Qt::UserRole + 2, i);
+        }
+        if (text.trimmed().size() && m_results.isEmpty()) {
+            auto *it = new QListWidgetItem(tr("No results"), m_list);
+            it->setFlags(Qt::NoItemFlags);
+            it->setData(Qt::UserRole + 2, -1);
+        }
+        if (m_list->count())
+            m_list->setCurrentRow(0);
+        reposition();
+        return;
+    }
     struct Hit {
         int score;
         QAction *a;
@@ -153,6 +204,20 @@ void CommandPalette::filter(const QString &text)
 void CommandPalette::trigger()
 {
     QListWidgetItem *it = m_list->currentItem();
+    if (m_search) {
+        if (m_searchTimer.isActive()) { // Enter right after typing
+            m_searchTimer.stop();
+            filter(m_edit->text());
+            it = m_list->currentItem();
+        }
+        const int i = it ? it->data(Qt::UserRole + 2).toInt() : -1;
+        if (i < 0 || i >= m_results.size())
+            return;
+        const std::function<void()> go = m_results[i].go;
+        hide();
+        go();
+        return;
+    }
     QAction *a = it ? qobject_cast<QAction *>(it->data(Qt::UserRole).value<QObject *>()) : nullptr;
     hide();
     if (a)

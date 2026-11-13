@@ -41,6 +41,7 @@ public:
     void addDocument(Document *d, int index = -1, bool activate = true, DocPage *page = nullptr);
     DocPage *takeDocument(Document *d);
     void activateDocument(Document *d);
+    void findInAllTabs();
     void newTab();
     bool closeTab(int index);
     bool saveDocument(Document *d, bool saveAs);

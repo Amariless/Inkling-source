@@ -1,6 +1,7 @@
 // End-to-end checks of the application layer: persistence, closing and
 // reopening tabs, moving tabs between windows and external file changes.
 #include "app.h"
+#include "commandpalette.h"
 #include "docpage.h"
 #include "document.h"
 #include "editor.h"
@@ -26,6 +27,8 @@
 #include <QFileInfo>
 #include <QToolButton>
 #include <QLabel>
+#include <QLineEdit>
+#include <QListWidget>
 #include <QClipboard>
 #include <QMimeData>
 #include <QAbstractTextDocumentLayout>
@@ -491,6 +494,22 @@ private Q_SLOTS:
         QTRY_VERIFY_WITH_TIMEOUT(b->isVisibleTo(w), 20000);
         QCoreApplication::setApplicationVersion(version);
         qInfo() << b->text() << inkApp()->updates()->url();
+#ifdef Q_OS_LINUX
+        // An AppImage replaces itself with the verified download.
+        const QString appImage = dir + QStringLiteral("/Inkling-old.AppImage");
+        writeFile(appImage, "old");
+        qputenv("APPIMAGE", appImage.toUtf8());
+        qputenv("INKLING_UPDATE_TEST", "1");
+        Updates *u = inkApp()->updates();
+        QCOMPARE(Updates::kind(), Updates::Kind::AppImage);
+        QVERIFY(u->canInstall());
+        u->install(w);
+        QTRY_VERIFY_WITH_TIMEOUT(QFileInfo(appImage).size() > 1000000, 120000);
+        QVERIFY(QFileInfo(appImage).isExecutable());
+        QVERIFY(QDir(dir).entryList({QStringLiteral(".*.part")}, QDir::Hidden | QDir::Files).isEmpty());
+        qunsetenv("APPIMAGE");
+        qunsetenv("INKLING_UPDATE_TEST");
+#endif
     }
 
     void switchingModeRenamesTheFileOnSave()
@@ -575,6 +594,32 @@ private Q_SLOTS:
         w->currentEditor()->paste();
         const QString text = w->currentDoc()->contentText();
         QVERIFY2(text.startsWith(QStringLiteral("![](") + Settings::dataDir() + QStringLiteral("/images/image-")), qPrintable(text));
+        w->closeTab(w->currentIndex());
+    }
+
+    void findInAllTabs()
+    {
+        MainWindow *w = win();
+        w->newTab();
+        QTest::keyClicks(w->currentEditor()->widget(), QStringLiteral("una aguja en el pajar"));
+        Document *target = w->currentDoc();
+        w->newTab();
+        QTest::keyClicks(w->currentEditor()->widget(), QStringLiteral("nada que ver"));
+
+        w->findInAllTabs();
+        auto *palette = w->findChild<CommandPalette *>();
+        QVERIFY(palette && palette->isVisible());
+        auto *edit = palette->findChild<QLineEdit *>();
+        auto *list = palette->findChild<QListWidget *>();
+        QTest::keyClicks(edit, QStringLiteral("AGUJA"));
+        QTRY_VERIFY(list->count() >= 1);
+        QCOMPARE(list->item(0)->text(), QStringLiteral("una aguja en el pajar"));
+        QTest::keyClick(edit, Qt::Key_Return);
+        QVERIFY(!palette->isVisible());
+        QCOMPARE(w->currentDoc(), target);
+        QCOMPARE(w->currentEditor()->textCursor().selectedText(), QStringLiteral("aguja"));
+        QCOMPARE(w->currentEditor()->textCursor().selectionStart(), 4);
+        w->closeTab(w->currentIndex());
         w->closeTab(w->currentIndex());
     }
 

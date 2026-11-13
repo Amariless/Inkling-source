@@ -38,6 +38,7 @@ const QList<ActionDef> &all()
         {"edit.find", QT_TRANSLATE_NOOP("Inkling", "Find…"), "Ctrl+F"},
         {"edit.findNext", QT_TRANSLATE_NOOP("Inkling", "Find next"), "F3"},
         {"edit.findPrev", QT_TRANSLATE_NOOP("Inkling", "Find previous"), "Shift+F3"},
+        {"edit.findAll", QT_TRANSLATE_NOOP("Inkling", "Find in all tabs…"), "Ctrl+Alt+F"},
         {"edit.replace", QT_TRANSLATE_NOOP("Inkling", "Replace…"), "Ctrl+H"},
         {"edit.gotoLine", QT_TRANSLATE_NOOP("Inkling", "Go to line…"), "Ctrl+G"},
         {"edit.duplicateLine", QT_TRANSLATE_NOOP("Inkling", "Duplicate line"), "Ctrl+Shift+D"},
