@@ -28,6 +28,7 @@ jobs:
       - name: AppImage
         run: WORK=$PWD/build-appimage packaging/linux/build-appimage.sh
       - uses: actions/upload-artifact@v4
+        continue-on-error: true  # the storage quota must not fail a good build
         with:
           name: Inkling-linux-AppImage
           path: build-appimage/*.AppImage
@@ -49,6 +50,7 @@ jobs:
           choco install innosetup --no-progress -y
           .\packaging\windows\build-windows.ps1 -QtDir "$env:QT_ROOT_DIR"
       - uses: actions/upload-artifact@v4
+        continue-on-error: true  # the storage quota must not fail a good build
         with:
           name: Inkling-windows
           path: dist/

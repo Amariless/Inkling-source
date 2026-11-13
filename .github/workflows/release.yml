@@ -80,6 +80,7 @@ jobs:
           gh release upload "$TAG" out/* --repo "$GITHUB_REPOSITORY" --clobber
 
       - uses: actions/upload-artifact@v4
+        continue-on-error: true  # the storage quota must not fail a good build
         if: github.ref_type != 'tag'
         with:
           name: inkling-linux
@@ -129,6 +130,7 @@ jobs:
           gh release upload "$TAG" out/* --repo "$GITHUB_REPOSITORY" --clobber
 
       - uses: actions/upload-artifact@v4
+        continue-on-error: true  # the storage quota must not fail a good build
         if: github.ref_type != 'tag'
         with:
           name: inkling-windows
@@ -186,6 +188,7 @@ jobs:
         run: gh release upload "$TAG" out/* --repo "$GITHUB_REPOSITORY" --clobber
 
       - uses: actions/upload-artifact@v4
+        continue-on-error: true  # the storage quota must not fail a good build
         if: github.ref_type != 'tag'
         with:
           name: inkling-${{ matrix.kind }}
@@ -219,6 +222,7 @@ jobs:
           command -v gh >/dev/null || dnf -y install gh
           gh release upload "$TAG" "Inkling-$VERSION-Linux-x86_64.flatpak" --repo "$GITHUB_REPOSITORY" --clobber
       - uses: actions/upload-artifact@v4
+        continue-on-error: true  # the storage quota must not fail a good build
         if: github.ref_type != 'tag'
         with:
           name: inkling-flatpak
