@@ -1219,7 +1219,7 @@ QString serializeInline(const QList<Run> &input)
     const bool plain = std::all_of(runs.cbegin(), runs.cend(), [](const Run &r) { return !r.flags && r.href.isEmpty(); });
     if (plain && std::none_of(out.cbegin(), out.cend(), [](QChar c) { return special.contains(c); }))
         return out;
-    auto comesBack = [&runs](const QString &md, const QList<Run> &expected) {
+    auto comesBack = [](const QString &md, const QList<Run> &expected) {
         return normalizeRuns(parseInline(md)) == expected;
     };
     if (comesBack(out, runs))

@@ -35,7 +35,7 @@ public:
 
     QLabel *position() const { return m_pos; }
     QLabel *counts() const { return m_counts; }
-    QToolButton *layout() const { return m_layout; }
+    QToolButton *widthButton() const { return m_layout; }
     QToolButton *mode() const { return m_mode; }
     QToolButton *encoding() const { return m_enc; }
     QToolButton *eol() const { return m_eol; }

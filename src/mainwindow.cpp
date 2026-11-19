@@ -220,7 +220,7 @@ MainWindow::MainWindow()
         if (Editor *e = currentEditor())
             e->setZoom(100);
     });
-    connect(m_status->layout(), &QToolButton::clicked, this, [this] { act("view.readingWidth")->trigger(); });
+    connect(m_status->widthButton(), &QToolButton::clicked, this, [this] { act("view.readingWidth")->trigger(); });
     m_status->mode()->setPopupMode(QToolButton::DelayedPopup);
     connect(m_status->mode(), &QToolButton::clicked, this, [this] {
         if (Document *d = currentDoc())
@@ -1134,8 +1134,8 @@ void MainWindow::updateChrome()
     act("view.wordWrap")->setChecked(cfg().wordWrap);
     act("view.lineNumbers")->setChecked(cfg().lineNumbers);
     act("view.readingWidth")->setChecked(cfg().limitWidth);
-    m_status->layout()->setIcon(icons::get(cfg().limitWidth ? Icon::LayoutCentered : Icon::LayoutFull, theme::current().text));
-    m_status->layout()->setToolTip(cfg().limitWidth
+    m_status->widthButton()->setIcon(icons::get(cfg().limitWidth ? Icon::LayoutCentered : Icon::LayoutFull, theme::current().text));
+    m_status->widthButton()->setToolTip(cfg().limitWidth
         ? tr("Centred: the text sits in a column with margins at the sides and lines wrap. Click to use the whole width of the window.")
         : tr("Full width: the text starts at the left edge and lines do not wrap; long ones scroll sideways. Click to centre it in a column."));
     act("view.formatBar")->setChecked(cfg().showFormatBar);
