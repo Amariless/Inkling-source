@@ -60,7 +60,11 @@ void clearHeadingChars(QTextDocument *doc, const QTextBlock &b)
 {
     modifyRange(doc, b.position(), b.position() + b.length() - 1, [](QTextCharFormat &f) {
         f.clearProperty(QTextFormat::FontSizeAdjustment);
-        f.clearProperty(QTextFormat::FontWeight);
+        // Text marked **bold** inside the heading stays bold.
+        if (f.boolProperty(md::BoldProp))
+            f.setFontWeight(QFont::Bold);
+        else
+            f.clearProperty(QTextFormat::FontWeight);
     });
     QTextCursor c(b);
     QTextCharFormat bf = b.charFormat();
@@ -273,12 +277,8 @@ void convertToList(QTextBlock block, ListKind kind, int number)
         QTextListFormat lf;
         lf.setStyle(QTextListFormat::Style(ordered ? int(QTextListFormat::ListDecimal) : md::bulletStyleForLevel(level)));
         lf.setIndent(level);
-#if QT_VERSION >= QT_VERSION_CHECK(6, 6, 0)
         if (ordered && number > 1)
-            lf.setStart(number);
-#else
-        Q_UNUSED(number);
-#endif
+            md::setListStart(lf, number);
         c.createList(lf);
     }
 }
@@ -459,10 +459,13 @@ QTextCharFormat withFlag(QTextCharFormat f, int flag, bool on, const md::Style &
 {
     switch (flag) {
     case md::Bold:
-        if (on)
+        if (on) {
             f.setFontWeight(QFont::Bold);
-        else
+            f.setProperty(md::BoldProp, true);
+        } else {
             f.clearProperty(QTextFormat::FontWeight);
+            f.clearProperty(md::BoldProp);
+        }
         break;
     case md::Italic:
         f.setFontItalic(on);

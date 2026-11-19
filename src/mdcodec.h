@@ -38,6 +38,7 @@ enum Property {
     ColumnAlignProp, // on a header cell's block: 0 none, 1 left, 2 centre, 3 right
     ImageAltProp,    // on an image: its alt text
     RawProp,         // text written back verbatim (see Raw)
+    BoldProp,        // **bold** where all text is bold anyway (headings, header cells)
 };
 
 struct Run {
@@ -126,6 +127,8 @@ bool isOrderedStyle(int style);
 int bulletStyleForLevel(int level);
 QTextList *adjacentList(const QTextBlock &from, int level, bool ordered, bool forward);
 int listStart(const QTextList *list);
+inline constexpr int kListStartProp = 0x3004; // QTextFormat::ListStart (Qt 6.6)
+void setListStart(QTextListFormat &f, int number);
 QColor linkColor();
 QColor codeForeground();    // inline code; its rounded background is painted by the editor
 

@@ -11,6 +11,7 @@
 #include <QTextDocumentFragment>
 
 #include <QTest>
+#include <QRandomGenerator>
 #include <QScrollBar>
 #include <QClipboard>
 #include <QGuiApplication>
@@ -222,7 +223,12 @@ private Q_SLOTS:
         QTest::newRow("bang before link") << QStringLiteral("hey\\![link](http://a.com)");
         QTest::newRow("image in table") << QStringLiteral("| ![a](x.png) | b                         |\n| ----------- | ------------------------- |\n| c           | ![d](https://e.org/f.svg) |");
         QTest::newRow("headings") << QStringLiteral("## Dos\n###### Seis");
+        QTest::newRow("bold in heading") << QStringLiteral("## Uno **dos** tres");
+        QTest::newRow("bold in header cell") << QStringLiteral("| **a** b | c   |\n| ------- | --- |\n| d       | e   |");
         QTest::newRow("link with emphasis") << QStringLiteral("[**neg** y normal](https://x.org/a_b)");
+        QTest::newRow("image source with <>") << QStringLiteral("a ![](<x\\<1\\>.png>) b");
+        QTest::newRow("backslash in source") << QStringLiteral("![](C:\\fotos\\a\\\\_b.png)");
+        QTest::newRow("delimiter row as text") << QStringLiteral("- uno\n  | a | b |\n\\| --- | :-: |");
     }
     void roundTrip()
     {
@@ -282,6 +288,93 @@ private Q_SLOTS:
         type(e, QStringLiteral(" [b]"));
         QCOMPARE(md::save(d), QStringLiteral("[a](http://x.org \"t\") \\[b]"));
         delete e;
+    }
+
+    // Loading and saving again gives the same file and the same text.
+    bool stableRoundTrip(const QString &text)
+    {
+        QTextDocument a;
+        md::load(&a, text, style);
+        const QString s1 = md::save(&a);
+        QTextDocument b;
+        md::load(&b, s1, style);
+        const QString s2 = md::save(&b);
+        if (s1 == s2 && a.toPlainText() == b.toPlainText())
+            return true;
+        qWarning().noquote() << "input:" << text.toUtf8().toPercentEncoding(" *_[]()!<>#-|`~\\") << "\nfirst: " << s1
+                             << "\nsecond:" << s2 << "\nplain1:" << a.toPlainText() << "\nplain2:" << b.toPlainText();
+        return false;
+    }
+
+    // Cases the fuzzer below once found, shrunk to their core.
+    void trickyInputsAreStable_data()
+    {
+        QTest::addColumn<QString>("text");
+        const char16_t *cases[] = {
+            u"*  [mail@z.es\"t\"\n    | a | b |\n| --- | :-: |\n\t<|>) ",
+            u"# ![](```<> )```cpp",
+            u"\\www.y.com(\\---",
+            u"\u00a0---| ",
+            u"\t-\n\t#",
+            u"a||\n-|-\n\\|",
+            u"![[www.]](\U0001F600)",
+            u"a\r ",
+            u" *\n>   (",
+            u"   -\n    #",
+            u">```||\n-|-",
+            u"    -\n\t >",
+            u"~~~ ~`",
+            u"# [[] ](~)",
+            u"\u00a0\t",
+            u"   -\n \t!",
+            u" ```\n    >",
+            u"a||\n-|-\n\t# http://|",
+            u"|\n* |",
+            u"[|![](]( )",
+            u"![](<\t>)",
+            u"www.`",
+            u"#  \ta\t",
+            u"-|-\u2029\\-|-\r-|-",
+            u"-\u2029\ta||\n-|-\n-|-",
+        };
+        for (const char16_t *c : cases)
+            QTest::newRow(QString::fromUtf16(c).toUtf8().constData()) << QString::fromUtf16(c);
+    }
+    void trickyInputsAreStable()
+    {
+        QFETCH(QString, text);
+        QVERIFY(stableRoundTrip(text));
+    }
+
+    // Random Markdown-ish text: loading and saving must never crash, and the
+    // second save must equal the first (nothing drifts or gets lost).
+    void fuzzRoundTripIsStable()
+    {
+        static const QStringList pieces = {
+            QStringLiteral("hola"), QStringLiteral(" "), QStringLiteral("  "), QStringLiteral("\n"), QStringLiteral("\n\n"),
+            QStringLiteral("*"), QStringLiteral("**"), QStringLiteral("_"), QStringLiteral("__"), QStringLiteral("~~"), QStringLiteral("~"),
+            QStringLiteral("`"), QStringLiteral("``"), QStringLiteral("```"), QStringLiteral("```cpp\n"), QStringLiteral("\\"),
+            QStringLiteral("["), QStringLiteral("]"), QStringLiteral("("), QStringLiteral(")"), QStringLiteral("!["), QStringLiteral("]("),
+            QStringLiteral("<"), QStringLiteral(">"), QStringLiteral("> "), QStringLiteral("# "), QStringLiteral("### "),
+            QStringLiteral("- "), QStringLiteral("* "), QStringLiteral("1. "), QStringLiteral("- [ ] "), QStringLiteral("- [x] "),
+            QStringLiteral("    "), QStringLiteral("\t"), QStringLiteral("---"), QStringLiteral("***"), QStringLiteral("|"),
+            QStringLiteral("| a | b |\n| --- | :-: |\n"), QStringLiteral("https://x.org/a_b"), QStringLiteral("www.y.com"),
+            QStringLiteral("mail@z.es"), QStringLiteral("\""), QStringLiteral("é"), QStringLiteral("😀"), QStringLiteral("\r\n"),
+            QStringLiteral("\u00a0"), QStringLiteral("&amp;"), QStringLiteral("x.png"), QStringLiteral("\"t\""),
+            QStringLiteral("~~~"), QStringLiteral("\r"), QStringLiteral(":"), QStringLiteral("-|-"), QStringLiteral("\u2029"),
+        };
+        // INKLING_FUZZ=<iterations>[,<seed>] runs a longer search.
+        const QStringList fuzz = qEnvironmentVariable("INKLING_FUZZ").split(u',');
+        const int iterations = fuzz.value(0).toInt() > 0 ? fuzz.value(0).toInt() : 4000;
+        QRandomGenerator rng(fuzz.size() > 1 ? fuzz[1].toUInt() : 20261118u);
+        for (int iter = 0; iter < iterations; ++iter) {
+            QString text;
+            const int n = int(rng.bounded(1, 40));
+            for (int k = 0; k < n; ++k)
+                text += pieces[int(rng.bounded(pieces.size()))];
+            if (!stableRoundTrip(text))
+                QFAIL("round trip is not stable");
+        }
     }
 
     void plainTextIsLiteral()

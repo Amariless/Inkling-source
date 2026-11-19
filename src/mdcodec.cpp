@@ -197,11 +197,14 @@ int parseLink(QStringView s, int i, int *tStart, int *tEnd, QString *href, bool 
     QString dest;
     if (k < s.size() && s[k] == u'<') {
         int e = k + 1;
-        while (e < s.size() && s[e] != u'>')
+        while (e < s.size() && s[e] != u'>') {
+            if (s[e] == u'\\' && e + 1 < s.size())
+                ++e;
             ++e;
+        }
         if (e >= s.size())
             return -1;
-        dest = s.mid(k + 1, e - k - 1).toString();
+        dest = unescape(s.mid(k + 1, e - k - 1));
         k = e + 1;
     } else {
         int par = 0;
@@ -354,10 +357,8 @@ QString escapeText(const QString &t, QChar before, QChar after)
                 o += c;
             break;
         case u'[':
-            if (t.indexOf(u']', i + 1) >= 0 || i + 1 == t.size())
-                o += QStringLiteral("\\[");
-            else
-                o += c;
+            // Unescaped, it could pair with a "]" further on.
+            o += QStringLiteral("\\[");
             break;
         case u'!':
             // "!" right before a link would turn it into an image.
@@ -382,8 +383,9 @@ QString escapeText(const QString &t, QChar before, QChar after)
                     int k = u.startsWith(u"www.", Qt::CaseInsensitive) ? u.indexOf(u'.') : u.indexOf(u':');
                     if (k < 0)
                         k = 1;
-                    o += u.left(k) + u'\\' + u.mid(k);
-                    i += len - 1;
+                    // The rest is ordinary text again and is escaped as such.
+                    o += u.left(k) + u'\\' + u[k];
+                    i += k;
                     break;
                 }
             }
@@ -412,12 +414,21 @@ QString codeSpan(const QString &text)
 
 QString linkDest(const QString &href)
 {
-    if (href.contains(u' ') || href.contains(u'(') || href.contains(u')') || href.contains(u'<')) {
-        QString h = href;
-        h.replace(u'>', QStringLiteral("%3E"));
-        return u'<' + h + u'>';
+    const bool bracket = std::any_of(href.cbegin(), href.cend(), [](QChar c) {
+        return c.isSpace() || c.unicode() < 0x20 || c == u'(' || c == u')' || c == u'<';
+    });
+    QString out;
+    for (qsizetype i = 0; i < href.size(); ++i) {
+        const QChar c = href[i];
+        // A backslash that would escape what follows (or the closing ">") stays one.
+        if ((c == u'\\' && (i + 1 == href.size() || isAsciiPunct(href[i + 1])))
+            || (bracket && (c == u'<' || c == u'>')))
+            out += u'\\';
+        out += c;
     }
-    return href;
+    if (bracket)
+        return u'<' + out + u'>';
+    return out;
 }
 
 void appendRun(QList<Run> &runs, const Run &r)
@@ -481,10 +492,66 @@ QList<QList<Run>> splitLines(const QList<Run> &runs)
     return parts;
 }
 
+bool isDelimiterRow(QStringView line, QList<int> *align);
+
+// Markdown has no escape for a space. Where leading whitespace would be
+// lost or would change a line's meaning, a no-break space (which looks the
+// same) stands in front: it replaces a space, or goes before a tab, where the
+// reader drops it again (see dropLead()).
+QStringView dropLead(QStringView s)
+{
+    int i = 0;
+    while (i < s.size() && s[i] == QChar(0x00A0))
+        ++i;
+    return i > 0 && i < s.size() && s[i] == u'\t' ? s.mid(1) : s;
+}
+
+// Keeps text that starts with no-break spaces and a tab as it is.
+QString protectLead(const QString &s)
+{
+    return dropLead(s).size() != s.size() ? QChar(0x00A0) + s : s;
+}
+
+QString keepLeadingSpace(const QString &s)
+{
+    if (s.startsWith(u'\t'))
+        return QChar(0x00A0) + s;
+    QString r = s;
+    if (r.startsWith(u' '))
+        r[0] = QChar(0x00A0);
+    return protectLead(r);
+}
+
+// Escapes the given characters of serialized Markdown outside code spans.
+QString escapeOutsideCode(const QString &line, QStringView chars)
+{
+    QString out;
+    for (int i = 0; i < line.size(); ++i) {
+        const QChar c = line[i];
+        if (c == u'\\' && i + 1 < line.size()) {
+            out += c;
+            out += line[++i];
+        } else if (c == u'`') {
+            int k = i;
+            while (k < line.size() && line[k] == u'`')
+                ++k;
+            const int e = findCodeSpanEnd(line, k, k - i);
+            const int stop = e >= 0 ? e + (k - i) : k;
+            out += QStringView(line).mid(i, stop - i);
+            i = stop - 1;
+        } else {
+            if (chars.contains(c))
+                out += u'\\';
+            out += c;
+        }
+    }
+    return out;
+}
+
 QString escapeLineStart(const QString &line)
 {
     int i = 0;
-    while (i < line.size() && (line[i] == u' ' || line[i] == u'\t'))
+    while (i < line.size() && (line[i] == u' ' || line[i] == u'\t' || line[i] == QChar(0x00A0)))
         ++i;
     const QStringView c = QStringView(line).mid(i);
     if (c.isEmpty() || c[0] == u'\\')
@@ -505,6 +572,10 @@ QString escapeLineStart(const QString &line)
             need = true;
         }
     }
+    // "| --- | --- |" under a line would turn that line into a table header.
+    QList<int> align;
+    if (!need && at == i && (c[0] == u'|' || c[0] == u'-' || c[0] == u':'))
+        need = isDelimiterRow(c, &align);
     if (!need)
         return line;
     QString r = line;
@@ -540,6 +611,37 @@ QStringList splitTableRow(QStringView line)
 }
 
 // "| --- | :---: | ---: |" under a header: the alignment of each column.
+// Whether s has a "|" outside escapes and code spans.
+bool hasUnescapedPipe(QStringView s)
+{
+    for (int i = 0; i < s.size(); ++i) {
+        if (s[i] == u'\\') {
+            ++i;
+        } else if (s[i] == u'`') {
+            int k = i;
+            while (k < s.size() && s[k] == u'`')
+                ++k;
+            const int e = findCodeSpanEnd(s, k, k - i);
+            i = (e >= 0 ? e + (k - i) : k) - 1;
+        } else if (s[i] == u'|') {
+            return true;
+        }
+    }
+    return false;
+}
+
+// A line that begins a list item, heading, code fence or rule (it ends a table).
+bool startsBlock(QStringView content)
+{
+    bool ordered;
+    int number, markerLen, ts;
+    QChar fc;
+    int fl;
+    QString info;
+    return listMarker(content, &ordered, &number, &markerLen) || atxHeading(content, &ts) > 0
+        || fenceOpen(content, &fc, &fl, &info) || isRuleLine(content);
+}
+
 bool isDelimiterRow(QStringView line, QList<int> *align)
 {
     if (!line.contains(u'|') || !line.contains(u'-'))
@@ -599,7 +701,9 @@ void appendFragment(QList<Run> &runs, const QTextFragment &fr, bool boldAllowed)
     int flags = 0;
     if (isCodeFormat(cf))
         flags |= Code;
-    if (boldAllowed && cf.fontWeight() >= QFont::DemiBold)
+    // In headings and header cells everything is bold; only text that was
+    // **marked** keeps its markers.
+    if (boldAllowed ? cf.fontWeight() >= QFont::DemiBold : cf.boolProperty(BoldProp))
         flags |= Bold;
     if (cf.fontItalic())
         flags |= Italic;
@@ -888,7 +992,8 @@ int matchUrlAt(QStringView s, int pos)
     int e = pre, par = 0;
     while (e < r.size()) {
         const QChar c = r[e];
-        if (c.isSpace() || c == u'<' || c == u'>' || c == u'"' || c == u'`')
+        // A backslash ends it too: escapes written after a URL stay escapes.
+        if (c.isSpace() || c == u'<' || c == u'>' || c == u'"' || c == u'`' || c == u'\\')
             break;
         if (c == u'(') {
             ++par;
@@ -1100,9 +1205,60 @@ static QList<Run> parseInlineImpl(QStringView s, bool images)
     return runs;
 }
 
+static QString renderInline(const QList<Run> &runs);
+
+// Markdown cannot say everything the editor can (emphasis markers that touch
+// each other merge, for one). What is written is read back and compared; when
+// it would not come back the same, emphasis is dropped where it is ambiguous,
+// then everywhere: formatting may go, the text never does.
 QString serializeInline(const QList<Run> &input)
 {
     const QList<Run> runs = normalizeRuns(input);
+    QString out = renderInline(runs);
+    static const QString special = QStringLiteral("*_~`[]<>!\\&|");
+    const bool plain = std::all_of(runs.cbegin(), runs.cend(), [](const Run &r) { return !r.flags && r.href.isEmpty(); });
+    if (plain && std::none_of(out.cbegin(), out.cend(), [](QChar c) { return special.contains(c); }))
+        return out;
+    auto comesBack = [&runs](const QString &md, const QList<Run> &expected) {
+        return normalizeRuns(parseInline(md)) == expected;
+    };
+    if (comesBack(out, runs))
+        return out;
+    QList<Run> simpler = runs;
+    for (Run &r : simpler)
+        if (std::none_of(r.text.cbegin(), r.text.cend(), [](QChar c) { return c.isLetterOrNumber(); }))
+            r.flags &= ~EmphasisMask;
+    simpler = normalizeRuns(simpler);
+    out = renderInline(simpler);
+    if (comesBack(out, simpler))
+        return out;
+    for (Run &r : simpler)
+        r.flags &= ~EmphasisMask;
+    simpler = normalizeRuns(simpler);
+    out = renderInline(simpler);
+    if (comesBack(out, simpler))
+        return out;
+    // Plain text, keeping the images.
+    QList<Run> flat;
+    for (const Run &r : runs) {
+        if (r.flags & Image)
+            flat.append({r.text, Image, r.href});
+        else if (!flat.isEmpty() && !(flat.last().flags & Image))
+            flat.last().text += r.text;
+        else
+            flat.append({r.text});
+    }
+    out = renderInline(flat);
+    if (comesBack(out, normalizeRuns(flat)))
+        return out;
+    QString text;
+    for (const Run &r : runs)
+        text += (r.flags & Image) ? QString() : r.text;
+    return renderInline({{text}});
+}
+
+static QString renderInline(const QList<Run> &runs)
+{
 
     struct Seg {
         int first, last; // inclusive run indices
@@ -1118,6 +1274,7 @@ QString serializeInline(const QList<Run> &input)
     }
 
     QString out;
+    QList<std::pair<int, int>> bare; // bare URLs written: position, length
     QVarLengthArray<int, 3> stack;
     auto closeTo = [&](int keep) {
         while (stack.size() > keep) {
@@ -1125,11 +1282,15 @@ QString serializeInline(const QList<Run> &input)
             stack.removeLast();
         }
     };
+    auto wantedOf = [&](const Seg &sg) {
+        int w = EmphasisMask;
+        for (int k = sg.first; k <= sg.last; ++k)
+            w &= runs[k].flags;
+        return w;
+    };
     for (int si = 0; si < segs.size(); ++si) {
         const Seg &sg = segs[si];
-        int wanted = EmphasisMask;
-        for (int k = sg.first; k <= sg.last; ++k)
-            wanted &= runs[k].flags;
+        const int wanted = wantedOf(sg);
         int keep = 0;
         while (keep < stack.size() && (wanted & stack[keep]))
             ++keep;
@@ -1141,8 +1302,22 @@ QString serializeInline(const QList<Run> &input)
             }
         }
         const QChar before = out.isEmpty() ? QChar(u' ') : out.back();
+        // What really follows this segment: a marker closed or opened before
+        // the next one, or the next one's first character.
         QChar after = u' ';
-        if (si + 1 < segs.size()) {
+        const int nextWanted = si + 1 < segs.size() ? wantedOf(segs[si + 1]) : 0;
+        int nextKeep = 0;
+        while (nextKeep < stack.size() && (nextWanted & stack[nextKeep]))
+            ++nextKeep;
+        int opened = 0;
+        for (int f : {int(Strike), int(Bold), int(Italic)})
+            if ((nextWanted & f) && !stack.contains(f) && !opened)
+                opened = f;
+        if (nextKeep < stack.size())
+            after = QLatin1Char(markerFor(stack.last())[0]);
+        else if (opened)
+            after = QLatin1Char(markerFor(opened)[0]);
+        else if (si + 1 < segs.size()) {
             const Run &nr = runs[segs[si + 1].first];
             if (nr.flags & Image)
                 after = u'!';
@@ -1152,12 +1327,9 @@ QString serializeInline(const QList<Run> &input)
                 after = nr.text.front();
         }
         if (runs[sg.first].flags & Image) {
-            QString alt;
-            for (QChar ch : runs[sg.first].text) {
-                if (ch == u'\\' || ch == u'[' || ch == u']')
-                    alt += u'\\';
-                alt += ch;
-            }
+            // The alt text is read back as Markdown: escape it like any
+            // text, and every bracket so none ends it early.
+            const QString alt = escapeOutsideCode(serializeInline({{runs[sg.first].text}}), u"[]");
             out += QStringLiteral("![") + alt + QStringLiteral("](") + linkDest(sg.href) + u')';
         } else if (!sg.href.isEmpty()) {
             QList<Run> inner;
@@ -1171,10 +1343,11 @@ QString serializeInline(const QList<Run> &input)
                 plain += r.text;
                 inner.append(r);
             }
-            if (!styled && isBareUrl(plain) && hrefFor(plain) == sg.href && before != u'\\')
+            if (!styled && isBareUrl(plain) && hrefFor(plain) == sg.href && before != u'\\' && !plain.contains(u'|')) {
+                bare.append({int(out.size()), int(plain.size())});
                 out += plain;
-            else
-                out += u'[' + serializeInline(inner) + QStringLiteral("](") + linkDest(sg.href) + u')';
+            } else
+                out += u'[' + escapeOutsideCode(serializeInline(inner), u"[]") + QStringLiteral("](") + linkDest(sg.href) + u')';
         } else {
             const Run &r = runs[sg.first];
             if (r.flags & Code)
@@ -1186,11 +1359,32 @@ QString serializeInline(const QList<Run> &input)
         }
     }
     closeTo(0);
+    // A bare URL must read back as exactly itself: what follows it (an escaped
+    // character, an emphasis marker) or a letter before it can change where
+    // it ends or whether it is one. Those are written as <url> instead.
+    for (int k = int(bare.size()) - 1; k >= 0; --k) {
+        const auto [pos, len] = bare[k];
+        const bool joined = pos > 0 && out[pos - 1].isLetterOrNumber();
+        if (joined || matchUrlAt(out, pos) != len) {
+            out.insert(pos + len, u'>');
+            out.insert(pos, u'<');
+        }
+    }
     return out;
 }
 
-QList<Block> parse(QStringView text)
+QList<Block> parse(QStringView input)
 {
+    // Old Mac line ends ("\r" alone) and paragraph separators end lines too.
+    QString normalized;
+    if (input.contains(u'\r') || input.contains(QChar::ParagraphSeparator)) {
+        normalized = input.toString();
+        normalized.replace(QStringLiteral("\r\n"), QStringLiteral("\n"));
+        normalized.replace(u'\r', u'\n');
+        normalized.replace(QChar::ParagraphSeparator, u'\n');
+        input = normalized;
+    }
+    const QStringView text = input;
     QList<Block> out;
     struct Ctx {
         int markerCol, contentCol, level;
@@ -1199,7 +1393,7 @@ QList<Block> parse(QStringView text)
     bool inCode = false, codeEmitted = false, lastWasList = false;
     int tableCols = 0; // columns of the table being read, 0 = none
     QChar fenceCh;
-    int fenceLen = 0, fenceIndent = 0;
+    int fenceLen = 0, fenceIndent = 0, fenceQuote = 0;
     QString lang;
 
     qsizetype pos = 0;
@@ -1213,6 +1407,9 @@ QList<Block> parse(QStringView text)
         int q = 0;
         QStringView rest = line;
         for (;;) {
+            // Inside a fence only its own quote markers are taken off.
+            if (inCode && q == fenceQuote)
+                break;
             int k = 0;
             while (k < rest.size() && k < 3 && rest[k] == u' ')
                 ++k;
@@ -1230,6 +1427,17 @@ QList<Block> parse(QStringView text)
         const int col = leadingColumns(rest, &chars);
         const QStringView content = rest.mid(chars);
 
+        // Leaving the quote a fence was opened in ends the code block.
+        if (inCode && q != fenceQuote) {
+            if (!codeEmitted) {
+                Block b;
+                b.kind = Block::CodeLine;
+                b.quote = fenceQuote;
+                b.lang = lang;
+                out.append(b);
+            }
+            inCode = false;
+        }
         if (inCode) {
             if (col < 4 && fenceClose(content, fenceCh, fenceLen)) {
                 if (!codeEmitted) {
@@ -1264,7 +1472,7 @@ QList<Block> parse(QStringView text)
             tableCols = 0;
         } else {
             bool handled = false;
-            if (tableCols > 0 && q == 0 && content.contains(u'|')) {
+            if (tableCols > 0 && q == 0 && hasUnescapedPipe(content) && !startsBlock(content)) {
                 Block b;
                 b.kind = Block::TableRow;
                 QStringList cells = splitTableRow(content);
@@ -1276,7 +1484,8 @@ QList<Block> parse(QStringView text)
             } else {
                 tableCols = 0;
             }
-            if (!handled && q == 0 && col < 4 && content.contains(u'|') && !last) {
+            const bool continues = lastWasList && !stack.isEmpty() && col >= stack.last().contentCol;
+            if (!handled && q == 0 && col < 4 && !continues && hasUnescapedPipe(content) && !startsBlock(content) && !last) {
                 // A header line followed by "| --- | --- |" starts a table.
                 const qsizetype nl2 = text.indexOf(u'\n', nl + 1);
                 QStringView next = nl2 < 0 ? text.mid(nl + 1) : text.mid(nl + 1, nl2 - nl - 1);
@@ -1284,7 +1493,9 @@ QList<Block> parse(QStringView text)
                     next.chop(1);
                 QList<int> align;
                 const QStringList head = splitTableRow(content);
-                if (isDelimiterRow(next, &align) && align.size() == head.size()) {
+                int nc;
+                leadingColumns(next, &nc);
+                if (isDelimiterRow(next, &align) && align.size() == head.size() && !startsBlock(next.mid(nc))) {
                     Block b;
                     b.kind = Block::TableRow;
                     b.header = true;
@@ -1310,6 +1521,7 @@ QList<Block> parse(QStringView text)
                     fenceCh = fc;
                     fenceLen = fl;
                     fenceIndent = col;
+                    fenceQuote = q;
                     codeEmitted = false;
                     lang = info;
                     stack.clear();
@@ -1325,17 +1537,21 @@ QList<Block> parse(QStringView text)
                     handled = true;
                 } else if (const int h = atxHeading(content, &ts)) {
                     QStringView t = content.mid(ts);
-                    while (!t.isEmpty() && t.back().isSpace())
+                    while (!t.isEmpty() && (t.back() == u' ' || t.back() == u'\t'))
                         t.chop(1);
                     if (t.endsWith(u'#')) {
                         int j = int(t.size());
                         while (j > 0 && t[j - 1] == u'#')
                             --j;
-                        if (j == 0)
+                        if (j == 0) {
                             t = {};
-                        else if (t[j - 1] == u' ')
-                            t = t.left(j).trimmed();
+                        } else if (t[j - 1] == u' ') {
+                            t = t.left(j);
+                            while (!t.isEmpty() && t.back() == u' ')
+                                t.chop(1);
+                        }
                     }
+                    t = dropLead(t);
                     Block b;
                     b.kind = Block::Heading;
                     b.heading = h;
@@ -1383,7 +1599,7 @@ QList<Block> parse(QStringView text)
                 lastWasList = true;
                 handled = true;
             }
-            if (!handled && lastWasList && !stack.isEmpty() && col >= stack.last().contentCol) {
+            if (!handled && lastWasList && !stack.isEmpty() && col >= stack.last().contentCol && out.last().quote == q) {
                 Block &prev = out.last();
                 prev.runs.append({QString(QChar::LineSeparator)});
                 prev.runs += parseInline(content);
@@ -1392,7 +1608,7 @@ QList<Block> parse(QStringView text)
             if (!handled) {
                 Block b;
                 b.quote = q;
-                b.runs = parseInline(rest);
+                b.runs = parseInline(dropLead(rest));
                 out.append(b);
                 stack.clear();
                 lastWasList = false;
@@ -1406,6 +1622,7 @@ QList<Block> parse(QStringView text)
     if (inCode && !codeEmitted) {
         Block b;
         b.kind = Block::CodeLine;
+        b.quote = fenceQuote;
         b.lang = lang;
         out.append(b);
     }
@@ -1416,6 +1633,7 @@ QString serialize(const QList<Block> &blocks)
 {
     QStringList lines;
     QVarLengthArray<QPair<int, int>, 8> st; // (level, content width)
+    int listContentCol = 0;                  // where the last list item's text starts
     for (int i = 0; i < blocks.size(); ++i) {
         const Block &b = blocks[i];
         const QString qp = b.quote > 0 ? QStringLiteral("> ").repeated(b.quote) : QString();
@@ -1432,16 +1650,19 @@ QString serialize(const QList<Block> &blocks)
                 code += t.split(u'\n');
                 ++j;
             }
-            QString fence = QStringLiteral("```");
+            // A backtick fence cannot carry backticks in its language: "~~~" then.
+            const QChar fc = b.lang.contains(u'`') ? u'~' : u'`';
+            QString fence(3, fc);
             for (;;) {
                 bool clash = false;
                 for (const QString &l : code)
                     clash |= l.trimmed().startsWith(fence);
                 if (!clash)
                     break;
-                fence += u'`';
+                fence += fc;
             }
-            lines << qp + fence + b.lang;
+            // "~~~" + "~x" would read as a longer fence.
+            lines << qp + fence + (b.lang.startsWith(fc) ? QStringLiteral(" ") : QString()) + b.lang;
             for (const QString &l : code)
                 lines << qp + l;
             lines << qp + fence;
@@ -1460,11 +1681,20 @@ QString serialize(const QList<Block> &blocks)
             }
             QString t = serializeInline(runs);
             if (t.endsWith(u'#')) {
+                // Only "#"s after a space (or alone) close a heading; elsewhere,
+                // as at the end of a URL, they are text and stay unescaped.
                 int j = int(t.size());
                 while (j > 0 && t[j - 1] == u'#')
                     --j;
-                t.insert(j, u'\\');
+                if (j == 0 || t[j - 1] == u' ')
+                    t.insert(j, u'\\');
             }
+            // Spaces around a heading's text are not read back: keep them.
+            if (t.endsWith(u' '))
+                t[t.size() - 1] = QChar(0x00A0);
+            else if (t.endsWith(u'\t'))
+                t += QStringLiteral(" #");
+            t = keepLeadingSpace(t);
             lines << qp + QString(b.heading, u'#') + (t.isEmpty() ? QString() : u' ' + t);
             break;
         }
@@ -1477,7 +1707,9 @@ QString serialize(const QList<Block> &blocks)
             const QString marker = b.ordered ? QString::number(b.number) + u'.' : QStringLiteral("-");
             const QString task = b.task < 0 ? QString() : (b.task ? QStringLiteral("[x] ") : QStringLiteral("[ ] "));
             const QList<QList<Run>> parts = splitLines(b.runs);
-            QString first = task + serializeInline(parts[0]);
+            // "- ---" would be a rule and "- # a" a heading: the text after the
+            // marker is escaped like the start of a line.
+            QString first = task.isEmpty() ? escapeLineStart(serializeInline(parts[0])) : task + serializeInline(parts[0]);
             QString line = qp + QString(indent, u' ') + marker;
             if (!first.isEmpty())
                 line += u' ' + first;
@@ -1486,12 +1718,34 @@ QString serialize(const QList<Block> &blocks)
             for (int k = 1; k < parts.size(); ++k)
                 lines << qp + QString(cont, u' ') + escapeLineStart(serializeInline(parts[k]));
             st.append({b.level, int(marker.size()) + 1});
+            listContentCol = cont;
             break;
         }
-        case Block::Paragraph:
-            for (const QList<Run> &part : splitLines(b.runs))
-                lines << qp + escapeLineStart(serializeInline(part));
+        case Block::Paragraph: {
+            // Right under a list item, a line indented as far as the item's
+            // text would join the item. Markdown has no escape for a space,
+            // so the first one becomes a no-break space, which looks the same.
+            const Block *prev = i > 0 ? &blocks[i - 1] : nullptr;
+            const int contentCol = prev && prev->kind == Block::ListItem && prev->quote == b.quote ? listContentCol : -1;
+            const bool afterTable = prev && prev->kind == Block::TableRow && prev->quote == b.quote;
+            bool first = true;
+            for (const QList<Run> &part : splitLines(b.runs)) {
+                QString line = escapeLineStart(serializeInline(part));
+                // A line with a "|" right under a table would be another row.
+                if (first && afterTable)
+                    line = escapeOutsideCode(line, u"|");
+                int chars;
+                // A line of only spaces would read back empty.
+                const bool blank = !line.isEmpty() && leadingColumns(line, &chars) >= 0 && chars == line.size();
+                if (blank || (first && contentCol >= 0 && !line.isEmpty() && leadingColumns(line, &chars) >= contentCol))
+                    line = keepLeadingSpace(line);
+                else
+                    line = protectLead(line);
+                first = false;
+                lines << qp + line;
+            }
             break;
+        }
         case Block::TableRow: {
             // The rows up to the next header, padded so the pipes line up.
             int j = i;
@@ -1506,6 +1760,16 @@ QString serialize(const QList<Block> &blocks)
                 ++j;
             }
             cols = qMax(cols, 1);
+            // A header of "-" cells would itself read as the "| --- |" line.
+            QList<int> dummy;
+            if (isDelimiterRow(rows[0].join(u'|'), &dummy)) {
+                for (QString &c : rows[0]) {
+                    if (!c.isEmpty()) {
+                        c.prepend(u'\\');
+                        break;
+                    }
+                }
+            }
             QList<int> width(cols, 3);
             for (QStringList &r : rows) {
                 while (r.size() < cols)
@@ -1572,13 +1836,15 @@ int bulletStyleForLevel(int level)
 
 int listStart(const QTextList *list)
 {
-#if QT_VERSION >= QT_VERSION_CHECK(6, 6, 0)
     const QTextListFormat f = list->format();
-    return f.hasProperty(QTextFormat::ListStart) ? f.start() : 1;
-#else
-    Q_UNUSED(list);
-    return 1;
-#endif
+    return f.hasProperty(kListStartProp) ? f.intProperty(kListStartProp) : 1;
+}
+
+void setListStart(QTextListFormat &f, int number)
+{
+    // Set by id: Qt 6.6 names it and draws it; older Qt still keeps it, so
+    // the number survives saving there too.
+    f.setProperty(kListStartProp, number);
 }
 
 QTextList *adjacentList(const QTextBlock &from, int level, bool ordered, bool forward)
@@ -1632,8 +1898,10 @@ QTextCharFormat linkCharFormat(const QString &href)
 QTextCharFormat runFormat(const Run &run, const QTextCharFormat &base, const Style &style)
 {
     QTextCharFormat f = base;
-    if (run.flags & Bold)
+    if (run.flags & Bold) {
         f.setFontWeight(QFont::Bold);
+        f.setProperty(BoldProp, true);
+    }
     if (run.flags & Italic)
         f.setFontItalic(true);
     if (run.flags & Strike)
@@ -1920,10 +2188,8 @@ void build(QTextCursor &c, const QList<Block> &blocks, const Style &style, bool 
                     QTextListFormat lf;
                     lf.setStyle(QTextListFormat::Style(b.ordered ? int(QTextListFormat::ListDecimal) : bulletStyleForLevel(L)));
                     lf.setIndent(L);
-#if QT_VERSION >= QT_VERSION_CHECK(6, 6, 0)
                     if (b.ordered && b.number != 1)
-                        lf.setStart(b.number);
-#endif
+                        setListStart(lf, b.number);
                     lst = c.createList(lf);
                 }
             }
