@@ -7,6 +7,7 @@
 #include <QSet>
 #include <QStringList>
 #include <memory>
+#include <thread>
 #include <vector>
 
 class QTextBlock;
@@ -53,4 +54,5 @@ private:
     mutable QHash<QString, bool> m_cache;
     bool m_ready = false;
     int m_generation = 0;
+    std::thread m_loader;   // joined before the next load and when quitting
 };

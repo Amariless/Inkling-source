@@ -23,6 +23,8 @@
 #include <QJsonDocument>
 #include <QLocalServer>
 #include <QLocalSocket>
+#include <QLockFile>
+#include <QThread>
 #include "dialogs.h"
 #include "framedialog.h"
 #include <QMouseEvent>
@@ -103,6 +105,7 @@ App::App(int &argc, char **argv)
 App::~App()
 {
     delete m_server;
+    delete m_instanceLock;
 }
 
 bool App::start(const QStringList &files, bool newWindowRequested, bool restoring)
@@ -114,6 +117,28 @@ bool App::start(const QStringList &files, bool newWindowRequested, bool restorin
             return false; // already running
     } else if (forwardToRunningInstance(files, newWindowRequested)) {
         return false;
+    }
+    // Two copies started at once (several files opened together) must not
+    // both run on the same notes: the first takes this lock, the second
+    // waits for it to listen and hands its files over.
+    QDir().mkpath(Settings::dataDir());
+    m_instanceLock = new QLockFile(Settings::dataDir() + QStringLiteral("/instance.lock"));
+    m_instanceLock->setStaleLockTime(0); // held for the whole run; a crashed holder is detected by its process
+    if (!m_instanceLock->tryLock(0)) {
+        if (restoring)
+            return false;
+        QElapsedTimer waited;
+        waited.start();
+        bool mine = false;
+        while (!mine && waited.elapsed() < 10000) {
+            QThread::msleep(100);
+            if (forwardToRunningInstance(files, newWindowRequested))
+                return false;
+            mine = m_instanceLock->tryLock(0);
+        }
+        if (!mine)
+            qWarning("Inkling: another copy holds %s but does not answer; starting anyway",
+                     qPrintable(QDir::toNativeSeparators(m_instanceLock->fileName())));
     }
 
     cfg().load();

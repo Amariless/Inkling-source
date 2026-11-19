@@ -17,6 +17,7 @@ class MainWindow;
 class PreferencesDialog;
 class QFileSystemWatcher;
 class QLocalServer;
+class QLockFile;
 class Updates;
 class Session;
 
@@ -103,6 +104,7 @@ private:
     QHash<QString, Document *> m_docs;
     QFileSystemWatcher *m_watcher = nullptr;
     QLocalServer *m_server = nullptr;
+    QLockFile *m_instanceLock = nullptr;   // held while this is the running instance
     Updates *m_updates = nullptr;
     QPointer<PreferencesDialog> m_prefs;
     Settings m_applied;

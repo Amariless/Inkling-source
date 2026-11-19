@@ -43,8 +43,22 @@ SpellChecker *SpellChecker::instance()
     return s;
 }
 
-SpellChecker::SpellChecker() = default;
-SpellChecker::~SpellChecker() = default;
+SpellChecker::SpellChecker()
+{
+    // Never leave a loader running while the program ends.
+    if (QCoreApplication *app = QCoreApplication::instance())
+        connect(app, &QCoreApplication::aboutToQuit, this, [this] {
+            ++m_generation;
+            if (m_loader.joinable())
+                m_loader.join();
+        });
+}
+
+SpellChecker::~SpellChecker()
+{
+    if (m_loader.joinable())
+        m_loader.join();
+}
 
 bool SpellChecker::compiledIn()
 {
@@ -140,7 +154,9 @@ void SpellChecker::setLanguages(const QStringList &langs)
         Q_EMIT dictionariesChanged();
         return;
     }
-    std::thread([this, files, gen] {
+    if (m_loader.joinable())
+        m_loader.join();
+    m_loader = std::thread([this, files, gen] {
         auto loaded = std::make_shared<std::vector<std::unique_ptr<Dict>>>();
         for (const auto &f : files) {
             auto d = std::make_unique<Dict>();
@@ -156,7 +172,7 @@ void SpellChecker::setLanguages(const QStringList &langs)
             m_ready = !m_dicts.empty();
             Q_EMIT dictionariesChanged();
         }, Qt::QueuedConnection);
-    }).detach();
+    });
 #else
     Q_UNUSED(gen);
 #endif
