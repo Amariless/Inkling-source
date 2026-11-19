@@ -35,6 +35,10 @@
 #include <QAbstractTextDocumentLayout>
 #include <QTextBlock>
 
+#ifdef Q_OS_UNIX
+#include <unistd.h>
+#endif
+
 static QString readFile(const QString &path)
 {
     QFile f(path);
@@ -451,6 +455,10 @@ private Q_SLOTS:
 
     void warnsWhenNotesCannotBeWritten()
     {
+#ifdef Q_OS_UNIX
+        if (::geteuid() == 0)
+            QSKIP("root writes into read-only folders");
+#endif
         MainWindow *w = win();
         auto *bar = w->findChild<QLabel *>(QStringLiteral("Banner"));
         QVERIFY(bar);

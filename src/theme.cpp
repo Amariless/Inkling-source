@@ -64,8 +64,12 @@ QColor systemAccent()
     // Read once, before the first apply() replaces the application palette.
     static const QColor c = [] {
         const QPalette p = QGuiApplication::palette();
+#if QT_VERSION >= QT_VERSION_CHECK(6, 6, 0)
         const QColor a = p.color(QPalette::Accent);
-        return a.isValid() ? a : p.color(QPalette::Highlight);
+        if (a.isValid())
+            return a;
+#endif
+        return p.color(QPalette::Highlight);
     }();
     return c;
 }
@@ -105,7 +109,9 @@ void apply(const Theme &t, int uiFontSize)
         p.setColor(g, QPalette::Mid, t.border);
         p.setColor(g, QPalette::Dark, mix(t.border, t.text, 0.25));
         p.setColor(g, QPalette::Shadow, QColor(0, 0, 0, 80));
+#if QT_VERSION >= QT_VERSION_CHECK(6, 6, 0)
         p.setColor(g, QPalette::Accent, t.accent);
+#endif
     }
     for (QPalette::ColorRole r : {QPalette::WindowText, QPalette::Text, QPalette::ButtonText})
         p.setColor(QPalette::Disabled, r, t.muted);

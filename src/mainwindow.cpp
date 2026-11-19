@@ -34,6 +34,7 @@
 #include <QImageReader>
 #include <QMimeDatabase>
 #include <QSaveFile>
+#include <QStringDecoder>
 #include <QFileInfo>
 #include <QJsonArray>
 #include <QAbstractButton>
