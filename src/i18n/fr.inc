@@ -423,3 +423,5 @@
     {"Export as HTML", "Exporter en HTML"},
     {"Web page (*.html *.htm)", "Page web (*.html *.htm)"},
     {"Could not write %1.", "Impossible d'écrire %1."},
+    {"Earlier tabs", "Onglets précédents"},
+    {"More tabs", "Plus d'onglets"},

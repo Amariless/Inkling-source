@@ -423,3 +423,5 @@
     {"Export as HTML", "Exportar como HTML"},
     {"Web page (*.html *.htm)", "Página da web (*.html *.htm)"},
     {"Could not write %1.", "Não foi possível gravar %1."},
+    {"Earlier tabs", "Abas anteriores"},
+    {"More tabs", "Mais abas"},
