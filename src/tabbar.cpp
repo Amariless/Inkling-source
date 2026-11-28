@@ -4,10 +4,12 @@
 #include "settings.h"
 #include "theme.h"
 
+#include <QAbstractButton>
 #include <QApplication>
 #include <QMouseEvent>
 #include <QPainter>
 #include <QPainterPath>
+#include <QVariantAnimation>
 
 #include <algorithm>
 #include <climits>
@@ -26,7 +28,8 @@ TabBar::TabBar(QWidget *parent)
     setMovable(false);
     setDocumentMode(true);
     setElideMode(Qt::ElideRight);
-    setUsesScrollButtons(true);
+    // TabStrip scrolls the whole bar; the bar itself never does.
+    setUsesScrollButtons(false);
     setMouseTracking(true);
     setFocusPolicy(Qt::NoFocus);
     setSizePolicy(QSizePolicy::Preferred, QSizePolicy::Fixed);
@@ -110,6 +113,25 @@ void TabBar::relayout()
 {
     setElideMode(elideMode()); // makes QTabBar ask for the sizes again
     updateGeometry();
+    Q_EMIT widthsChanged();
+}
+
+void TabBar::tabInserted(int index)
+{
+    QTabBar::tabInserted(index);
+    Q_EMIT widthsChanged();
+}
+
+void TabBar::tabRemoved(int index)
+{
+    QTabBar::tabRemoved(index);
+    Q_EMIT widthsChanged();
+}
+
+void TabBar::tabLayoutChange()
+{
+    QTabBar::tabLayoutChange();
+    Q_EMIT widthsChanged();
 }
 
 void TabBar::freezeWidths()
@@ -382,9 +404,250 @@ void TabBar::contextMenuEvent(QContextMenuEvent *e)
 
 void TabBar::wheelEvent(QWheelEvent *e)
 {
-    // Wheel scrolls through tabs only when they overflow the strip.
-    if (count() > 0 && tabRect(count() - 1).right() > width())
-        QTabBar::wheelEvent(e);
-    else
+    // The strip around scrolls; the wheel never switches tabs.
+    e->ignore();
+}
+
+// --- TabStrip -------------------------------------------------------------------
+
+namespace {
+
+constexpr int kEdge = 44;   // faded part of an edge with hidden tabs
+constexpr int kEdgeButton = 26;
+
+class EdgeButton : public QAbstractButton
+{
+public:
+    EdgeButton(bool left, QWidget *parent)
+        : QAbstractButton(parent)
+        , m_leftSide(left)
+    {
+        setFocusPolicy(Qt::NoFocus);
+        setCursor(Qt::PointingHandCursor);
+        setAutoRepeat(true);
+        setAutoRepeatDelay(400);
+        setAutoRepeatInterval(140);
+        setAttribute(Qt::WA_Hover);
+    }
+
+protected:
+    void paintEvent(QPaintEvent *) override
+    {
+        const Theme &t = theme::current();
+        QPainter p(this);
+        p.setRenderHint(QPainter::Antialiasing);
+        // Fade the tabs out towards the edge, then a round button on it.
+        QLinearGradient g(m_leftSide ? QPointF(width(), 0) : QPointF(0, 0), m_leftSide ? QPointF(0, 0) : QPointF(width(), 0));
+        QColor clear = t.chrome;
+        clear.setAlpha(0);
+        g.setColorAt(0, clear);
+        g.setColorAt(0.55, t.chrome);
+        g.setColorAt(1, t.chrome);
+        p.fillRect(rect(), g);
+
+        const qreal cy = 6 + (height() - 6) / 2.0; // middle of the tabs' bodies
+        const qreal cx = m_leftSide ? 4 + kEdgeButton / 2.0 : width() - 4 - kEdgeButton / 2.0;
+        const QRectF circle(cx - kEdgeButton / 2.0, cy - kEdgeButton / 2.0, kEdgeButton, kEdgeButton);
+        p.setPen(QPen(t.border, 1));
+        p.setBrush(isDown() ? t.hover().darker(110) : underMouse() ? t.hover() : t.surface);
+        p.drawEllipse(circle.adjusted(0.5, 0.5, -0.5, -0.5));
+        icons::paint(&p, m_leftSide ? Icon::ChevronLeft : Icon::ChevronRight, circle.adjusted(5, 5, -5, -5), t.text);
+    }
+
+private:
+    bool m_leftSide;
+};
+
+} // namespace
+
+TabStrip::TabStrip(QWidget *parent)
+    : QWidget(parent)
+    , m_bar(new TabBar(this))
+    , m_left(new EdgeButton(true, this))
+    , m_right(new EdgeButton(false, this))
+    , m_anim(new QVariantAnimation(this))
+{
+    setSizePolicy(QSizePolicy::Preferred, QSizePolicy::Fixed);
+    m_bar->installEventFilter(this);
+    m_left->hide();
+    m_right->hide();
+    m_left->setToolTip(tr("Earlier tabs"));
+    m_right->setToolTip(tr("More tabs"));
+    const auto page = [this] { return qMax(120, width() * 2 / 3); };
+    connect(m_left, &QAbstractButton::clicked, this, [this, page] { scrollBy(-page()); });
+    connect(m_right, &QAbstractButton::clicked, this, [this, page] { scrollBy(page()); });
+
+    m_anim->setDuration(180);
+    m_anim->setEasingCurve(QEasingCurve::OutCubic);
+    connect(m_anim, &QVariantAnimation::valueChanged, this, [this](const QVariant &v) { setOffset(v.toInt()); });
+
+    // The bar finishes laying out a new tab later; show it once it has.
+    connect(m_bar, &QTabBar::currentChanged, this, [this](int i) {
+        QTimer::singleShot(0, this, [this, i] { ensureVisible(i, isVisible()); });
+    });
+
+    // The strip's width follows the bar's (the layout does the rest).
+    m_relayout.setSingleShot(true);
+    m_relayout.setInterval(0);
+    connect(&m_relayout, &QTimer::timeout, this, [this] {
+        updateGeometry();
+        place();
+    });
+    connect(m_bar, &TabBar::widthsChanged, &m_relayout, qOverload<>(&QTimer::start));
+
+    m_dragScroll.setInterval(16);
+    connect(&m_dragScroll, &QTimer::timeout, this, [this] {
+        const int before = m_offset;
+        m_anim->stop();
+        m_target = qBound(0, m_offset + m_dragDir * 9, maxOffset());
+        setOffset(m_target);
+        if (m_offset == before || !m_bar->isDraggingTab()) {
+            m_dragScroll.stop();
+            return;
+        }
+        // The tab follows the pointer that now sits over another part of the bar.
+        const QPoint global = QCursor::pos();
+        QMouseEvent move(QEvent::MouseMove, m_bar->mapFromGlobal(QPointF(global)), QPointF(global), Qt::NoButton,
+                         Qt::LeftButton, QGuiApplication::keyboardModifiers());
+        QCoreApplication::sendEvent(m_bar, &move);
+    });
+}
+
+QSize TabStrip::sizeHint() const
+{
+    return m_bar->sizeHint();
+}
+
+QSize TabStrip::minimumSizeHint() const
+{
+    return {qMin(m_bar->sizeHint().width(), 2 * kEdge + 60), m_bar->sizeHint().height()};
+}
+
+int TabStrip::maxOffset() const
+{
+    return qMax(0, m_bar->sizeHint().width() - width());
+}
+
+bool TabStrip::event(QEvent *e)
+{
+    if (e->type() == QEvent::LayoutRequest) {
+        // The bar's tabs changed: it keeps its full width, the strip follows.
+        updateGeometry();
+        place();
+    }
+    return QWidget::event(e);
+}
+
+bool TabStrip::eventFilter(QObject *o, QEvent *e)
+{
+    if (o == m_bar && e->type() == QEvent::Wheel) {
+        wheelEvent(static_cast<QWheelEvent *>(e));
+        return e->isAccepted();
+    }
+    if (o == m_bar && e->type() == QEvent::MouseMove && m_bar->isDraggingTab()) {
+        const int x = mapFromGlobal(QCursor::pos()).x();
+        m_dragDir = x < kEdge / 2 ? -1 : x > width() - kEdge / 2 ? 1 : 0;
+        if (m_dragDir != 0 && !m_dragScroll.isActive())
+            m_dragScroll.start();
+        else if (m_dragDir == 0)
+            m_dragScroll.stop();
+    } else if (o == m_bar && e->type() == QEvent::MouseButtonRelease) {
+        m_dragScroll.stop();
+    }
+    return QWidget::eventFilter(o, e);
+}
+
+void TabStrip::resizeEvent(QResizeEvent *e)
+{
+    QWidget::resizeEvent(e);
+    place();
+    ensureVisible(m_bar->currentIndex(), false);
+}
+
+void TabStrip::place()
+{
+    m_target = qBound(0, m_target, maxOffset());
+    if (m_anim->state() != QAbstractAnimation::Running)
+        m_offset = m_target;
+    m_offset = qBound(0, m_offset, maxOffset());
+    m_bar->setGeometry(-m_offset, 0, qMax(width(), m_bar->sizeHint().width()), height());
+    m_left->setGeometry(0, 0, kEdge, height());
+    m_right->setGeometry(width() - kEdge, 0, kEdge, height());
+    updateEdges();
+}
+
+void TabStrip::setOffset(int x)
+{
+    x = qBound(0, x, maxOffset());
+    if (x == m_offset)
+        return;
+    m_offset = x;
+    m_bar->move(-m_offset, 0);
+    updateEdges();
+}
+
+void TabStrip::updateEdges()
+{
+    m_left->setVisible(m_offset > 0);
+    m_right->setVisible(m_offset < maxOffset());
+    m_left->raise();
+    m_right->raise();
+}
+
+void TabStrip::scrollTo(int target, bool animated)
+{
+    target = qBound(0, target, maxOffset());
+    m_target = target;
+    m_anim->stop();
+    if (!animated || target == m_offset) {
+        setOffset(target);
+        return;
+    }
+    m_anim->setStartValue(m_offset);
+    m_anim->setEndValue(target);
+    m_anim->start();
+}
+
+void TabStrip::scrollBy(int dx, bool animated)
+{
+    // Successive steps add up even while the last one is still moving.
+    scrollTo((m_anim->state() == QAbstractAnimation::Running ? m_target : m_offset) + dx, animated);
+}
+
+void TabStrip::ensureVisible(int index, bool animated)
+{
+    if (index < 0 || index >= m_bar->count() || maxOffset() == 0) {
+        if (maxOffset() == 0)
+            scrollTo(0, false);
+        return;
+    }
+    const QRect r = m_bar->tabRect(index);
+    // Room for the faded edges, which cover part of the strip.
+    const int left = r.left() - (index > 0 ? kEdge : 0);
+    const int right = r.right() + 1 + (index + 1 < m_bar->count() ? kEdge : 0);
+    const int base = m_anim->state() == QAbstractAnimation::Running ? m_target : m_offset;
+    if (left < base)
+        scrollTo(left, animated);
+    else if (right > base + width())
+        scrollTo(right - width(), animated);
+}
+
+void TabStrip::wheelEvent(QWheelEvent *e)
+{
+    if (maxOffset() == 0) {
         e->ignore();
+        return;
+    }
+    const QPoint px = e->pixelDelta();
+    const QPoint ad = e->angleDelta();
+    if (!px.isNull()) {
+        // Touchpads: follow the fingers exactly, either direction.
+        const int d = qAbs(px.x()) > qAbs(px.y()) ? px.x() : px.y();
+        scrollBy(-d, false);
+    } else {
+        // A notch (120) moves about one tab; finer wheels in proportion.
+        const int d = qAbs(ad.x()) > qAbs(ad.y()) ? ad.x() : ad.y();
+        scrollBy(-d * 110 / 120);
+    }
+    e->accept();
 }

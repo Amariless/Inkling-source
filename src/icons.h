@@ -6,7 +6,7 @@
 #include <QIcon>
 
 enum class Icon {
-    Close, Minimize, Maximize, Restore, Plus, Pin, ChevronUp, ChevronDown, ChevronRight,
+    Close, Minimize, Maximize, Restore, Plus, Pin, ChevronUp, ChevronDown, ChevronRight, ChevronLeft,
     Search, Replace, Bold, Italic, Strike, Code, Link, ListBullet, ListNumber, ListTask,
     Quote, CodeBlock, Rule, ClearFormat, Outline, MatchCase, WholeWord, Regex, Dot, Menu,
     Ring, NewFile, NewWindow, Open, Save, SaveAs, SaveAll, Reload, Rename, History, Print, Pdf,

@@ -92,6 +92,7 @@ protected:
 private:
     QMenuBar *m_menu;
     TabBar *m_tabs;
+    class TabStrip *m_strip;
     QToolButton *m_newTab;
     QToolButton *m_update;
     TitleButton *m_min, *m_max, *m_close;

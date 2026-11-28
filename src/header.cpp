@@ -185,7 +185,8 @@ Header::Header(QWidget *parent)
     titleRow->addWidget(m_close);
 
     m_tabRow = new QWidget(this);
-    m_tabs = new TabBar(m_tabRow);
+    m_strip = new TabStrip(m_tabRow);
+    m_tabs = m_strip->tabBar();
     m_newTab = new QToolButton(m_tabRow);
     m_newTab->setFixedSize(30, 30);
     m_newTab->setFocusPolicy(Qt::NoFocus);
@@ -193,7 +194,7 @@ Header::Header(QWidget *parent)
     auto *tabRow = new QHBoxLayout(m_tabRow);
     tabRow->setContentsMargins(6, 0, 6, 0);
     tabRow->setSpacing(2);
-    tabRow->addWidget(m_tabs, 0, Qt::AlignBottom);
+    tabRow->addWidget(m_strip, 0, Qt::AlignBottom);
     tabRow->addWidget(m_newTab, 0, Qt::AlignVCenter);
     tabRow->addWidget(m_tabSpace, 1);
     m_tabRow->setFixedHeight(40);
@@ -246,7 +247,7 @@ void Header::setTabsVisible(bool v)
 int Header::hitTest(const QPoint &pos) const
 {
     QWidget *child = childAt(pos);
-    if (!child || child == m_title || child == m_tabSpace || child == m_icon || child == m_tabRow)
+    if (!child || child == m_title || child == m_tabSpace || child == m_icon || child == m_tabRow || child == m_strip)
         return 1;
     if (child == m_max)
         return 2;

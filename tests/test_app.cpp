@@ -27,6 +27,8 @@
 #include <QApplication>
 #include <QFileInfo>
 #include <QToolButton>
+#include <QAbstractButton>
+#include <QWheelEvent>
 #include <QLabel>
 #include <QLineEdit>
 #include <QListWidget>
@@ -324,6 +326,80 @@ private Q_SLOTS:
         QVERIFY(shortWidth < longWidth + 1);
         while (w->tabCount() > before)
             w->closeTab(w->tabCount() - 1);
+    }
+
+    void newLinesScrollToTheBottom()
+    {
+        MainWindow *w = win();
+        w->resize(900, 400);
+        w->newTab();
+        QWidget *ed = w->currentEditor()->widget();
+        auto *area = qobject_cast<QAbstractScrollArea *>(ed);
+        QVERIFY(area);
+        for (int i = 0; i < 40; ++i) {
+            QTest::keyClicks(ed, QStringLiteral("linea %1").arg(i));
+            QTest::keyClick(ed, Qt::Key_Return);
+            QCoreApplication::processEvents();
+            QScrollBar *sb = area->verticalScrollBar();
+            if (sb->maximum() > 0)
+                QCOMPARE(sb->value(), sb->maximum());
+        }
+        QVERIFY(area->verticalScrollBar()->maximum() > 0);
+        // Up in the text, the view only follows the caret.
+        QTest::keyClick(ed, Qt::Key_Home, Qt::ControlModifier);
+        QCoreApplication::processEvents();
+        QCOMPARE(area->verticalScrollBar()->value(), 0);
+        w->closeTab(w->tabCount() - 1);
+    }
+
+    void tabsScrollWhenTheyOverflow()
+    {
+        MainWindow *w = win();
+        w->resize(700, 500);
+        const int before = w->tabCount();
+        QCoreApplication::processEvents();
+        const int maxBefore = w->findChild<TabStrip *>()->maxOffset();
+        for (int i = 0; i < 14; ++i) {
+            w->newTab();
+            QTest::keyClicks(w->currentEditor()->widget(), QStringLiteral("Una nota con nombre largo %1").arg(i));
+        }
+        QCoreApplication::processEvents();
+        auto *strip = w->findChild<TabStrip *>();
+        QVERIFY(strip);
+        TabBar *bar = strip->tabBar();
+        QVERIFY(strip->maxOffset() > 0);
+        // The bar never scrolls by itself: the strip moves it.
+        QCOMPARE(bar->tabRect(0).left(), 0);
+        auto visible = [&](int i) {
+            const QRect r = bar->tabRect(i).translated(bar->pos());
+            return r.left() >= 0 && r.right() < strip->width();
+        };
+        // The new tab, last, is in view; the earlier ones are behind the left edge.
+        QTRY_VERIFY(visible(bar->count() - 1));
+        QVERIFY(strip->offset() > 0);
+        auto *left = strip->findChildren<QAbstractButton *>(Qt::FindDirectChildrenOnly).value(0);
+        QVERIFY(left && left->isVisible());
+
+        // The wheel scrolls back without switching tabs.
+        const int current = bar->currentIndex();
+        for (int i = 0; i < 60 && strip->offset() > 0; ++i) {
+            QWheelEvent wheel(QPointF(50, 10), strip->mapToGlobal(QPointF(50, 10)), QPoint(), QPoint(0, 120), Qt::NoButton,
+                              Qt::NoModifier, Qt::NoScrollPhase, false);
+            QCoreApplication::sendEvent(bar, &wheel);
+            QTest::qWait(30);
+        }
+        QTRY_COMPARE(strip->offset(), 0);
+        QCOMPARE(bar->currentIndex(), current);
+        QVERIFY(!left->isVisible());
+
+        // Choosing a hidden tab brings it into view.
+        w->setCurrentIndex(bar->count() - 2);
+        QTRY_VERIFY(visible(bar->count() - 2));
+        while (w->tabCount() > before)
+            w->closeTab(w->tabCount() - 1);
+        QTRY_COMPARE(strip->maxOffset(), maxBefore);
+        QTRY_VERIFY(strip->offset() <= strip->maxOffset());
+        QCOMPARE(strip->tabBar()->pos().x(), -strip->offset());
     }
 
     void settingsSurviveARestart()

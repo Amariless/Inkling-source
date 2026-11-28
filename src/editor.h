@@ -11,6 +11,7 @@
 #include <QPlainTextEdit>
 #include <QPointer>
 #include <QTextEdit>
+#include <QTimer>
 #include <QSet>
 #include <QUrl>
 
@@ -227,6 +228,7 @@ private:
     int m_caretCode = -1;    // first block of the code block holding the caret
     int m_copiedCode = -1;   // shows a check mark on the copy button for a moment
     bool m_tipShown = false;
+    QTimer m_bottomCheck;
     bool checkboxAt(const QPoint &pos, QTextBlock *out) const;
     void stripLinkFromTypingFormat();
 };

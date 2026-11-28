@@ -545,6 +545,30 @@ RichEditor::RichEditor(QTextDocument *doc, QWidget *parent)
             setCurrentCharFormat(clean);
         }
     });
+    // Scrolling to the caret leaves the page's margin out of view, so the
+    // last line typed sat on the window's edge. On the first or last line
+    // the view goes all the way to that end instead.
+    m_bottomCheck.setSingleShot(true);
+    m_bottomCheck.setInterval(0);
+    connect(&m_bottomCheck, &QTimer::timeout, this, [this] {
+        const QTextCursor c = textCursor();
+        const QTextBlock b = c.block();
+        const bool first = b == document()->firstBlock(), last = b == document()->lastBlock();
+        if ((!first && !last) || !b.layout())
+            return;
+        const QRect r = cursorRect();
+        if (r.top() < 0 || r.bottom() > viewport()->height())
+            return; // the caret is out of sight: the reader looks elsewhere
+        const QTextLine line = b.layout()->lineForTextPosition(c.positionInBlock());
+        const int n = line.isValid() ? line.lineNumber() : 0;
+        QScrollBar *bar = verticalScrollBar();
+        if (last && n == b.layout()->lineCount() - 1)
+            bar->setValue(bar->maximum());
+        else if (first && n == 0)
+            bar->setValue(0);
+    });
+    connect(this, &QTextEdit::cursorPositionChanged, &m_bottomCheck, qOverload<>(&QTimer::start));
+    connect(document(), &QTextDocument::contentsChanged, &m_bottomCheck, qOverload<>(&QTimer::start));
     connect(this, &QTextEdit::cursorPositionChanged, this, [this] {
         updateCurrentLine();
         updatePlaceholder();

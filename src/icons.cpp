@@ -82,6 +82,9 @@ void paint(QPainter *p, Icon id, const QRectF &r, const QColor &color)
     case Icon::ChevronRight:
         p->drawPolyline(QPolygonF({QPointF(6, 4), QPointF(10, 8), QPointF(6, 12)}));
         break;
+    case Icon::ChevronLeft:
+        p->drawPolyline(QPolygonF({QPointF(10, 4), QPointF(6, 8), QPointF(10, 12)}));
+        break;
     case Icon::Search:
         p->drawEllipse(QRectF(3, 3, 7.5, 7.5));
         p->drawLine(QPointF(9.5, 9.5), QPointF(13, 13));
