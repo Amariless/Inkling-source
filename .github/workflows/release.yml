@@ -9,7 +9,12 @@ name: Release
 #
 # Each build is attached to a draft release of the same tag in this private
 # repo (release files do not use the Actions artifact quota); the publish job
-# copies them from there.
+# copies them from there and then deletes the draft, so nothing piles up here.
+# Without the token below, publish by hand the same way:
+#   gh release download vX --repo Amariless/Inkling -D out
+#   (cd out && sha256sum * > SHA256SUMS.txt)
+#   gh release create vX out/* --repo Amariless/Inkling-releases --notes-file notes.md
+#   gh release delete vX --repo Amariless/Inkling --yes
 #
 # Secret (Settings → Secrets and variables → Actions):
 #   RELEASES_TOKEN  fine-grained PAT with "Contents: read & write" on
@@ -29,7 +34,22 @@ env:
   QT_VERSION: '6.8.3'
 
 jobs:
+  # One draft for every job to attach to (created here so two jobs never
+  # each create their own).
+  draft:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Create the draft release
+        if: github.ref_type == 'tag'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ github.ref_name }}
+        run: |
+          gh release view "$TAG" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1 \
+            || gh release create "$TAG" --repo "$GITHUB_REPOSITORY" --draft --title "Inkling ${TAG#v}" --notes "Builds of $TAG"
+
   linux:
+    needs: draft
     # The oldest supported Ubuntu keeps the glibc requirement low, so the
     # AppImage runs on practically any distribution from the last years.
     runs-on: ubuntu-22.04
@@ -76,7 +96,6 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           TAG: ${{ github.ref_name }}
         run: |
-          gh release create "$TAG" --repo "$GITHUB_REPOSITORY" --draft --title "Inkling ${TAG#v}" --notes "Builds of $TAG" 2>/dev/null || true
           gh release upload "$TAG" out/* --repo "$GITHUB_REPOSITORY" --clobber
 
       - uses: actions/upload-artifact@v4
@@ -89,6 +108,7 @@ jobs:
           path: out/*
 
   windows:
+    needs: draft
     runs-on: windows-latest
     steps:
       - uses: actions/checkout@v4
@@ -127,7 +147,6 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           TAG: ${{ github.ref_name }}
         run: |
-          gh release create "$TAG" --repo "$GITHUB_REPOSITORY" --draft --title "Inkling ${TAG#v}" --notes "Builds of $TAG" 2>/dev/null || true
           gh release upload "$TAG" out/* --repo "$GITHUB_REPOSITORY" --clobber
 
       - uses: actions/upload-artifact@v4
@@ -252,7 +271,9 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
           TAG: ${{ github.ref_name }}
-        run: gh release download "$TAG" --repo "$GITHUB_REPOSITORY" -D out
+        run: |
+          gh release download "$TAG" --repo "$GITHUB_REPOSITORY" -D out
+          (cd out && rm -f SHA256SUMS.txt && sha256sum * > SHA256SUMS.txt)
 
       - name: Publish in the public repo
         if: env.RELEASES_TOKEN != ''
@@ -263,3 +284,10 @@ jobs:
           git tag -l --format='%(contents)' "$TAG" > notes.md
           gh release create "$TAG" out/* --repo Amariless/Inkling-releases \
             --title "Inkling ${TAG#v}" --notes-file notes.md
+
+      - name: Delete the draft (the files now live in the public release)
+        if: env.RELEASES_TOKEN != ''
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ github.ref_name }}
+        run: gh release delete "$TAG" --repo "$GITHUB_REPOSITORY" --yes
