@@ -84,6 +84,33 @@ Updates::Kind Updates::kind()
     const QString appImage = qEnvironmentVariable("APPIMAGE");
     if (!appImage.isEmpty() && QFileInfo(QFileInfo(appImage).absolutePath()).isWritable())
         return Kind::AppImage;
+    const QByteArray forced = qgetenv("INKLING_UPDATE_TEST_KIND"); // tests
+    if (forced == "deb")
+        return Kind::Deb;
+    if (forced == "rpm")
+        return Kind::Rpm;
+    // Installed from our .deb or .rpm: the package manager replaces it, with
+    // the system's password prompt (pkexec).
+    static const Kind package = [] {
+        // /proc works before the application object exists too (--version).
+        const QString exe = QFileInfo(QStringLiteral("/proc/self/exe")).canonicalFilePath();
+        if (!exe.startsWith(QStringLiteral("/usr/")) || !qEnvironmentVariableIsEmpty("FLATPAK_ID")
+            || QStandardPaths::findExecutable(QStringLiteral("pkexec")).isEmpty())
+            return Kind::Page;
+        QFile list(QStringLiteral("/var/lib/dpkg/info/inkling.list"));
+        if (list.open(QIODevice::ReadOnly) && list.readAll().contains(QByteArray(QFile::encodeName(exe) + '\n'))
+            && !QStandardPaths::findExecutable(QStringLiteral("apt-get")).isEmpty())
+            return Kind::Deb;
+        const QString rpm = QStandardPaths::findExecutable(QStringLiteral("rpm"));
+        if (!rpm.isEmpty() && !QStandardPaths::findExecutable(QStringLiteral("dnf")).isEmpty()) {
+            QProcess q;
+            q.start(rpm, {QStringLiteral("-qf"), QStringLiteral("--qf"), QStringLiteral("%{NAME}"), exe});
+            if (q.waitForFinished(3000) && q.exitCode() == 0 && q.readAllStandardOutput().trimmed() == "inkling")
+                return Kind::Rpm;
+        }
+        return Kind::Page;
+    }();
+    return package;
 #endif
     return Kind::Page;
 }
@@ -95,6 +122,10 @@ QString Updates::assetName(Kind kind, const QString &version)
         return QStringLiteral("Inkling-%1-Windows-Setup.exe").arg(version);
     case Kind::AppImage:
         return QStringLiteral("Inkling-%1-Linux-x86_64.AppImage").arg(version);
+    case Kind::Deb:
+        return QStringLiteral("Inkling-%1-Debian-Ubuntu-amd64.deb").arg(version);
+    case Kind::Rpm:
+        return QStringLiteral("Inkling-%1-Fedora-x86_64.rpm").arg(version);
     case Kind::Page:
         break;
     }
@@ -189,7 +220,10 @@ void Updates::offer(QWidget *parent)
                     tr("Inkling %1 is available. You have %2.").arg(m_latest, QCoreApplication::applicationVersion()),
                     QMessageBox::NoButton, parent);
     if (installable)
-        box.setInformativeText(tr("Your notes stay as they are. Inkling closes for a moment and opens again."));
+        box.setInformativeText(kind() == Kind::Deb || kind() == Kind::Rpm
+                                   ? tr("Your notes stay as they are. Your system asks for your password to install it; "
+                                        "then Inkling closes for a moment and opens again.")
+                                   : tr("Your notes stay as they are. Inkling closes for a moment and opens again."));
     QPushButton *install = installable ? box.addButton(tr("Update now"), QMessageBox::AcceptRole) : nullptr;
     QPushButton *page = box.addButton(installable ? tr("What's new") : tr("Open the download page"),
                                       installable ? QMessageBox::HelpRole : QMessageBox::AcceptRole);
@@ -266,9 +300,11 @@ void Updates::install(QWidget *parent)
 
 // Hands the verified download over and closes Inkling (the session is saved
 // as on any quit); the new version opens by itself.
-bool Updates::finish(const QString &file, QWidget *, QString *error)
+bool Updates::finish(const QString &file, QWidget *parent, QString *error)
 {
     const QString exe = QCoreApplication::applicationFilePath();
+    if (kind() == Kind::Deb || kind() == Kind::Rpm)
+        return installPackage(file, parent, error);
     if (kind() == Kind::WindowsInstaller) {
         const QString programFiles = qEnvironmentVariable("ProgramFiles");
         const bool allUsers = !programFiles.isEmpty()
@@ -305,11 +341,74 @@ bool Updates::finish(const QString &file, QWidget *, QString *error)
             env.remove(key);
     for (const char *key : {"APPDIR", "APPIMAGE", "ARGV0", "OWD"})
         env.remove(QString::fromLatin1(key));
+    restart(appImage, env);
+    return true;
+}
+
+// Opens program once this instance has gone (or it would just hand over to
+// it) and closes Inkling; the session is saved as on any quit.
+void Updates::restart(const QString &program, const QProcessEnvironment &env)
+{
     QProcess p;
     p.setProgram(QStringLiteral("/bin/sh"));
-    p.setArguments({QStringLiteral("-c"), QStringLiteral("sleep 1; exec \"$0\""), appImage});
+    p.setArguments({QStringLiteral("-c"), QStringLiteral("sleep 1; exec \"$0\""), program});
     p.setProcessEnvironment(env);
     p.startDetached();
     inkApp()->quitApp();
+}
+
+// .deb / .rpm: the package manager installs the verified file as root, after
+// the system asks for the password. Inkling stays open (and usable) meanwhile.
+bool Updates::installPackage(const QString &part, QWidget *parent, QString *error)
+{
+    // The package managers go by the extension: drop ".part".
+    QString file = part;
+    file.chop(5);
+    QFile::remove(file);
+    if (!QFile::rename(part, file)) {
+        *error = tr("Could not save the update in %1.").arg(QFileInfo(file).absolutePath());
+        return false;
+    }
+    QFile::setPermissions(file, QFileDevice::ReadOwner | QFileDevice::WriteOwner | QFileDevice::ReadGroup | QFileDevice::ReadOther);
+    const bool deb = kind() == Kind::Deb;
+    const QString manager = QStandardPaths::findExecutable(deb ? QStringLiteral("apt-get") : QStringLiteral("dnf"));
+    const QStringList args = {manager, QStringLiteral("install"), QStringLiteral("-y"), file};
+    if (qEnvironmentVariableIsSet("INKLING_UPDATE_TEST"))
+        return true; // tests stop before asking for the password
+
+    auto *proc = new QProcess(this);
+    auto *progress = new QProgressDialog(tr("Installing Inkling %1…").arg(m_latest), QString(), 0, 0, parent);
+    progress->setWindowTitle(tr("Update"));
+    progress->setMinimumDuration(0);
+    progress->setAttribute(Qt::WA_DeleteOnClose);
+    progress->show();
+    QPointer<QWidget> guard(parent);
+    connect(proc, &QProcess::finished, this, [this, proc, progress, guard, file](int code, QProcess::ExitStatus status) {
+        progress->close();
+        const QString output = QString::fromLocal8Bit(proc->readAll()).trimmed();
+        proc->deleteLater();
+        QFile::remove(file);
+        if (status == QProcess::NormalExit && code == 0) {
+            restart(QCoreApplication::applicationFilePath(), QProcessEnvironment::systemEnvironment());
+            return;
+        }
+        // pkexec: 126 = the password dialog was dismissed, 127 = not allowed.
+        if (status == QProcess::NormalExit && (code == 126 || code == 127))
+            return;
+        QMessageBox box(QMessageBox::Warning, tr("Update"), tr("The update could not be installed."), QMessageBox::Ok, guard);
+        if (!output.isEmpty())
+            box.setDetailedText(output.right(4000));
+        box.exec();
+    });
+    connect(proc, &QProcess::errorOccurred, this, [proc, progress, guard, file](QProcess::ProcessError e) {
+        if (e != QProcess::FailedToStart)
+            return;
+        progress->close();
+        proc->deleteLater();
+        QFile::remove(file);
+        QMessageBox::warning(guard, tr("Update"), tr("The update could not be installed.") + u"\n\n" + proc->errorString());
+    });
+    proc->setProcessChannelMode(QProcess::MergedChannels);
+    proc->start(QStringLiteral("pkexec"), args);
     return true;
 }

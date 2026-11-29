@@ -425,3 +425,5 @@
     {"Could not write %1.", "Impossible d'écrire %1."},
     {"Earlier tabs", "Onglets précédents"},
     {"More tabs", "Plus d'onglets"},
+    {"Installing Inkling %1…", "Installation d'Inkling %1…"},
+    {"Your notes stay as they are. Your system asks for your password to install it; then Inkling closes for a moment and opens again.", "Vos notes restent telles quelles. Le système vous demande votre mot de passe pour l'installer, puis Inkling se ferme un instant et se rouvre."},

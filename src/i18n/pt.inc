@@ -425,3 +425,5 @@
     {"Could not write %1.", "Não foi possível gravar %1."},
     {"Earlier tabs", "Abas anteriores"},
     {"More tabs", "Mais abas"},
+    {"Installing Inkling %1…", "Instalando o Inkling %1…"},
+    {"Your notes stay as they are. Your system asks for your password to install it; then Inkling closes for a moment and opens again.", "Suas notas ficam como estão. O sistema pede sua senha para instalar; depois o Inkling fecha por um instante e abre de novo."},

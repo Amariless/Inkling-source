@@ -1,4 +1,5 @@
 #include "app.h"
+#include "updates.h"
 #include "platform.h"
 
 #include <QElapsedTimer>
@@ -9,6 +10,23 @@
 
 int main(int argc, char *argv[])
 {
+    // Answered without opening the interface, so they also work with no
+    // display (over SSH, in scripts).
+    for (int i = 1; i < argc; ++i) {
+        const QByteArray a = argv[i];
+        if (a == "--version" || a == "-v") {
+            QCoreApplication core(argc, argv);
+            // How it was installed decides how it updates itself.
+            static const char *kinds[] = {"download page", "Windows installer", "AppImage", "deb", "rpm"};
+            fprintf(stdout, "Inkling %s (updates: %s)\n", INKLING_VERSION, kinds[int(Updates::kind())]);
+            return 0;
+        }
+        if (a == "--help" || a == "-h") {
+            fprintf(stdout, "Usage: inkling [--new-window] [files...]\n");
+            return 0;
+        }
+    }
+
     QElapsedTimer startup;
     startup.start();
 #if QT_VERSION < QT_VERSION_CHECK(6, 7, 0)
@@ -27,13 +45,7 @@ int main(int argc, char *argv[])
             restoring = true;
         else if (a == u"--bench")
             bench = true;
-        else if (a == u"--version" || a == u"-v") {
-            fprintf(stdout, "Inkling %s\n", INKLING_VERSION);
-            return 0;
-        } else if (a == u"--help" || a == u"-h") {
-            fprintf(stdout, "Usage: inkling [--new-window] [files...]\n");
-            return 0;
-        } else if (!a.startsWith(u'-') || a == u"-")
+        else if (!a.startsWith(u'-') || a == u"-")
             files << a;
     }
 

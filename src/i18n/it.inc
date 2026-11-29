@@ -425,3 +425,5 @@
     {"Could not write %1.", "Impossibile scrivere %1."},
     {"Earlier tabs", "Schede precedenti"},
     {"More tabs", "Altre schede"},
+    {"Installing Inkling %1…", "Installazione di Inkling %1…"},
+    {"Your notes stay as they are. Your system asks for your password to install it; then Inkling closes for a moment and opens again.", "Le tue note restano come sono. Il sistema ti chiede la password per installarla; poi Inkling si chiude per un attimo e si riapre."},

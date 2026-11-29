@@ -26,6 +26,7 @@
 #include <QMenuBar>
 #include <QApplication>
 #include <QFileInfo>
+#include <QStandardPaths>
 #include <QToolButton>
 #include <QAbstractButton>
 #include <QWheelEvent>
@@ -593,6 +594,23 @@ private Q_SLOTS:
         QVERIFY(QFileInfo(appImage).isExecutable());
         QVERIFY(QDir(dir).entryList({QStringLiteral(".*.part")}, QDir::Hidden | QDir::Files).isEmpty());
         qunsetenv("APPIMAGE");
+
+        // A .deb or .rpm is downloaded, checked and named for its package
+        // manager (the tests stop before the password prompt).
+        for (const char *kindName : {"deb", "rpm"}) {
+            qputenv("INKLING_UPDATE_TEST_KIND", kindName);
+            const Updates::Kind k = Updates::kind();
+            QVERIFY(k == Updates::Kind::Deb || k == Updates::Kind::Rpm);
+            QVERIFY(u->canInstall());
+            const QString pkg = QStandardPaths::writableLocation(QStandardPaths::TempLocation) + u'/'
+                + Updates::assetName(k, u->latest());
+            QFile::remove(pkg);
+            u->install(w);
+            QTRY_VERIFY_WITH_TIMEOUT(QFileInfo(pkg).size() > 300000, 120000);
+            QVERIFY(!QFile::exists(pkg + QStringLiteral(".part")));
+            QFile::remove(pkg);
+        }
+        qunsetenv("INKLING_UPDATE_TEST_KIND");
         qunsetenv("INKLING_UPDATE_TEST");
 #endif
     }

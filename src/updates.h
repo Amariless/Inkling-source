@@ -1,5 +1,6 @@
 // Asks GitHub for the newest published release of Inkling and, where Inkling
-// can replace itself (the Windows installer, the AppImage), installs it.
+// can replace itself (the Windows installer, the AppImage, the .deb and .rpm
+// packages), installs it.
 #pragma once
 
 #include <QHash>
@@ -9,6 +10,7 @@
 #include <functional>
 
 class QNetworkAccessManager;
+class QProcessEnvironment;
 class QWidget;
 
 class Updates : public QObject
@@ -29,7 +31,7 @@ public:
     bool hasUpdate() const { return !m_latest.isEmpty(); }
 
     // How this copy was installed decides how it is updated.
-    enum class Kind { Page, WindowsInstaller, AppImage };
+    enum class Kind { Page, WindowsInstaller, AppImage, Deb, Rpm };
     static Kind kind();
     // Name of the release file for this kind, given the version ("1.2.0").
     static QString assetName(Kind kind, const QString &version);
@@ -56,6 +58,8 @@ private:
     void fetch(const std::function<void(const Release &release, const QString &error)> &done);
     void remember(const Release &r);
     bool finish(const QString &file, QWidget *parent, QString *error);
+    bool installPackage(const QString &file, QWidget *parent, QString *error);
+    void restart(const QString &program, const QProcessEnvironment &env);
 
     QNetworkAccessManager *m_net = nullptr;
     QString m_latest, m_url;
