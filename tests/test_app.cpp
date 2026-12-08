@@ -578,7 +578,6 @@ private Q_SLOTS:
         QCoreApplication::setApplicationVersion(QStringLiteral("0.0.1"));
         inkApp()->updates()->check();
         QTRY_VERIFY_WITH_TIMEOUT(b->isVisibleTo(w), 20000);
-        QCoreApplication::setApplicationVersion(version);
         qInfo() << b->text() << inkApp()->updates()->url();
 #ifdef Q_OS_LINUX
         // An AppImage replaces itself with the verified download.
@@ -592,7 +591,19 @@ private Q_SLOTS:
         u->install(w);
         QTRY_VERIFY_WITH_TIMEOUT(QFileInfo(appImage).size() > 1000000, 120000);
         QVERIFY(QFileInfo(appImage).isExecutable());
-        QVERIFY(QDir(dir).entryList({QStringLiteral(".*.part")}, QDir::Hidden | QDir::Files).isEmpty());
+        const auto leftovers = [](const QString &where) {
+            return QDir(where).entryList({QStringLiteral(".inkling-update-*")}, QDir::Hidden | QDir::Dirs);
+        };
+        QTRY_VERIFY(leftovers(dir).isEmpty());
+
+        // The same by itself: nothing is asked, and the notice says it is ready.
+        writeFile(appImage, "old");
+        QVERIFY(!u->isReady());
+        u->check(true);
+        QTRY_VERIFY_WITH_TIMEOUT(u->isReady(), 120000);
+        QVERIFY(QFileInfo(appImage).size() > 1000000);
+        QVERIFY(QFileInfo(appImage).isExecutable());
+        QVERIFY(leftovers(dir).isEmpty());
         qunsetenv("APPIMAGE");
 
         // A .deb or .rpm is downloaded, checked and named for its package
@@ -602,17 +613,21 @@ private Q_SLOTS:
             const Updates::Kind k = Updates::kind();
             QVERIFY(k == Updates::Kind::Deb || k == Updates::Kind::Rpm);
             QVERIFY(u->canInstall());
-            const QString pkg = QStandardPaths::writableLocation(QStandardPaths::TempLocation) + u'/'
-                + Updates::assetName(k, u->latest());
-            QFile::remove(pkg);
+            const QString tmp = QStandardPaths::writableLocation(QStandardPaths::TempLocation);
+            const QString name = Updates::assetName(k, u->latest());
             u->install(w);
-            QTRY_VERIFY_WITH_TIMEOUT(QFileInfo(pkg).size() > 300000, 120000);
-            QVERIFY(!QFile::exists(pkg + QStringLiteral(".part")));
-            QFile::remove(pkg);
+            const auto size = [&] {
+                qint64 n = 0;
+                for (const QString &d : leftovers(tmp))
+                    n = qMax(n, QFileInfo(tmp + u'/' + d + u'/' + name).size());
+                return n;
+            };
+            QTRY_VERIFY_WITH_TIMEOUT(size() > 300000, 120000);
         }
         qunsetenv("INKLING_UPDATE_TEST_KIND");
         qunsetenv("INKLING_UPDATE_TEST");
 #endif
+        QCoreApplication::setApplicationVersion(version);
     }
 
     void switchingModeRenamesTheFileOnSave()

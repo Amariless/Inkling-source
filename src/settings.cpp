@@ -108,6 +108,7 @@ void Settings::load()
     dateFormat = str("editor/dateFormat", d.dateFormat);
     spellcheck = bl("editor/spellcheck", d.spellcheck);
     checkUpdates = bl("app/checkUpdates", d.checkUpdates);
+    autoUpdate = bl("app/autoUpdate", d.autoUpdate);
     reopenAfterRestart = bl("app/reopenAfterRestart", d.reopenAfterRestart);
     spellLanguages = s->value(QStringLiteral("editor/spellLanguages"), d.spellLanguages).toStringList();
 
@@ -180,6 +181,7 @@ void Settings::save() const
     s->setValue(QStringLiteral("editor/dateFormat"), dateFormat);
     s->setValue(QStringLiteral("editor/spellcheck"), spellcheck);
     s->setValue(QStringLiteral("app/checkUpdates"), checkUpdates);
+    s->setValue(QStringLiteral("app/autoUpdate"), autoUpdate);
     s->setValue(QStringLiteral("app/reopenAfterRestart"), reopenAfterRestart);
     s->setValue(QStringLiteral("editor/spellLanguages"), spellLanguages);
 

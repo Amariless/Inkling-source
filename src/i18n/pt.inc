@@ -427,3 +427,7 @@
     {"More tabs", "Mais abas"},
     {"Installing Inkling %1…", "Instalando o Inkling %1…"},
     {"Your notes stay as they are. Your system asks for your password to install it; then Inkling closes for a moment and opens again.", "Suas notas ficam como estão. O sistema pede sua senha para instalar; depois o Inkling fecha por um instante e abre de novo."},
+    {"Inkling %1 is installed. Click to open it now.", "O Inkling %1 está instalado. Clique para abri-lo agora."},
+    {"Inkling %1 is installed. It opens the next time you start Inkling.", "O Inkling %1 está instalado. Ele será aberto na próxima vez que você iniciar o Inkling."},
+    {"Install new versions automatically", "Instalar novas versões automaticamente"},
+    {"Restart now", "Reiniciar agora"},

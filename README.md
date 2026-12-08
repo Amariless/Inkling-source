@@ -171,7 +171,7 @@ QT_QPA_PLATFORM=offscreen ctest --test-dir build --output-on-failure
 | `src/editor.*` | `RichEditor` (QTextEdit) y `PlainEditor` (QPlainTextEdit, layout perezoso para archivos enormes) |
 | `src/document.*` | Una nota: texto, archivo, codificación y saltos de línea |
 | `src/images.*` | Carga de imágenes de las notas (rutas relativas, web, escalado) y guardado de las pegadas |
-| `src/updates.*` | Busca versiones nuevas y se actualiza sola: instalador de Windows, AppImage, y paquetes .deb/.rpm (con la contraseña del sistema, vía pkexec). `inkling --version` dice cuál aplica |
+| `src/updates.*` | Busca versiones nuevas y se actualiza sola: instalador de Windows, AppImage, y paquetes .deb/.rpm (con la contraseña del sistema, vía pkexec). La AppImage se actualiza en segundo plano; `inkling --update` lo hace desde la terminal y `inkling --version` dice qué tipo de copia es |
 | `src/session.*` | Escritor atómico en un hilo aparte, sesión, pestañas cerradas e historial |
 | `src/app.*` | Ventanas, documentos, instancia única, vigilancia de archivos y temas |
 | `src/mainwindow.*`, `header.*`, `tabbar.*` | Ventana sin marco, barra de título y pestañas desmontables |

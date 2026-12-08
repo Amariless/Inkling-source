@@ -335,7 +335,8 @@ void MainWindow::updateNotice()
     if (!b->isVisible())
         return;
     b->setText(tr("Inkling %1").arg(u->latest()));
-    b->setToolTip(u->canInstall() ? tr("A new version of Inkling is available. Click to update.")
+    b->setToolTip(u->isReady()      ? tr("Inkling %1 is installed. Click to open it now.").arg(u->latest())
+                  : u->canInstall() ? tr("A new version of Inkling is available. Click to update.")
                                   : tr("A new version of Inkling is available. Click to open the download page."));
 }
 

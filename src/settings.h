@@ -19,6 +19,7 @@ struct Settings {
     int historyMax = 25;
     int autosaveMs = 400;
     bool checkUpdates = true;
+    bool autoUpdate = true;      // AppImage only: replaced without asking
     bool reopenAfterRestart = true;   // after a reboot or logout, if it was open
 
     // Appearance

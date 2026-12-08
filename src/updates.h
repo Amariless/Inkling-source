@@ -8,9 +8,11 @@
 #include <QString>
 
 #include <functional>
+#include <memory>
 
 class QNetworkAccessManager;
-class QProcessEnvironment;
+class QNetworkReply;
+class QTemporaryDir;
 class QWidget;
 
 class Updates : public QObject
@@ -18,9 +20,12 @@ class Updates : public QObject
     Q_OBJECT
 public:
     explicit Updates(QObject *parent);
+    ~Updates() override;
 
     // A quiet check: only a newer version is reported, through available().
-    void check();
+    // With install, an AppImage is also replaced by it, without asking; the
+    // new version is the one that opens next time (see isReady()).
+    void check(bool install = false);
     // Asks and answers with a dialog over parent.
     void checkNow(QWidget *parent);
     // The dialog offering the known newer version.
@@ -29,6 +34,11 @@ public:
     QString latest() const { return m_latest; }
     QString url() const { return m_url; }
     bool hasUpdate() const { return !m_latest.isEmpty(); }
+    // The newer version is in place, waiting for Inkling to open again.
+    bool isReady() const { return m_ready; }
+
+    // "inkling --update": the same from a terminal. Gives the exit code.
+    static int runCommand(int &argc, char **argv);
 
     // How this copy was installed decides how it is updated.
     enum class Kind { Page, WindowsInstaller, AppImage, Deb, Rpm };
@@ -57,11 +67,21 @@ private:
     };
     void fetch(const std::function<void(const Release &release, const QString &error)> &done);
     void remember(const Release &r);
+    // Downloads the release file for this copy into m_dir and checks it.
+    void download(const std::function<void(const QString &file, const QString &error)> &done);
+    void installQuietly();
     bool finish(const QString &file, QWidget *parent, QString *error);
-    bool installPackage(const QString &file, QWidget *parent, QString *error);
-    void restart(const QString &program, const QProcessEnvironment &env);
+    static bool replaceAppImage(const QString &file, QString *error);
+    static bool startInstaller(const QString &file);
+    static QStringList packageCommand(const QString &file);
+    void installPackage(const QString &file, QWidget *parent);
+    void reopen();
 
     QNetworkAccessManager *m_net = nullptr;
     QString m_latest, m_url;
     QHash<QString, Asset> m_assets;
+    std::unique_ptr<QTemporaryDir> m_dir;   // private, so nobody can swap the checked file
+    QNetworkReply *m_reply = nullptr;       // the download going on
+    bool m_quiet = false;                   // ...started by itself
+    bool m_ready = false;
 };

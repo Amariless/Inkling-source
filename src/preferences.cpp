@@ -5,6 +5,7 @@
 #include "settings.h"
 #include "spell.h"
 #include "theme.h"
+#include "updates.h"
 
 #include <QBoxLayout>
 #include <QCheckBox>
@@ -262,6 +263,7 @@ void PreferencesDialog::resetSection(int page)
         s.historyMax = d.historyMax;
         s.autosaveMs = d.autosaveMs;
         s.checkUpdates = d.checkUpdates;
+        s.autoUpdate = d.autoUpdate;
         break;
     case Appearance:
         s.theme = d.theme;
@@ -359,6 +361,8 @@ QWidget *PreferencesDialog::buildGeneral()
 
     b.section(tr("Updates"));
     b.check(tr("Let me know when a new version is available"), s.checkUpdates);
+    if (Updates::kind() == Updates::Kind::AppImage)
+        b.check(tr("Install new versions automatically"), s.autoUpdate);
     b.hint(tr("Inkling asks GitHub for the latest release once a day. Nothing about you or your notes is sent."));
     addReset(f, General);
     return w;

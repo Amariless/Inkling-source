@@ -21,8 +21,12 @@ int main(int argc, char *argv[])
             fprintf(stdout, "Inkling %s (updates: %s)\n", INKLING_VERSION, kinds[int(Updates::kind())]);
             return 0;
         }
+        if (a == "--update")
+            return Updates::runCommand(argc, argv);
         if (a == "--help" || a == "-h") {
-            fprintf(stdout, "Usage: inkling [--new-window] [files...]\n");
+            fprintf(stdout, "Usage: inkling [--new-window] [files...]\n"
+                            "       inkling --update     install the latest version\n"
+                            "       inkling --version\n");
             return 0;
         }
     }

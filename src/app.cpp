@@ -230,13 +230,13 @@ bool App::start(const QStringList &files, bool newWindowRequested, bool restorin
         auto *daily = new QTimer(this);
         daily->setInterval(24 * 3600 * 1000);
         connect(daily, &QTimer::timeout, this, [this] {
-            if (cfg().checkUpdates && !m_updates->hasUpdate())
-                m_updates->check();
+            if (cfg().checkUpdates)
+                m_updates->check(cfg().autoUpdate);
         });
         daily->start();
         QTimer::singleShot(5000, this, [this] {
             if (cfg().checkUpdates)
-                m_updates->check();
+                m_updates->check(cfg().autoUpdate);
         });
     }
     connect(this, &QGuiApplication::commitDataRequest, this, [this](QSessionManager &sm) {
