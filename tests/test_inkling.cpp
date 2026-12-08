@@ -539,6 +539,25 @@ private Q_SLOTS:
         QCOMPARE(md::save(d), QStringLiteral("a\nb\nc"));
     }
 
+    // Sorting follows the language: in Spanish "ñ" is a letter after "n" (the
+    // AppImage carries collation data only for Inkling's own languages), and
+    // numbers go by value.
+    void sortFollowsTheLanguage()
+    {
+        const QLocale before;
+        QLocale::setDefault(QLocale(QLocale::Spanish, QLocale::Spain));
+        auto *d = newDoc(QStringLiteral("oso\nñandú\nnube\nÁrbol\nitem 10\nitem 2"));
+        QTextCursor c(d);
+        ops::sortLines(c, ops::SortMode::Ascending, false, style);
+        QCOMPARE(d->toPlainText(), QStringLiteral("Árbol\nitem 2\nitem 10\nnube\nñandú\noso"));
+        QLocale::setDefault(QLocale(QLocale::German, QLocale::Germany));
+        auto *g = newDoc(QStringLiteral("Zebra\nÄpfel\nBirne\nApfel"));
+        QTextCursor c2(g);
+        ops::sortLines(c2, ops::SortMode::Ascending, false, style);
+        QCOMPARE(g->toPlainText(), QStringLiteral("Apfel\nÄpfel\nBirne\nZebra"));
+        QLocale::setDefault(before);
+    }
+
     void fenceAndRule()
     {
         auto *d = newDoc();

@@ -69,6 +69,11 @@ jobs:
             libxcb-icccm4 libxcb-image0 libxcb-keysyms1 libxcb-render-util0 libxcb-shape0 libegl1 \
             fonts-dejavu-core zsync
 
+      # Only the collation data Inkling uses (30 MB less in the AppImage);
+      # before the tests, so they run on it.
+      - name: Slim ICU
+        run: packaging/linux/slim-icu.sh "$QT_ROOT_DIR/lib"
+
       - name: Tests
         run: |
           cmake -S . -B build-tests -G Ninja -DINKLING_TESTS=ON -DINKLING_LTO=OFF

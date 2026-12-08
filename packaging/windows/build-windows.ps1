@@ -22,7 +22,7 @@ cmake --build $build
 Remove-Item -Recurse -Force $dist -ErrorAction SilentlyContinue
 New-Item -ItemType Directory -Force $dist | Out-Null
 Copy-Item "$build\inkling.exe" $dist
-& "$QtDir\bin\windeployqt.exe" --release --no-quick-import --no-system-d3d-compiler --no-opengl-sw `
+& "$QtDir\bin\windeployqt.exe" --release --no-quick-import --no-system-d3d-compiler --no-system-dxc-compiler --no-opengl-sw `
     --no-compiler-runtime --skip-plugin-types generic,networkinformation "$dist\inkling.exe"
 if ($HunspellDir) {
     Copy-Item "$HunspellDir\bin\*.dll" $dist

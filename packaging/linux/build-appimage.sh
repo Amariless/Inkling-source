@@ -6,6 +6,7 @@ set -euo pipefail
 ROOT="$(cd "$(dirname "$0")/../.." && pwd)"
 WORK="${WORK:-$ROOT/build-appimage}"
 mkdir -p "$WORK" && cd "$WORK"
+rm -rf AppDir   # never mix in files from an earlier build
 
 cmake -S "$ROOT" -B build -G Ninja -DCMAKE_BUILD_TYPE=Release -DCMAKE_INSTALL_PREFIX=/usr
 cmake --build build
@@ -32,8 +33,19 @@ if [ -n "${VERSION:-}" ]; then
     export LDAI_OUTPUT="Inkling-$VERSION-Linux-x86_64.AppImage"
     export LDAI_UPDATE_INFORMATION="gh-releases-zsync|Amariless|Inkling-releases|latest|Inkling-*-Linux-x86_64.AppImage.zsync"
 fi
+# Qt opens OpenSSL at run time, so it is not found as a dependency, and not
+# every system has the version Qt was built for: without it there are no updates.
+mkdir -p AppDir/usr/plugins/tls
+cp "$QT_PLUGINS/tls/libqopensslbackend.so" AppDir/usr/plugins/tls/
+SSL=()
+for lib in libssl.so.3 libcrypto.so.3; do
+    path="$(ldconfig -p | awk -v l="$lib" '$1 == l && /x86-64/ {print $NF; exit}')"
+    [ -n "$path" ] || { echo "$lib not found (install OpenSSL 3)" >&2; exit 1; }
+    SSL+=(--library "$path")
+done
 ./linuxdeploy-x86_64.AppImage --appdir AppDir \
     --desktop-file "$ROOT/packaging/linux/inkling.desktop" \
     --icon-file "$ROOT/resources/icons/inkling-256.png" --icon-filename inkling \
+    "${SSL[@]}" \
     --plugin qt --output appimage
 echo "AppImage ready in $WORK"
