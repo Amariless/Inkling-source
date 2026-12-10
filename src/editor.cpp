@@ -18,6 +18,7 @@
 #include <QScrollBar>
 #include <QStyle>
 #include <QTextBlock>
+#include <QTextBoundaryFinder>
 #include <QTextDocumentFragment>
 #include <QFileInfo>
 #include <QImage>
@@ -352,10 +353,55 @@ void Editor::setSearchSelections(const QList<QTextEdit::ExtraSelection> &sel)
 
 // --- more than one cursor ------------------------------------------------------
 
+// Focus writing: everything but the sentence or paragraph at the caret fades.
+static QList<QTextEdit::ExtraSelection> dimmedRest(const QTextCursor &caret, int mode, const QColor &text, const QColor &back)
+{
+    QList<QTextEdit::ExtraSelection> out;
+    if (mode <= 0 || caret.isNull())
+        return out;
+    const QTextBlock b = caret.block();
+    int from = b.position(), to = b.position() + b.length() - 1;
+    if (mode == 1 && !caret.hasSelection()) {
+        const QString t = b.text();
+        const int p = caret.positionInBlock();
+        QTextBoundaryFinder f(QTextBoundaryFinder::Sentence, t);
+        f.setPosition(p);
+        int start = p, end = int(t.size());
+        if (p >= t.size()) {
+            start = qMax(0, int(f.toPreviousBoundary()));
+        } else {
+            if (!f.isAtBoundary())
+                start = qMax(0, int(f.toPreviousBoundary()));
+            f.setPosition(p);
+            end = f.toNextBoundary() < 0 ? int(t.size()) : int(f.position());
+        }
+        from = b.position() + start;
+        to = b.position() + end;
+    }
+    QColor dim = text;
+    dim.setRgbF(text.redF() * 0.35f + back.redF() * 0.65f, text.greenF() * 0.35f + back.greenF() * 0.65f,
+                text.blueF() * 0.35f + back.blueF() * 0.65f);
+    auto add = [&](int a, int z) {
+        if (z <= a)
+            return;
+        QTextEdit::ExtraSelection s;
+        s.cursor = QTextCursor(caret.document());
+        s.cursor.setPosition(a);
+        s.cursor.setPosition(z, QTextCursor::KeepAnchor);
+        s.format.setForeground(dim);
+        out.append(s);
+    };
+    add(0, from);
+    add(to, caret.document()->characterCount() - 1);
+    return out;
+}
+
 void Editor::refreshSelections()
 {
-    QList<QTextEdit::ExtraSelection> all = m_lineSel + m_searchSel;
     const QPalette pal = area()->palette();
+    QList<QTextEdit::ExtraSelection> all = dimmedRest(textCursor(), m_cfg.focusDim, m_cfg.text.isValid() ? m_cfg.text : pal.color(QPalette::Text),
+                                                      pal.color(QPalette::Base))
+        + m_lineSel + m_searchSel;
     for (const QTextCursor &c : std::as_const(m_extra)) {
         if (!c.hasSelection())
             continue;
@@ -844,6 +890,10 @@ RichEditor::RichEditor(QTextDocument *doc, QWidget *parent)
     m_bottomCheck.setSingleShot(true);
     m_bottomCheck.setInterval(0);
     connect(&m_bottomCheck, &QTimer::timeout, this, [this] {
+        if (m_cfg.typewriter) {
+            centerCaret();
+            return;
+        }
         const QTextCursor c = textCursor();
         const QTextBlock b = c.block();
         const bool first = b == document()->firstBlock(), last = b == document()->lastBlock();
@@ -861,6 +911,12 @@ RichEditor::RichEditor(QTextDocument *doc, QWidget *parent)
             bar->setValue(0);
     });
     connect(this, &QTextEdit::cursorPositionChanged, &m_bottomCheck, qOverload<>(&QTimer::start));
+    // Typewriter scrolling needs room to bring the last line to the middle:
+    // half a screen more of scrolling than Qt gives.
+    connect(verticalScrollBar(), &QScrollBar::rangeChanged, this, [this] {
+        if (m_cfg.typewriter)
+            QTimer::singleShot(0, this, [this] { extendScrollRange(); });
+    });
     connect(document(), &QTextDocument::contentsChanged, &m_bottomCheck, qOverload<>(&QTimer::start));
     connect(this, &QTextEdit::cursorPositionChanged, this, [this] {
         updateCurrentLine();
@@ -878,8 +934,29 @@ RichEditor::RichEditor(QTextDocument *doc, QWidget *parent)
     connect(SpellChecker::instance(), &SpellChecker::dictionariesChanged, this, [this] { refreshSpelling(); });
 }
 
+void RichEditor::extendScrollRange()
+{
+    QScrollBar *bar = verticalScrollBar();
+    const int want = qMax(0, int(document()->size().height()) - viewport()->height() / 2);
+    if (m_cfg.typewriter && bar->maximum() < want)
+        bar->setRange(bar->minimum(), want);
+}
+
+void RichEditor::centerCaret()
+{
+    if (QGuiApplication::mouseButtons() != Qt::NoButton)
+        return; // not while selecting with the mouse
+    extendScrollRange();
+    QScrollBar *bar = verticalScrollBar();
+    bar->setValue(bar->value() + cursorRect().center().y() - viewport()->height() / 2);
+}
+
 void RichEditor::applyConfigImpl()
 {
+    const bool typewriterChanged = m_typewriter != m_cfg.typewriter;
+    m_typewriter = m_cfg.typewriter;
+    if (typewriterChanged)
+        refreshWrapWidth(); // Qt sets the scroll range again; the extension follows it
     setLineWrapMode(m_cfg.wordWrap ? QTextEdit::WidgetWidth : QTextEdit::NoWrap);
     setHorizontalScrollBarPolicy(m_cfg.wordWrap ? Qt::ScrollBarAlwaysOff : Qt::ScrollBarAsNeeded);
     setWordWrapMode(QTextOption::WrapAtWordBoundaryOrAnywhere);
@@ -2384,6 +2461,8 @@ PlainEditor::PlainEditor(QTextDocument *doc, QWidget *parent)
     installSlimBars(this);
     connect(this, &QPlainTextEdit::cursorPositionChanged, this, [this] {
         updateCurrentLine();
+        if (m_cfg.typewriter && QGuiApplication::mouseButtons() == Qt::NoButton)
+            QTimer::singleShot(0, this, [this] { centerCursor(); });
         Q_EMIT m_hub.cursorMoved();
     });
     connect(this, &QPlainTextEdit::selectionChanged, this, [this] { updateCurrentLine(); });
@@ -2456,6 +2535,7 @@ void PlainEditor::applyConfigImpl()
     setTabStopDistance(QFontMetricsF(font()).horizontalAdvance(u' ') * m_cfg.tabWidth);
     setCursorWidth(m_cfg.cursorWidth);
     setPlaceholderText(m_cfg.placeholder);
+    setCenterOnScroll(m_cfg.typewriter);
 }
 
 bool PlainEditor::handleSpecialKey(QKeyEvent *e)

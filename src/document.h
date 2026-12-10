@@ -36,6 +36,7 @@ public:
     int zoom = 100;
     bool restoredModified = false;   // modified state of a not-yet-loaded document
     bool contentHint = false;        // whether a not-yet-loaded document has text
+    int wordsAtStart = -1;           // words when first shown since Inkling started
     QDateTime diskMtime;
     qint64 diskSize = -1;
 

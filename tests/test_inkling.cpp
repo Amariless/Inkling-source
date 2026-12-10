@@ -588,6 +588,48 @@ private Q_SLOTS:
     // Sorting follows the language: in Spanish "ñ" is a letter after "n" (the
     // AppImage carries collation data only for Inkling's own languages), and
     // numbers go by value.
+    void focusWritingDimsTheRest()
+    {
+        QTextDocument *d = newDoc(QStringLiteral("Primera frase. Segunda frase. Tercera.\n\nOtro párrafo."));
+        EditorConfig c = cfg;
+        c.text = Qt::black;
+        c.focusDim = 1;
+        auto *e = new RichEditor(d);
+        e->applyConfig(c);
+        QTextCursor at(d);
+        at.setPosition(20); // inside "Segunda frase."
+        e->setTextCursor(at);
+        auto dimmed = [e] {
+            QStringList out;
+            for (const QTextEdit::ExtraSelection &s : e->extraSelections())
+                if (s.format.hasProperty(QTextFormat::ForegroundBrush))
+                    out << s.cursor.selectedText();
+            return out;
+        };
+        QCOMPARE(dimmed(), QStringList({QStringLiteral("Primera frase. "), QStringLiteral("Tercera.\u2029\u2029Otro párrafo.")}));
+        c.focusDim = 2;
+        e->applyConfig(c);
+        QCOMPARE(dimmed(), QStringList({QStringLiteral("\u2029\u2029Otro párrafo.")}));
+        c.focusDim = 0;
+        e->applyConfig(c);
+        QVERIFY(dimmed().isEmpty());
+
+        // Typewriter scrolling: even the last line comes to the middle.
+        QString many;
+        for (int i = 0; i < 200; ++i)
+            many += QStringLiteral("línea %1\n\n").arg(i);
+        QTextDocument *d2 = newDoc(many);
+        RichEditor *t = newEditor(d2);
+        c.typewriter = true;
+        t->applyConfig(c);
+        t->moveCursor(QTextCursor::End);
+        QTRY_VERIFY(qAbs(t->cursorRect().center().y() - t->viewport()->height() / 2) < 20);
+        t->moveCursor(QTextCursor::Start);
+        QTRY_COMPARE(t->verticalScrollBar()->value(), 0);
+        delete t;
+        delete e;
+    }
+
     void diffFindsTheChangedLines()
     {
         using ops::DiffLine;

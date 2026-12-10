@@ -687,6 +687,42 @@ private Q_SLOTS:
         QCOMPARE(e->cursorCount(), 1);
     }
 
+    void splitView()
+    {
+        MainWindow *w = win();
+        w->show();
+        w->activateWindow();
+        QVERIFY(QTest::qWaitForWindowActive(w));
+        w->newTab();
+        Document *left = w->currentDoc();
+        w->newTab();
+        Document *right = w->currentDoc();
+        w->setCurrentIndex(w->documents().indexOf(left));
+        w->showBeside(right);
+        QCOMPARE(w->besideDoc(), right);
+        QCOMPARE(w->currentDoc(), left);
+        DocPage *lp = w->pageFor(left), *rp = w->pageFor(right);
+        QVERIFY(lp && rp && rp->editor());
+        QTRY_VERIFY(lp->isVisible() && rp->isVisible());
+        // Typing on the right makes its tab the current one.
+        rp->editor()->widget()->setFocus();
+        QTRY_COMPARE(w->currentDoc(), right);
+        QTest::keyClicks(rp->editor()->widget(), QStringLiteral("derecha"));
+        QCOMPARE(right->contentText(), QStringLiteral("derecha"));
+        QVERIFY(lp->isVisible());
+        // Closing the tab on the right ends the split.
+        QVERIFY(w->closeTab(w->documents().indexOf(right)));
+        QCOMPARE(w->besideDoc(), nullptr);
+        QCOMPARE(w->currentPage()->isVisible(), true);
+        // Showing the current tab beside moves a neighbour to the left.
+        w->showBeside(left);
+        QCOMPARE(w->besideDoc(), left);
+        QVERIFY(w->currentDoc() != left);
+        w->closeSplit();
+        QCOMPARE(w->besideDoc(), nullptr);
+        QVERIFY(w->closeTab(w->documents().indexOf(left)));
+    }
+
     void updateNoticeShows()
     {
         MainWindow *w = inkApp()->lastActiveWindow();

@@ -53,6 +53,7 @@
 #include <QPushButton>
 #include <QRegularExpression>
 #include <QShortcut>
+#include <QSplitter>
 #include <QStackedWidget>
 #include <QStandardPaths>
 #include <QTextBlock>
@@ -129,12 +130,22 @@ MainWindow::MainWindow()
     m_tabs = m_header->tabBar();
     m_format = new FormatBar(this);
     m_body = new QWidget(this);
-    m_stack = new QStackedWidget(m_body);
+    m_split = new QSplitter(m_body);
+    m_split->setChildrenCollapsible(false);
+    m_split->setObjectName(QStringLiteral("Split"));
+    m_split->setHandleWidth(1);
+    m_stack = new QStackedWidget(m_split);
+    m_side = new QWidget(m_split);
+    auto *sl = new QVBoxLayout(m_side);
+    sl->setContentsMargins(0, 0, 0, 0);
+    m_split->addWidget(m_stack);
+    m_split->addWidget(m_side);
+    m_side->hide();
     m_outline = new Outline(m_body);
     auto *bh = new QHBoxLayout(m_body);
     bh->setContentsMargins(0, 0, 0, 0);
     bh->setSpacing(0);
-    bh->addWidget(m_stack, 1);
+    bh->addWidget(m_split, 1);
     bh->addWidget(m_outline);
     m_outline->hide();
     m_find = new FindBar(m_body);
@@ -476,7 +487,7 @@ void MainWindow::buildMenus()
     });
     add(view, {"", "edit.gotoLine", "", "view.zoomIn", "view.zoomOut", "view.zoomReset", "", "view.wordWrap", "view.lineNumbers", "view.readingWidth",
                "view.formatBar", "view.statusBar",
-               "view.outline", "", "view.fullscreen", "view.focus", "view.onTop", "", "view.palette"});
+               "view.outline", "view.split", "", "view.fullscreen", "view.focus", "view.dimSentence", "view.dimParagraph", "view.typewriter", "view.onTop", "", "view.palette"});
 
     QMenu *help = mb->addMenu(tr("&Help"));
     add(help, {"view.palette", "help.shortcuts", "", "help.updates", "help.about"});
@@ -654,6 +665,26 @@ void MainWindow::onAction(const QString &id)
     else if (id == u"view.statusBar") { cfg().showStatusBar = act("view.statusBar")->isChecked(); inkApp()->applySettings(); }
     else if (id == u"view.outline") { cfg().showOutline = act("view.outline")->isChecked(); inkApp()->applySettings(); }
     else if (id == u"view.fullscreen") setFullscreen(act("view.fullscreen")->isChecked());
+    else if (id == u"view.split") {
+        if (!act("view.split")->isChecked()) {
+            closeSplit();
+        } else if (d) {
+            // The next tab goes beside the current one; with only one, a new tab.
+            const int i = currentIndex();
+            Document *other = m_tabs->docAt(i + 1 < tabCount() ? i + 1 : i - 1);
+            if (!other) {
+                other = inkApp()->createDocument(d->mode);
+                addDocument(other, i + 1, false);
+            }
+            showBeside(other);
+        }
+    }
+    else if (id == u"view.dimSentence" || id == u"view.dimParagraph") {
+        const QString what = id == u"view.dimSentence" ? QStringLiteral("sentence") : QStringLiteral("paragraph");
+        cfg().focusDim = m_act.value(id)->isChecked() ? what : QStringLiteral("off");
+        inkApp()->applySettings();
+    }
+    else if (id == u"view.typewriter") { cfg().typewriter = act("view.typewriter")->isChecked(); inkApp()->applySettings(); }
     else if (id == u"view.focus") setFocusMode(act("view.focus")->isChecked());
     else if (id == u"view.onTop") setOnTop(act("view.onTop")->isChecked());
     else if (id == u"edit.findAll") findInAllTabs();
@@ -703,12 +734,71 @@ Document *MainWindow::currentDoc() const
     return m_tabs->currentIndex() >= 0 ? m_tabs->docAt(m_tabs->currentIndex()) : nullptr;
 }
 
+QList<DocPage *> MainWindow::pages() const
+{
+    QList<DocPage *> out;
+    for (int i = 0; i < m_stack->count(); ++i)
+        if (auto *p = qobject_cast<DocPage *>(m_stack->widget(i)))
+            out << p;
+    if (m_sidePage)
+        out << m_sidePage;
+    return out;
+}
+
 DocPage *MainWindow::pageFor(const Document *d) const
 {
-    for (int i = 0; i < m_stack->count(); ++i)
-        if (auto *p = qobject_cast<DocPage *>(m_stack->widget(i)); p && p->doc() == d)
+    for (DocPage *p : pages())
+        if (p->doc() == d)
             return p;
     return nullptr;
+}
+
+Document *MainWindow::besideDoc() const
+{
+    return m_sidePage ? m_sidePage->doc() : nullptr;
+}
+
+// Shows d on the right; the left keeps the current tab (or, when d is the
+// current one, its neighbour).
+void MainWindow::showBeside(Document *d)
+{
+    DocPage *page = pageFor(d);
+    if (!page || page == m_sidePage)
+        return;
+    closeSplit();
+    if (d == currentDoc()) {
+        const int i = m_tabs->indexOf(d);
+        Document *other = m_tabs->docAt(i + 1 < tabCount() ? i + 1 : i - 1);
+        if (!other) {
+            other = inkApp()->createDocument(d->mode);
+            addDocument(other, i + 1, false);
+        }
+        setCurrentIndex(m_tabs->indexOf(other));
+    }
+    m_stack->removeWidget(page);
+    m_side->layout()->addWidget(page);
+    m_sidePage = page;
+    page->show();
+    page->ensureEditor();
+    const bool wasHidden = m_side->isHidden();
+    m_side->show();
+    if (wasHidden)
+        m_split->setSizes({m_split->width() / 2, m_split->width() - m_split->width() / 2});
+    if (DocPage *cur = currentPage(); cur && cur != m_sidePage)
+        m_stack->setCurrentWidget(cur);
+    act("view.split")->setChecked(true);
+}
+
+void MainWindow::closeSplit()
+{
+    if (DocPage *page = m_sidePage) {
+        m_sidePage = nullptr;
+        m_stack->addWidget(page);
+        if (page == currentPage())
+            m_stack->setCurrentWidget(page);
+    }
+    m_side->hide();
+    act("view.split")->setChecked(false);
 }
 
 DocPage *MainWindow::currentPage() const
@@ -769,7 +859,12 @@ DocPage *MainWindow::takeDocument(Document *d)
         m_conns.clear();
         m_connectedPage = nullptr;
     }
-    if (page) {
+    if (page && page == m_sidePage) {
+        m_sidePage = nullptr;
+        m_side->hide();
+        act("view.split")->setChecked(false);
+        page->setParent(nullptr);
+    } else if (page) {
         m_stack->removeWidget(page);
         page->setParent(nullptr);
     }
@@ -899,9 +994,8 @@ bool MainWindow::saveDocument(Document *d, bool saveAs)
 
 void MainWindow::saveViewStates()
 {
-    for (int i = 0; i < m_stack->count(); ++i)
-        if (auto *p = qobject_cast<DocPage *>(m_stack->widget(i)))
-            p->saveViewState();
+    for (DocPage *p : pages())
+        p->saveViewState();
 }
 
 void MainWindow::watchDocument(Document *d)
@@ -940,7 +1034,8 @@ void MainWindow::currentChanged(int)
         updateChrome();
         return;
     }
-    m_stack->setCurrentWidget(page);
+    if (page != m_sidePage)
+        m_stack->setCurrentWidget(page);
     Editor *e = page->ensureEditor();
     if (e && page != m_connectedPage)
         connectCurrent();
@@ -950,8 +1045,13 @@ void MainWindow::currentChanged(int)
     inkApp()->session()->metaChanged();
 }
 
-void MainWindow::onEditorCreated(DocPage *page, Editor *)
+void MainWindow::onEditorCreated(DocPage *page, Editor *e)
 {
+    // With two tabs on show, the one being typed in is the current one.
+    connect(e->hub(), &EditorHub::focused, this, [this, page] {
+        if (page->doc() && page->doc() != currentDoc())
+            setCurrentIndex(m_tabs->indexOf(page->doc()));
+    });
     if (page == currentPage()) {
         m_connectedPage = nullptr;
         connectCurrent();
@@ -1059,7 +1159,22 @@ void MainWindow::updateCounts()
         m_status->counts()->setText(tr("Selection: %1").arg(words(countWords(s))) + QStringLiteral(" · ") + chars(s));
     } else {
         const QString s = e->document()->toPlainText();
-        m_status->counts()->setText(words(countWords(s)) + QStringLiteral(" · ") + chars(s));
+        const int n = countWords(s);
+        m_status->counts()->setText(words(n) + QStringLiteral(" · ") + chars(s));
+        // The details: what was written since Inkling started, and how long it reads.
+        Document *d = currentDoc();
+        if (d && d->wordsAtStart < 0)
+            d->wordsAtStart = n;
+        const int written = d ? n - d->wordsAtStart : 0;
+        const int minutes = qMax(1, int(std::lround(n / 230.0)));
+        const int paragraphs = int(std::count_if(s.cbegin(), s.cend(), [](QChar ch) { return ch == u'\n'; })) + 1;
+        const int noSpaces = int(std::count_if(s.cbegin(), s.cend(), [](QChar ch) { return !ch.isSpace() && ch != QChar::ObjectReplacementCharacter; }));
+        QStringList tip;
+        tip << tr("This session: %1").arg((written > 0 ? QStringLiteral("+") : QString()) + words(written))
+            << tr("Reading time: about %1 min").arg(loc.toString(minutes))
+            << tr("Characters without spaces: %1").arg(loc.toString(noSpaces))
+            << tr("Lines: %1").arg(loc.toString(paragraphs));
+        m_status->counts()->setToolTip(tip.join(u'\n'));
     }
 }
 
@@ -1150,6 +1265,9 @@ void MainWindow::updateChrome()
     act("view.statusBar")->setChecked(cfg().showStatusBar);
     act("view.outline")->setChecked(cfg().showOutline);
     act("view.focus")->setChecked(m_focusMode);
+    act("view.dimSentence")->setChecked(cfg().focusDim == u"sentence");
+    act("view.dimParagraph")->setChecked(cfg().focusDim == u"paragraph");
+    act("view.typewriter")->setChecked(cfg().typewriter);
     act("view.fullscreen")->setChecked(isFullScreen());
     act("file.history")->setEnabled(cfg().historyEnabled);
     m_find->reposition();
@@ -1159,8 +1277,8 @@ void MainWindow::applySettings()
 {
     applyShortcuts();
     const EditorConfig c = inkApp()->editorConfig();
-    for (int i = 0; i < m_stack->count(); ++i)
-        if (auto *p = qobject_cast<DocPage *>(m_stack->widget(i)); p && p->editor())
+    for (DocPage *p : pages())
+        if (p->editor())
             p->editor()->applyConfig(c);
     updateChrome();
     m_tabs->update();
@@ -1775,6 +1893,7 @@ void MainWindow::tabContextMenu(int index, const QPoint &global)
     QAction *pin = menu.addAction(d->pinned ? tr("Unpin") : tr("Pin"));
     QAction *rename = menu.addAction(d->isUntitled() ? tr("Rename…") : tr("Rename file…"));
     QAction *duplicate = menu.addAction(tr("Duplicate"));
+    QAction *beside = menu.addAction(d == besideDoc() ? tr("Close split view") : tr("Open in split view"));
     QAction *detach = menu.addAction(tr("Move to new window"));
     detach->setEnabled(tabCount() > 1);
     menu.addSeparator();
@@ -1787,7 +1906,9 @@ void MainWindow::tabContextMenu(int index, const QPoint &global)
     QAction *chosen = menu.exec(global);
     if (!chosen)
         return;
-    if (chosen == close) {
+    if (chosen == beside) {
+        d == besideDoc() ? closeSplit() : showBeside(d);
+    } else if (chosen == close) {
         closeTab(m_tabs->indexOf(d));
     } else if (chosen == closeOthers || chosen == closeRight) {
         const QList<Document *> docs = documents();

@@ -102,6 +102,10 @@ void Settings::load()
     useSpaces = bl("editor/useSpaces", d.useSpaces);
     highlightLine = bl("editor/highlightLine", d.highlightLine);
     cursorWidth = qBound(1, in("editor/cursorWidth", d.cursorWidth), 4);
+    focusDim = str("editor/focusDim", d.focusDim);
+    if (focusDim != u"sentence" && focusDim != u"paragraph")
+        focusDim = d.focusDim;
+    typewriter = bl("editor/typewriter", d.typewriter);
     autoFormat = bl("editor/autoFormat", d.autoFormat);
     autoLinks = bl("editor/autoLinks", d.autoLinks);
     smartLists = bl("editor/smartLists", d.smartLists);
@@ -175,6 +179,8 @@ void Settings::save() const
     s->setValue(QStringLiteral("editor/useSpaces"), useSpaces);
     s->setValue(QStringLiteral("editor/highlightLine"), highlightLine);
     s->setValue(QStringLiteral("editor/cursorWidth"), cursorWidth);
+    s->setValue(QStringLiteral("editor/focusDim"), focusDim);
+    s->setValue(QStringLiteral("editor/typewriter"), typewriter);
     s->setValue(QStringLiteral("editor/autoFormat"), autoFormat);
     s->setValue(QStringLiteral("editor/autoLinks"), autoLinks);
     s->setValue(QStringLiteral("editor/smartLists"), smartLists);

@@ -150,6 +150,7 @@ QScrollBar::handle:vertical:hover { background: %handleHover; border-radius: 4px
 QScrollBar::handle:horizontal:hover { background: %handleHover; border-radius: 4px; margin: 3px 3px 3px 3px; }
 QScrollBar::add-line, QScrollBar::sub-line { width: 0; height: 0; border: none; background: none; }
 QScrollBar::add-page, QScrollBar::sub-page { background: transparent; }
+QSplitter#Split::handle { background: %border; }
 QAbstractScrollArea::corner { background: transparent; }
 QLineEdit, QSpinBox, QDoubleSpinBox, QComboBox, QPlainTextEdit#Field, QKeySequenceEdit {
     background: %editor; color: %text; border: 1px solid %border; border-radius: 6px; padding: 4px 8px;

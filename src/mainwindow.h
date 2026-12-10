@@ -37,6 +37,10 @@ public:
     DocPage *currentPage() const;
     DocPage *pageFor(const Document *d) const;
     Editor *currentEditor() const;
+    // Split view: a second tab shown next to the current one.
+    void showBeside(Document *d);
+    void closeSplit();
+    Document *besideDoc() const;
 
     void addDocument(Document *d, int index = -1, bool activate = true, DocPage *page = nullptr);
     DocPage *takeDocument(Document *d);
@@ -120,6 +124,10 @@ private:
     TabBar *m_tabs;
     FormatBar *m_format;
     QStackedWidget *m_stack;
+    class QSplitter *m_split;
+    QWidget *m_side;
+    QPointer<DocPage> m_sidePage;
+    QList<DocPage *> pages() const;
     QWidget *m_body;
     FindBar *m_find;
     Outline *m_outline;

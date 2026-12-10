@@ -287,6 +287,8 @@ void PreferencesDialog::resetSection(int page)
         s.lineNumbers = d.lineNumbers;
         s.highlightLine = d.highlightLine;
         s.cursorWidth = d.cursorWidth;
+        s.focusDim = d.focusDim;
+        s.typewriter = d.typewriter;
         s.autoFormat = d.autoFormat;
         s.autoLinks = d.autoLinks;
         s.smartLists = d.smartLists;
@@ -467,6 +469,11 @@ QWidget *PreferencesDialog::buildEditor()
     b.check(tr("Show line numbers in plain text"), s.lineNumbers);
     b.check(tr("Highlight the current line"), s.highlightLine);
     b.spin(tr("Cursor width"), s.cursorWidth, 1, 4, QStringLiteral(" px"));
+    b.combo(tr("Dim the rest of the text"), {{QStringLiteral("off"), tr("No")},
+                                             {QStringLiteral("sentence"), tr("All but the current sentence")},
+                                             {QStringLiteral("paragraph"), tr("All but the current paragraph")}},
+            s.focusDim);
+    b.check(tr("Typewriter scrolling: keep the current line in the middle"), s.typewriter);
 
     b.section(tr("Typing"));
     b.check(tr("Format Markdown while typing (# heading, - list, **bold**…)"), s.autoFormat);

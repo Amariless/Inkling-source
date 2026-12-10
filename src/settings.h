@@ -46,6 +46,8 @@ struct Settings {
     bool useSpaces = false;
     bool highlightLine = false;
     int cursorWidth = 2;
+    QString focusDim = QStringLiteral("off"); // off | sentence | paragraph: the rest is dimmed
+    bool typewriter = false;        // the line being written stays in the middle
     bool autoFormat = true;
     bool autoLinks = true;
     bool smartLists = true;

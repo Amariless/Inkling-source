@@ -27,6 +27,8 @@ struct EditorConfig {
     bool lineNumbers = false;  // plain text only
     int maxWidth = 0;          // px at 100% zoom, 0 = unlimited
     int cursorWidth = 2;
+    int focusDim = 0;          // 1 sentence, 2 paragraph: the rest of the text is dimmed
+    bool typewriter = false;   // the caret line stays in the middle
     bool autoFormat = true;
     bool autoLinks = true;
     bool smartLists = true;
@@ -224,6 +226,9 @@ protected:
     void showEvent(QShowEvent *e) override;
 
 private:
+    void centerCaret();
+    void extendScrollRange();
+    bool m_typewriter = false;
     bool handleSpecialKey(QKeyEvent *e);
     // A wiki link, footnote or math right under pos (or ending at the caret).
     bool rawSpanAt(const QPoint &pos, md::RawKind *kind, QString *span, int *start) const;

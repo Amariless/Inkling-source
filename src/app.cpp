@@ -933,6 +933,8 @@ EditorConfig App::editorConfig() const
     c.wordWrap = s.wordWrap;
     c.lineNumbers = s.lineNumbers;
     c.highlightLine = s.highlightLine;
+    c.focusDim = s.focusDim == u"sentence" ? 1 : s.focusDim == u"paragraph" ? 2 : 0;
+    c.typewriter = s.typewriter;
     c.maxWidth = s.limitWidth ? s.maxWidth : 0;
     c.cursorWidth = s.cursorWidth;
     c.autoFormat = s.autoFormat;
