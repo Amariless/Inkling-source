@@ -437,6 +437,25 @@ private Q_SLOTS:
         QCOMPARE(loaded.closedMax, 33);
         s = before;
         s.save();
+
+        // A settings file carries preferences to another computer, not its recent files.
+        Settings mine = before;
+        mine.fontSize = 17;
+        mine.shortcuts.insert(QStringLiteral("edit.find"), QStringLiteral("Ctrl+J"));
+        mine.recentFiles = {QStringLiteral("/secreto.md")};
+        const QString file = dir + QStringLiteral("/ajustes.ini");
+        QVERIFY(mine.exportTo(file));
+        QVERIFY(!readFile(file).contains(QStringLiteral("secreto")));
+        Settings other = before;
+        other.recentFiles = {QStringLiteral("/mio.md")};
+        QVERIFY(other.importFrom(file));
+        QCOMPARE(other.fontSize, 17.0);
+        QCOMPARE(other.shortcuts.value(QStringLiteral("edit.find")), QStringLiteral("Ctrl+J"));
+        QCOMPARE(other.recentFiles, QStringList{QStringLiteral("/mio.md")});
+        writeFile(dir + QStringLiteral("/vacio.ini"), "");
+        QVERIFY(!other.importFrom(dir + QStringLiteral("/vacio.ini")));
+        s = before;
+        s.save();
     }
 
     void languageChangesAtOnce()
@@ -892,6 +911,34 @@ private Q_SLOTS:
         QVERIFY(html.contains(QStringLiteral("<img src=\"data:image/png;base64,")));
         QVERIFY(html.contains(QStringLiteral("<img src=\"https://e.org/x.png\" alt=\"fuera\">")));
         w->closeTab(w->currentIndex());
+    }
+
+    void exportsWithPandoc()
+    {
+#ifdef Q_OS_UNIX
+        // A stand-in for pandoc: records its arguments and what it was given.
+        const QString fake = dir + QStringLiteral("/fake-pandoc");
+        writeFile(fake, "#!/bin/sh\n"
+                        "case \"$2\" in *wikilinks*) echo 'Unknown extension: wikilinks_title_after_pipe' >&2; exit 23;; esac\n"
+                        "echo \"$@\" > \"$0.args\"\n"
+                        "while [ \"$1\" != --output ]; do shift; done\n"
+                        "cat > \"$2\"\n");
+        QFile::setPermissions(fake, QFile::permissions(fake) | QFile::ExeOwner);
+        qputenv("INKLING_PANDOC", fake.toUtf8());
+        const QString path = dir + QStringLiteral("/web/pandoc.md");
+        writeFile(path, "# Título\n\nVer [[otra]].\n");
+        MainWindow *w = win();
+        inkApp()->openFiles({path}, w);
+        const QString out = dir + QStringLiteral("/salida.docx");
+        QVERIFY(w->exportPandoc(w->currentDoc(), out));
+        QCOMPARE(readFile(out), QStringLiteral("# Título\n\nVer [[otra]].\n"));
+        // Older pandoc without wiki links: plain Markdown the second time.
+        QVERIFY(readFile(fake + QStringLiteral(".args")).startsWith(QStringLiteral("--from markdown --standalone")));
+        qunsetenv("INKLING_PANDOC");
+        w->closeTab(w->currentIndex());
+#else
+        QSKIP("Uses a shell script as pandoc");
+#endif
     }
 
     void systemAccent()

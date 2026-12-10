@@ -2,6 +2,7 @@
 
 #include <QCoreApplication>
 #include <QDir>
+#include <QFile>
 #include <QFileInfo>
 #include <QSettings>
 #include <QStandardPaths>
@@ -52,6 +53,12 @@ static QSettings *openIni()
 void Settings::load()
 {
     std::unique_ptr<QSettings> s(openIni());
+    loadFrom(*s);
+}
+
+void Settings::loadFrom(QSettings &ini)
+{
+    QSettings *s = &ini;
     const Settings d; // defaults
     // Up to 1.2 the first group was called "general", which QSettings writes
     // as [%General] but reads back as "General", so it never loaded. Values
@@ -145,6 +152,44 @@ void Settings::load()
 void Settings::save() const
 {
     std::unique_ptr<QSettings> s(openIni());
+    saveTo(*s);
+}
+
+// Preferences and shortcuts, without the list of recent files and other
+// things that belong to this computer.
+bool Settings::exportTo(const QString &file) const
+{
+    QFile::remove(file);
+    QSettings s(file, QSettings::IniFormat);
+    saveTo(s);
+    s.remove(QStringLiteral("state"));
+    s.sync();
+    return s.status() == QSettings::NoError;
+}
+
+bool Settings::importFrom(const QString &file)
+{
+    if (!QFileInfo(file).isReadable())
+        return false;
+    QSettings s(file, QSettings::IniFormat);
+    if (s.status() != QSettings::NoError || s.allKeys().isEmpty())
+        return false;
+    const Settings here = *this;
+    loadFrom(s);
+    firstRunDone = here.firstRunDone;
+    templateOffered = here.templateOffered;
+    fileModes = here.fileModes;
+    recentFiles = here.recentFiles;
+    prefsGeometry = here.prefsGeometry;
+    if (saveDir != here.saveDir && !QFileInfo(saveDir).isDir())
+        saveDir = here.saveDir; // a folder from another computer
+    save();
+    return true;
+}
+
+void Settings::saveTo(QSettings &ini) const
+{
+    QSettings *s = &ini;
     s->remove(QStringLiteral("General"));
     s->setValue(QStringLiteral("app/language"), language);
     s->setValue(QStringLiteral("app/restoreSession"), restoreSession);

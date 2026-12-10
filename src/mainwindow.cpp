@@ -439,7 +439,7 @@ void MainWindow::buildMenus()
     add(file, {"", "file.save", "file.saveAs", "file.saveAll", "file.duplicate", "file.reload", "file.rename", "", "file.reopenClosed"});
     m_closedMenu = file->addMenu(tr("Recently closed"));
     connect(m_closedMenu, &QMenu::aboutToShow, this, &MainWindow::buildClosedMenu);
-    add(file, {"file.history", "", "file.print", "file.exportPdf", "file.exportHtml", "", "file.showInFolder", "file.copyPath", "",
+    add(file, {"file.history", "", "file.print", "file.exportPdf", "file.exportHtml", "file.exportPandoc", "", "file.showInFolder", "file.copyPath", "",
                "file.closeTab", "file.closeWindow", "file.quit"});
 
     QMenu *edit = mb->addMenu(tr("&Edit"));
@@ -566,6 +566,7 @@ void MainWindow::onAction(const QString &id)
     else if (id == u"file.print") printDocument(false);
     else if (id == u"file.exportPdf") printDocument(true);
     else if (id == u"file.exportHtml") { if (d) exportHtml(d, QString()); }
+    else if (id == u"file.exportPandoc") { if (d) exportPandoc(d, QString()); }
     else if (id == u"file.showInFolder") { if (d && !d->isUntitled()) showInFolder(d->path); }
     else if (id == u"file.copyPath") { if (d && !d->isUntitled()) QGuiApplication::clipboard()->setText(QDir::toNativeSeparators(d->path)); }
     else if (id == u"file.closeTab") closeTab(currentIndex());
@@ -1752,6 +1753,65 @@ void MainWindow::printDocument(bool pdf)
     QFont f = inkApp()->editorConfig().font;
     copy->setDefaultFont(f);
     copy->print(&printer);
+}
+
+bool MainWindow::exportPandoc(Document *d, QString target)
+{
+    if (!d || !d->text())
+        return false;
+    QString pandoc = qEnvironmentVariable("INKLING_PANDOC");
+    if (pandoc.isEmpty())
+        pandoc = QStandardPaths::findExecutable(QStringLiteral("pandoc"));
+    if (pandoc.isEmpty()) {
+        dialogs::message(this, tr("Export with Pandoc"),
+                         tr("Pandoc is not installed. It is a free program that turns notes into Word, OpenDocument, EPUB, "
+                            "LaTeX and many other formats; once installed, Inkling uses it from here.")
+                             + QStringLiteral("\n\nhttps://pandoc.org/installing.html"));
+        return false;
+    }
+    if (target.isEmpty()) {
+        const QString base = QFileInfo(d->isUntitled() ? d->suggestedFileName() : d->path).completeBaseName();
+        const QString dir = d->isUntitled() ? QStandardPaths::writableLocation(QStandardPaths::DocumentsLocation) : QFileInfo(d->path).absolutePath();
+        const QStringList filters{tr("Word document (*.docx)"), tr("OpenDocument text (*.odt)"), tr("E-book (*.epub)"),
+                                  tr("Rich text (*.rtf)"), tr("LaTeX (*.tex)"), tr("Web page (*.html *.htm)")};
+        QString selected = filters.first();
+        target = QFileDialog::getSaveFileName(this, tr("Export with Pandoc"), dir + u'/' + base + QStringLiteral(".docx"),
+                                              filters.join(QStringLiteral(";;")), &selected);
+        if (target.isEmpty())
+            return false;
+        if (QFileInfo(target).suffix().isEmpty()) {
+            static const QRegularExpression ext(QStringLiteral("\\*(\\.[a-z]+)"));
+            target += ext.match(selected).captured(1);
+        }
+    }
+    const QString folder = d->isUntitled() ? QDir::currentPath() : QFileInfo(d->path).absolutePath();
+    const QByteArray input = d->contentText().toUtf8();
+    // Pandoc's Markdown with what Inkling writes: tasks, tables, ~~strike~~,
+    // $math$ and [[links]]. Older versions without wiki links get plain Markdown.
+    QString err;
+    for (const QString &from : {QStringLiteral("markdown+wikilinks_title_after_pipe"), QStringLiteral("markdown")}) {
+        QProcess p;
+        p.setWorkingDirectory(folder);
+        QApplication::setOverrideCursor(Qt::WaitCursor);
+        p.start(pandoc, {QStringLiteral("--from"), from, QStringLiteral("--standalone"), QStringLiteral("--resource-path"), folder,
+                         QStringLiteral("--output"), target});
+        bool done = p.waitForStarted(10000);
+        if (done) {
+            p.write(input);
+            p.closeWriteChannel();
+            done = p.waitForFinished(120000);
+        }
+        QApplication::restoreOverrideCursor();
+        if (done && p.exitStatus() == QProcess::NormalExit && p.exitCode() == 0)
+            return true;
+        err = done ? QString::fromLocal8Bit(p.readAllStandardError()).trimmed() : p.errorString();
+        if (!done)
+            p.kill();
+        if (!err.contains(QStringLiteral("xtension")))
+            break;
+    }
+    dialogs::message(this, tr("Export with Pandoc"), tr("Pandoc could not export the note:\n%1").arg(err.left(1500)));
+    return false;
 }
 
 bool MainWindow::exportHtml(Document *d, QString target)

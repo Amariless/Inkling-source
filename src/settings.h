@@ -75,8 +75,13 @@ struct Settings {
 
     void load();
     void save() const;
+    bool exportTo(const QString &file) const;
+    bool importFrom(const QString &file);   // keeps recent files and the like
     void addRecent(const QString &path);
     void setFileMode(const QString &path, const QString &mode);
+
+    void loadFrom(class QSettings &s);
+    void saveTo(class QSettings &s) const;
 
     static Settings &instance();
     static bool portable();

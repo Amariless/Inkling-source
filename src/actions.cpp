@@ -23,6 +23,7 @@ const QList<ActionDef> &all()
         {"file.print", QT_TRANSLATE_NOOP("Inkling", "Print…"), "Ctrl+P"},
         {"file.exportHtml", QT_TRANSLATE_NOOP("Inkling", "Export as HTML…"), ""},
         {"file.exportPdf", QT_TRANSLATE_NOOP("Inkling", "Export as PDF…"), ""},
+        {"file.exportPandoc", QT_TRANSLATE_NOOP("Inkling", "Export with Pandoc…"), ""},
         {"file.showInFolder", QT_TRANSLATE_NOOP("Inkling", "Show in folder"), ""},
         {"file.copyPath", QT_TRANSLATE_NOOP("Inkling", "Copy file path"), ""},
         {"file.closeTab", QT_TRANSLATE_NOOP("Inkling", "Close tab"), "Ctrl+W;Ctrl+F4"},

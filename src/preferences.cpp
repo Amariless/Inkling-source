@@ -16,6 +16,8 @@
 #include <QFileDialog>
 #include <QFontComboBox>
 #include <QFormLayout>
+#include <QDir>
+#include <QStandardPaths>
 #include <QHeaderView>
 #include <QKeySequenceEdit>
 #include <QLabel>
@@ -719,6 +721,36 @@ QWidget *PreferencesDialog::buildAdvanced()
     f->addRow(open);
     if (Settings::portable())
         b.hint(tr("Portable mode is active (a “portable” file sits next to the program)."));
+    b.section(tr("Settings file"));
+    b.hint(tr("Take your preferences and shortcuts to another computer, or keep a copy."));
+    auto *exportBtn = new QPushButton(tr("Export settings…"));
+    auto *importBtn = new QPushButton(tr("Import settings…"));
+    connect(exportBtn, &QPushButton::clicked, this, [this] {
+        const QString file = QFileDialog::getSaveFileName(this, tr("Export settings"),
+                                                          QStandardPaths::writableLocation(QStandardPaths::DocumentsLocation)
+                                                              + QStringLiteral("/inkling-settings.ini"),
+                                                          tr("Settings (*.ini)"));
+        if (!file.isEmpty() && !cfg().exportTo(file))
+            dialogs::message(this, tr("Export settings"), tr("Could not write %1.").arg(QDir::toNativeSeparators(file)));
+    });
+    connect(importBtn, &QPushButton::clicked, this, [this] {
+        const QString file = QFileDialog::getOpenFileName(this, tr("Import settings"),
+                                                          QStandardPaths::writableLocation(QStandardPaths::DocumentsLocation),
+                                                          tr("Settings (*.ini)"));
+        if (file.isEmpty())
+            return;
+        if (!cfg().importFrom(file)) {
+            dialogs::message(this, tr("Import settings"), tr("%1 is not an Inkling settings file.").arg(QDir::toNativeSeparators(file)));
+            return;
+        }
+        changed();
+        close();
+    });
+    auto *moveRow = new QHBoxLayout;
+    moveRow->addWidget(exportBtn);
+    moveRow->addWidget(importBtn);
+    moveRow->addStretch(1);
+    f->addRow(moveRow);
     b.section(tr("Maintenance"));
     auto *clearClosed = new QPushButton(tr("Forget recently closed tabs"));
     connect(clearClosed, &QPushButton::clicked, this, [this] {
