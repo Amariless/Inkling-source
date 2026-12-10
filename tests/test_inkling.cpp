@@ -362,6 +362,8 @@ private Q_SLOTS:
             QStringLiteral("mail@z.es"), QStringLiteral("\""), QStringLiteral("é"), QStringLiteral("😀"), QStringLiteral("\r\n"),
             QStringLiteral("\u00a0"), QStringLiteral("&amp;"), QStringLiteral("x.png"), QStringLiteral("\"t\""),
             QStringLiteral("~~~"), QStringLiteral("\r"), QStringLiteral(":"), QStringLiteral("-|-"), QStringLiteral("\u2029"),
+            QStringLiteral("$"), QStringLiteral("$$"), QStringLiteral("$x$"), QStringLiteral("$$\n"), QStringLiteral("[["),
+            QStringLiteral("]]"), QStringLiteral("[^1]"), QStringLiteral("[^"), QStringLiteral("---\n"), QStringLiteral("..."),
         };
         // INKLING_FUZZ=<iterations>[,<seed>] runs a longer search.
         const QStringList fuzz = qEnvironmentVariable("INKLING_FUZZ").split(u',');
@@ -537,6 +539,50 @@ private Q_SLOTS:
         QCOMPARE(md::save(d), QStringLiteral("a\na\nb\nc"));
         ops::deleteLines(c2, true, style);
         QCOMPARE(md::save(d), QStringLiteral("a\nb\nc"));
+    }
+
+    // Notes from Obsidian, Hugo, Jekyll, Zettlr or Pandoc come back byte for
+    // byte: front matter, footnotes, wiki links, embeds and math.
+    void otherAppsMarkdownSurvives()
+    {
+        const QString note = QStringLiteral(
+            "---\ntitle: Mi nota\ntags: [a, b]\naliases:\n  - \"x_y\"\n---\n\n# Hola\n\n"
+            "Texto[^1] con **[[Otra nota|alias]]**, ![[foto.png]] y $E=mc^2$ o $\\{x\\}_1$.\n\n"
+            "[^1]: Una nota al pie con [[enlace]].\n\n"
+            "$$\n\\frac{a_1}{b_2} \\{ x \\}\n$$\n\n```mermaid\ngraph TD; A-->B\n```\n\nCuesta $5.");
+        auto *d = newDoc(note);
+        QCOMPARE(md::save(d), note);
+        // The front matter is a block of its own, as YAML, not two rules.
+        const QTextBlockFormat fm = d->firstBlock().blockFormat();
+        QVERIFY(fm.boolProperty(md::CodeBlockProp));
+        QCOMPARE(fm.stringProperty(md::CodeLangProp), QStringLiteral("yaml"));
+        QCOMPARE(d->firstBlock().text(), QStringLiteral("title: Mi nota"));
+        // ...and it is not part of an exported page.
+        const QString html = md::toHtml(md::parse(note));
+        QVERIFY(!html.contains(u"title: Mi nota"));
+        QVERIFY(html.contains(u"[[Otra nota|alias]]"));
+
+        // A rule drawn at the very top is not mistaken for front matter
+        // once saved.
+        md::Block rule;
+        rule.kind = md::Block::Rule;
+        md::Block text;
+        text.runs = {{QStringLiteral("texto")}};
+        const QString saved0 = md::serialize({rule, text, rule});
+        QCOMPARE(saved0, QStringLiteral("***\ntexto\n---"));
+        QCOMPARE(md::parse(saved0).first().kind, md::Block::Rule);
+        // Typed by hand, they are written as they are too.
+        auto *t = newDoc();
+        QTextCursor c(t);
+        c.insertText(QStringLiteral("ver [[nota]] y $a_b$ y [^2]"));
+        QCOMPARE(md::save(t), QStringLiteral("ver [[nota]] y $a_b$ y [^2]"));
+        // Loose dollars never pair up into math.
+        auto *m = newDoc();
+        QTextCursor c2(m);
+        c2.insertText(QStringLiteral("de $5 a $10"));
+        const QString saved = md::save(m);
+        QCOMPARE(md::parse(saved).first().runs.size(), 1);
+        QCOMPARE(md::parse(saved).first().plainText(), QStringLiteral("de $5 a $10"));
     }
 
     // Sorting follows the language: in Spanish "ñ" is a letter after "n" (the

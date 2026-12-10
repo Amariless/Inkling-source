@@ -96,6 +96,7 @@ private:
     void insertDate();
     void gotoLine();
     void editLink();
+    void openNoteLink(const QString &link);
     void insertImage();
     void showHistory();
     void printDocument(bool pdf);

@@ -28,6 +28,7 @@
 #include <QClipboard>
 #include <QCloseEvent>
 #include <QDesktopServices>
+#include <QDirIterator>
 #include <QDir>
 #include <QDrag>
 #include <QFileDialog>
@@ -435,6 +436,8 @@ void MainWindow::buildMenus()
                "edit.find", "edit.findNext", "edit.findPrev", "edit.replace", "edit.findAll", ""});
     QMenu *lines = edit->addMenu(tr("Lines"));
     add(lines, {"edit.duplicateLine", "edit.deleteLine", "edit.moveUp", "edit.moveDown", "", "edit.sortAsc", "edit.sortDesc", "edit.unique"});
+    QMenu *cursors = edit->addMenu(tr("Cursors"));
+    add(cursors, {"edit.addCursorAbove", "edit.addCursorBelow", "edit.selectOccurrences"});
     QMenu *cases = edit->addMenu(tr("Change case"));
     add(cases, {"edit.upper", "edit.lower", "edit.title"});
     add(edit, {"edit.insertDate", "", "edit.preferences"});
@@ -574,6 +577,9 @@ void MainWindow::onAction(const QString &id)
             runSearch(true, id == u"edit.findNext" ? 1 : -1);
     }
     else if (id == u"edit.gotoLine") gotoLine();
+    else if (id == u"edit.addCursorAbove") { if (e) e->addCursorVertically(-1); }
+    else if (id == u"edit.addCursorBelow") { if (e) e->addCursorVertically(1); }
+    else if (id == u"edit.selectOccurrences") { if (e) e->selectAllOccurrences(); }
     else if (id.startsWith(u"edit.") && r && r->inTable()
              && QStringList{QStringLiteral("edit.duplicateLine"), QStringLiteral("edit.deleteLine"), QStringLiteral("edit.moveUp"),
                             QStringLiteral("edit.moveDown"), QStringLiteral("edit.sortAsc"), QStringLiteral("edit.sortDesc"),
@@ -979,6 +985,7 @@ void MainWindow::connectCurrent()
             inkApp()->session()->metaChanged();
         });
         m_conns << connect(e->hub(), &EditorHub::editLinkRequested, this, &MainWindow::editLink);
+        m_conns << connect(e->hub(), &EditorHub::noteLinkActivated, this, &MainWindow::openNoteLink);
         m_conns << connect(d, &Document::contentChanged, this, [this] {
             scheduleCounts();
             if (m_outline->isVisible())
@@ -1486,6 +1493,54 @@ void MainWindow::insertImage()
         return;
     r->insertImages(files);
     r->setFocus();
+}
+
+// [[note]], [[note|shown]] or [[note#heading]]: the note is looked up next
+// to this one, then in the folders below (as in an Obsidian vault).
+void MainWindow::openNoteLink(const QString &link)
+{
+    const QString name = link.section(u'|', 0, 0).section(u'#', 0, 0).section(u'^', 0, 0).trimmed();
+    Document *d = currentDoc();
+    if (name.isEmpty() || !d)
+        return;
+    if (d->path.isEmpty()) {
+        dialogs::message(this, tr("Link to a note"), tr("Save this note first: the notes it links to are looked up in its folder."));
+        return;
+    }
+    const QString base = QFileInfo(d->path).absolutePath();
+    auto findIn = [&name](const QString &dir) {
+        for (const char *ext : {"", ".md", ".markdown", ".txt"}) {
+            const QString p = dir + u'/' + name + QLatin1String(ext);
+            if (QFileInfo(p).isFile())
+                return p;
+        }
+        return QString();
+    };
+    QString found = findIn(base);
+    if (found.isEmpty()) {
+        QDirIterator it(base, QDir::Dirs | QDir::NoDotAndDotDot, QDirIterator::Subdirectories);
+        for (int n = 0; found.isEmpty() && it.hasNext() && n < 2000; ++n)
+            found = findIn(it.next());
+    }
+    if (found.isEmpty()) {
+        const QString target = base + u'/' + name + (QFileInfo(name).suffix().isEmpty() ? QStringLiteral(".md") : QString());
+        if (!dialogs::confirm(this, tr("Link to a note"), tr("“%1” does not exist yet. Create it next to this note?").arg(name),
+                              tr("Create")))
+            return;
+        QDir().mkpath(QFileInfo(target).absolutePath());
+        QFile f(target);
+        if (!f.open(QIODevice::WriteOnly | QIODevice::NewOnly)) {
+            dialogs::message(this, tr("Link to a note"), tr("Could not create %1.").arg(QDir::toNativeSeparators(target)));
+            return;
+        }
+        f.close();
+        found = target;
+    }
+    static const QStringList text = {QStringLiteral("md"), QStringLiteral("markdown"), QStringLiteral("txt"), QString()};
+    if (text.contains(QFileInfo(found).suffix().toLower()))
+        inkApp()->openFiles({found}, this);
+    else // an embedded picture or PDF: the system's viewer
+        QDesktopServices::openUrl(QUrl::fromLocalFile(found));
 }
 
 void MainWindow::editLink()

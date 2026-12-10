@@ -341,13 +341,296 @@ void Editor::updateCurrentLine()
         s.cursor = c;
         m_lineSel.append(s);
     }
-    applyExtraSelections(m_lineSel + m_searchSel);
+    refreshSelections();
 }
 
 void Editor::setSearchSelections(const QList<QTextEdit::ExtraSelection> &sel)
 {
     m_searchSel = sel;
-    applyExtraSelections(m_lineSel + m_searchSel);
+    refreshSelections();
+}
+
+// --- more than one cursor ------------------------------------------------------
+
+void Editor::refreshSelections()
+{
+    QList<QTextEdit::ExtraSelection> all = m_lineSel + m_searchSel;
+    const QPalette pal = area()->palette();
+    for (const QTextCursor &c : std::as_const(m_extra)) {
+        if (!c.hasSelection())
+            continue;
+        QTextEdit::ExtraSelection s;
+        s.cursor = c;
+        s.format.setBackground(pal.color(QPalette::Highlight));
+        s.format.setForeground(pal.color(QPalette::HighlightedText));
+        all.append(s);
+    }
+    applyExtraSelections(all);
+}
+
+void Editor::clearExtraCursors()
+{
+    if (m_extra.isEmpty())
+        return;
+    m_extra.clear();
+    refreshSelections();
+    area()->viewport()->update();
+}
+
+// Runs op on every cursor, as one undo step when it edits; cursors that end
+// up in the same place become one.
+template<class Op> void Editor::forEachCursor(Op op, bool edit)
+{
+    QTextCursor main = textCursor();
+    QList<QTextCursor *> all{&main};
+    for (QTextCursor &c : m_extra)
+        all.append(&c);
+    std::sort(all.begin(), all.end(), [](const QTextCursor *a, const QTextCursor *b) { return a->position() > b->position(); });
+    if (edit)
+        main.beginEditBlock();
+    for (QTextCursor *c : all)
+        op(*c);
+    if (edit)
+        main.endEditBlock();
+    QList<QTextCursor> kept;
+    for (const QTextCursor &c : std::as_const(m_extra)) {
+        const bool same = (c.position() == main.position() && c.anchor() == main.anchor())
+            || std::any_of(kept.cbegin(), kept.cend(), [&c](const QTextCursor &k) { return k.position() == c.position() && k.anchor() == c.anchor(); });
+        if (!same)
+            kept.append(c);
+    }
+    m_extra = kept;
+    setTextCursor(main);
+    ensureCursorVisible();
+    refreshSelections();
+    area()->viewport()->update();
+}
+
+bool Editor::multiCursorKey(QKeyEvent *e)
+{
+    if (m_extra.isEmpty())
+        return false;
+    const int key = e->key();
+    const auto mods = e->modifiers() & ~Qt::KeypadModifier;
+    const bool shift = mods & Qt::ShiftModifier, ctrl = mods & Qt::ControlModifier;
+    if (key == Qt::Key_Escape) {
+        clearExtraCursors();
+        return true;
+    }
+    if (isReadOnly())
+        return false;
+    if (isTyping(e)) {
+        const QString text = e->text();
+        forEachCursor([&text](QTextCursor &c) { c.insertText(text); });
+        return true;
+    }
+    switch (key) {
+    case Qt::Key_Backspace:
+    case Qt::Key_Delete:
+        forEachCursor([key, ctrl](QTextCursor &c) {
+            if (!c.hasSelection() && ctrl)
+                c.movePosition(key == Qt::Key_Backspace ? QTextCursor::PreviousWord : QTextCursor::NextWord, QTextCursor::KeepAnchor);
+            if (c.hasSelection())
+                c.removeSelectedText();
+            else if (key == Qt::Key_Backspace)
+                c.deletePreviousChar();
+            else
+                c.deleteChar();
+        });
+        return true;
+    case Qt::Key_Return:
+    case Qt::Key_Enter:
+        forEachCursor([](QTextCursor &c) { c.insertBlock(); });
+        return true;
+    case Qt::Key_Tab: {
+        if (mods != Qt::NoModifier)
+            break;
+        const QString unit = m_cfg.useSpaces ? QString(m_cfg.tabWidth, u' ') : QStringLiteral("\t");
+        forEachCursor([&unit](QTextCursor &c) { c.insertText(unit); });
+        return true;
+    }
+    case Qt::Key_Left:
+    case Qt::Key_Right:
+    case Qt::Key_Up:
+    case Qt::Key_Down:
+    case Qt::Key_Home:
+    case Qt::Key_End: {
+        if (mods & Qt::AltModifier)
+            break;
+        QTextCursor::MoveOperation op = QTextCursor::NoMove;
+        switch (key) {
+        case Qt::Key_Left: op = ctrl ? QTextCursor::WordLeft : QTextCursor::Left; break;
+        case Qt::Key_Right: op = ctrl ? QTextCursor::WordRight : QTextCursor::Right; break;
+        case Qt::Key_Up: op = QTextCursor::Up; break;
+        case Qt::Key_Down: op = QTextCursor::Down; break;
+        case Qt::Key_Home: op = QTextCursor::StartOfLine; break;
+        default: op = QTextCursor::EndOfLine; break;
+        }
+        const auto mode = shift ? QTextCursor::KeepAnchor : QTextCursor::MoveAnchor;
+        forEachCursor(
+            [op, mode, shift](QTextCursor &c) {
+                // Without Shift, an arrow first collapses a selection to its side.
+                if (!shift && c.hasSelection() && (op == QTextCursor::Left || op == QTextCursor::Right)) {
+                    const int to = op == QTextCursor::Left ? c.selectionStart() : c.selectionEnd();
+                    c.setPosition(to);
+                    return;
+                }
+                c.movePosition(op, mode);
+            },
+            false);
+        return true;
+    }
+    default:
+        break;
+    }
+    if (key == Qt::Key_Shift || key == Qt::Key_Control || key == Qt::Key_Alt || key == Qt::Key_Meta || key == Qt::Key_AltGr)
+        return false;
+    clearExtraCursors(); // anything else works on the one cursor
+    return false;
+}
+
+void Editor::addCursorVertically(int direction)
+{
+    QTextCursor main = textCursor();
+    QTextCursor edge = main;
+    for (const QTextCursor &c : std::as_const(m_extra))
+        if ((direction < 0) == (c.position() < edge.position()))
+            edge = c;
+    QTextCursor next = edge;
+    next.clearSelection();
+    if (!next.movePosition(direction < 0 ? QTextCursor::Up : QTextCursor::Down) || next.position() == edge.position())
+        return;
+    m_extra.append(main);
+    setTextCursor(next);
+    ensureCursorVisible();
+    refreshSelections();
+    area()->viewport()->update();
+}
+
+// A cursor on every other place with the selected text (or the word at the
+// cursor), so all can be changed at once.
+void Editor::selectAllOccurrences()
+{
+    QTextCursor main = textCursor();
+    if (!main.hasSelection())
+        main.select(QTextCursor::WordUnderCursor);
+    const QString text = main.selectedText();
+    if (text.isEmpty() || text.contains(QChar::ParagraphSeparator))
+        return;
+    QList<QTextCursor> found;
+    for (QTextCursor c = document()->find(text, 0, QTextDocument::FindCaseSensitively); !c.isNull();
+         c = document()->find(text, c, QTextDocument::FindCaseSensitively)) {
+        if (c.selectionStart() != main.selectionStart())
+            found.append(c);
+        if (found.size() > 5000)
+            break;
+    }
+    m_extra = found;
+    setTextCursor(main);
+    refreshSelections();
+    area()->viewport()->update();
+}
+
+bool Editor::multiCursorMouse(QMouseEvent *e)
+{
+    const QPoint pos = e->position().toPoint();
+    const bool alt = (e->modifiers() & Qt::AltModifier) && !(e->modifiers() & Qt::ControlModifier);
+    switch (e->type()) {
+    case QEvent::MouseButtonPress:
+        if (e->button() != Qt::LeftButton)
+            return false;
+        if (!alt) {
+            clearExtraCursors();
+            return false;
+        }
+        m_columnBase = m_extra;
+        m_columnBase.append(textCursor());
+        m_columnFrom = pos;
+        m_columnDrag = true;
+        m_columnMoved = false;
+        m_extra = m_columnBase;
+        setTextCursor(cursorAt(pos));
+        forEachCursor([](QTextCursor &) {}, false);
+        return true;
+    case QEvent::MouseMove: {
+        if (!m_columnDrag || !(e->buttons() & Qt::LeftButton))
+            return false;
+        if (!m_columnMoved && (pos - m_columnFrom).manhattanLength() < 4)
+            return true;
+        m_columnMoved = true;
+        // A column: the same stretch of every line between the two points.
+        const QTextBlock a = cursorAt(m_columnFrom).block(), b = cursorAt(pos).block();
+        const bool down = a.blockNumber() <= b.blockNumber();
+        QList<QTextCursor> lines;
+        for (QTextBlock bl = down ? a : b;; bl = bl.next()) {
+            if (bl.isVisible()) {
+                const int y = rectFor(QTextCursor(bl)).center().y();
+                QTextCursor c = cursorAt(QPoint(m_columnFrom.x(), y));
+                const QTextCursor to = cursorAt(QPoint(pos.x(), y));
+                if (c.block() == bl && to.block() == bl) {
+                    c.setPosition(to.position(), QTextCursor::KeepAnchor);
+                    lines.append(c);
+                }
+            }
+            if (bl == (down ? b : a) || !bl.next().isValid())
+                break;
+        }
+        if (lines.isEmpty())
+            return true;
+        const QTextCursor main = down ? lines.takeLast() : lines.takeFirst();
+        m_extra = lines;
+        setTextCursor(main);
+        refreshSelections();
+        area()->viewport()->update();
+        return true;
+    }
+    case QEvent::MouseButtonRelease:
+        if (!m_columnDrag)
+            return false;
+        m_columnDrag = false;
+        return true;
+    default:
+        return false;
+    }
+}
+
+bool Editor::multiClipboard(int op)
+{
+    if (m_extra.isEmpty())
+        return false;
+    QList<QTextCursor> all = m_extra;
+    all.append(textCursor());
+    std::sort(all.begin(), all.end(), [](const QTextCursor &a, const QTextCursor &b) { return a.position() < b.position(); });
+    if (op == 2) {
+        if (isReadOnly())
+            return true;
+        const QString text = QGuiApplication::clipboard()->text();
+        const QStringList lines = text.split(u'\n');
+        // One line per cursor when the numbers match (a copied column).
+        QHash<int, QString> piece;
+        for (int i = 0; i < all.size(); ++i)
+            piece.insert(all[i].position(), lines.size() == all.size() ? lines[i] : text);
+        forEachCursor([&piece, &text](QTextCursor &c) { c.insertText(piece.value(c.position(), text)); });
+        return true;
+    }
+    QStringList parts;
+    for (const QTextCursor &c : std::as_const(all))
+        if (c.hasSelection())
+            parts << c.selectedText().replace(QChar::ParagraphSeparator, u'\n');
+    if (parts.isEmpty())
+        return true;
+    QGuiApplication::clipboard()->setText(parts.join(u'\n'));
+    if (op == 1 && !isReadOnly())
+        forEachCursor([](QTextCursor &c) { c.removeSelectedText(); });
+    return true;
+}
+
+void Editor::paintExtraCursors(QPainter &p)
+{
+    for (const QTextCursor &c : std::as_const(m_extra)) {
+        const QRect r = rectFor(c);
+        p.fillRect(QRect(r.left(), r.top(), qMax(1, m_cfg.cursorWidth), r.height()), m_cfg.text);
+    }
 }
 
 void Editor::attachHighlighter()
@@ -538,12 +821,22 @@ RichEditor::RichEditor(QTextDocument *doc, QWidget *parent)
     installSlimBars(this);
     viewport()->setMouseTracking(true);
     // Text typed next to Markdown kept verbatim (a titled link) is ordinary text.
+    // Inside a wiki link or math, typing stays part of it.
     connect(this, &QTextEdit::currentCharFormatChanged, this, [this](const QTextCharFormat &f) {
-        if (f.hasProperty(md::RawProp) && !textCursor().hasSelection()) {
-            QTextCharFormat clean = f;
-            clean.clearProperty(md::RawProp);
-            setCurrentCharFormat(clean);
+        if (!f.hasProperty(md::RawProp) || textCursor().hasSelection())
+            return;
+        QTextCursor next = textCursor();
+        if (!next.atBlockEnd() && next.movePosition(QTextCursor::NextCharacter) && next.charFormat().hasProperty(md::RawProp)
+            && !textCursor().atBlockStart())
+            return;
+        QTextCharFormat clean = f;
+        clean.clearProperty(md::RawProp);
+        if (clean.boolProperty(md::RawStyleProp)) {
+            clean.clearProperty(md::RawStyleProp);
+            clean.clearForeground();
+            clean.setFontUnderline(false);
         }
+        setCurrentCharFormat(clean);
     });
     // Scrolling to the caret leaves the page's margin out of view, so the
     // last line typed sat on the window's edge. On the first or last line
@@ -633,6 +926,8 @@ void RichEditor::clearWholeDocument()
 
 void RichEditor::cut()
 {
+    if (multiClipboard(1))
+        return;
     if (selectionIsWholeDocument() && !isReadOnly()) {
         copy();
         clearWholeDocument();
@@ -667,6 +962,7 @@ void RichEditor::insertParagraph(QTextCursor &c)
 {
     QTextBlockFormat bf = c.blockFormat();
     bf.clearProperty(md::CodeLangProp);
+    bf.clearProperty(md::CodeFenceProp);
     QTextCharFormat cf = c.charFormat();
     stripAnchor(cf);
     c.insertBlock(bf, cf);
@@ -1145,6 +1441,8 @@ bool RichEditor::handleSpecialKey(QKeyEvent *e)
 
 void RichEditor::keyPressEvent(QKeyEvent *e)
 {
+    if (multiCursorKey(e))
+        return;
     if (edgeArrow(e))
         return;
     if (isReadOnly()) {
@@ -1179,6 +1477,8 @@ void RichEditor::keyPressEvent(QKeyEvent *e)
                 now.movePosition(QTextCursor::NextBlock);
                 setTextCursor(now);
             }
+        } else if (m_cfg.autoFormat && (ch == u']' || ch == u'$')) {
+            markRawSpan();
         } else if (m_cfg.autoFormat && QStringView(u"*_~`)").contains(ch)) {
             QTextCharFormat outside;
             if (ops::autoInline(textCursor(), ch, m_cfg.style, &outside)) {
@@ -1190,6 +1490,78 @@ void RichEditor::keyPressEvent(QKeyEvent *e)
     }
     m_lastWasBoundary = true;
     QTextEdit::keyPressEvent(e);
+}
+
+bool RichEditor::rawSpanAt(const QPoint &pos, md::RawKind *kind, QString *span, int *start) const
+{
+    const QTextCursor c = cursorForPosition(pos);
+    const QTextBlock b = c.block();
+    if (!b.isValid() || b.blockFormat().boolProperty(md::CodeBlockProp))
+        return false;
+    // Only when the pointer is really over the text, not past the line's end.
+    const QRect r = QTextEdit::cursorRect(c);
+    if (pos.y() < r.top() - 2 || pos.y() > r.bottom() + 2)
+        return false;
+    const QString text = b.text();
+    const int at = c.positionInBlock();
+    for (int s = qMax(0, at - 400); s <= at && s < text.size(); ++s) {
+        const int len = md::rawSpanAt(text, s, kind);
+        if (len > 0 && at >= s && at <= s + len && (at > s || s + len > at)) {
+            if (at == s + len && at == text.size() && pos.x() > r.right() + 4)
+                return false;
+            *span = text.mid(s, len);
+            *start = s;
+            return true;
+        }
+        if (len > 0)
+            s += len - 1;
+    }
+    return false;
+}
+
+// "[[note]]", "[^1]" or "$x$" just closed: it is shown as such and written as
+// it is.
+void RichEditor::markRawSpan()
+{
+    const QTextCursor c = textCursor();
+    const QTextBlock b = c.block();
+    if (b.blockFormat().boolProperty(md::CodeBlockProp) || md::isCodeFormat(c.charFormat()))
+        return;
+    const QString text = b.text();
+    const int end = c.positionInBlock();
+    for (int s = qMax(0, end - 400); s < end; ++s) {
+        md::RawKind kind;
+        if (md::rawSpanAt(text, s, &kind) != end - s)
+            continue;
+        QTextCursor sel(b);
+        sel.setPosition(b.position() + s);
+        sel.setPosition(b.position() + end, QTextCursor::KeepAnchor);
+        const QTextCharFormat f = md::runFormat({text.mid(s, end - s), md::Raw, {}}, QTextCharFormat(), m_cfg.style);
+        sel.joinPreviousEditBlock();
+        sel.mergeCharFormat(f);
+        sel.endEditBlock();
+        return;
+    }
+}
+
+// From a footnote to what it says, and from there back to the text.
+void RichEditor::followFootnote(const QString &span, bool fromDefinition)
+{
+    for (QTextBlock b = document()->begin(); b.isValid(); b = b.next()) {
+        const QString t = b.text();
+        int at = int(t.indexOf(span));
+        while (at >= 0) {
+            const bool definition = t.left(at).trimmed().isEmpty() && t.mid(at + span.size()).startsWith(u':');
+            if (definition != fromDefinition) {
+                QTextCursor c(b);
+                c.setPosition(b.position() + at + (definition ? int(span.size()) + 1 : 0));
+                setTextCursor(c);
+                centerOnCursor();
+                return;
+            }
+            at = int(t.indexOf(span, at + 1));
+        }
+    }
 }
 
 bool RichEditor::checkboxAt(const QPoint &pos, QTextBlock *out) const
@@ -1209,6 +1581,8 @@ bool RichEditor::checkboxAt(const QPoint &pos, QTextBlock *out) const
 
 void RichEditor::mousePressEvent(QMouseEvent *e)
 {
+    if (multiCursorMouse(e))
+        return;
     const QPoint pos = e->position().toPoint();
     if (e->button() == Qt::LeftButton && codeHeaderClick(pos, true)) {
         e->accept();
@@ -1231,6 +1605,21 @@ void RichEditor::mousePressEvent(QMouseEvent *e)
             const QString a = anchorAt(pos);
             if (!a.isEmpty()) {
                 QDesktopServices::openUrl(QUrl::fromUserInput(a));
+                e->accept();
+                return;
+            }
+            md::RawKind kind;
+            QString span;
+            int start;
+            if (rawSpanAt(pos, &kind, &span, &start) && kind != md::RawKind::Math) {
+                if (kind == md::RawKind::WikiLink) {
+                    const int open = int(span.indexOf(QStringLiteral("[[")));
+                    Q_EMIT m_hub.noteLinkActivated(span.mid(open + 2, span.size() - open - 4));
+                } else {
+                    const QTextBlock b = cursorForPosition(pos).block();
+                    const bool definition = start == 0 && b.text().mid(span.size()).startsWith(u':');
+                    followFootnote(span.mid(span.indexOf(u'[')), definition);
+                }
                 e->accept();
                 return;
             }
@@ -1263,6 +1652,8 @@ bool RichEditor::viewportEvent(QEvent *e)
 
 void RichEditor::mouseMoveEvent(QMouseEvent *e)
 {
+    if (multiCursorMouse(e))
+        return;
     const QPoint pos = e->position().toPoint();
     if (e->buttons() == Qt::NoButton) {
         updateCodeHover(pos);
@@ -1280,10 +1671,19 @@ void RichEditor::mouseMoveEvent(QMouseEvent *e)
     if (e->buttons() == Qt::NoButton) {
         QTextBlock b;
         const QString a = anchorAt(pos);
-        const bool hand = checkboxAt(pos, &b) || (!a.isEmpty() && (e->modifiers() & Qt::ControlModifier));
+        md::RawKind kind = md::RawKind::None;
+        QString span;
+        int start = 0;
+        const bool noteLink = a.isEmpty() && rawSpanAt(pos, &kind, &span, &start) && kind != md::RawKind::Math;
+        const bool hand = checkboxAt(pos, &b) || ((!a.isEmpty() || noteLink) && (e->modifiers() & Qt::ControlModifier));
         viewport()->setCursor(hand ? Qt::PointingHandCursor : Qt::IBeamCursor);
         if (!a.isEmpty()) {
             QToolTip::showText(e->globalPosition().toPoint(), a + u'\n' + m_cfg.linkHint, viewport());
+            m_tipShown = true;
+        } else if (noteLink) {
+            QToolTip::showText(e->globalPosition().toPoint(),
+                               (kind == md::RawKind::WikiLink ? T("Link to another note") : T("Footnote")) + u'\n' + m_cfg.linkHint,
+                               viewport());
             m_tipShown = true;
         } else if (m_tipShown) {
             QToolTip::hideText();
@@ -1313,6 +1713,14 @@ void RichEditor::paintEvent(QPaintEvent *e)
     QPainter p(viewport());
     paintBlockDecorations(p, false);
     paintCodeHeaders(p);
+    paintExtraCursors(p);
+}
+
+void RichEditor::mouseReleaseEvent(QMouseEvent *e)
+{
+    if (multiCursorMouse(e))
+        return;
+    QTextEdit::mouseReleaseEvent(e);
 }
 
 // Code blocks get one rounded box per group and quotes one continuous bar, so
@@ -1640,6 +2048,10 @@ void RichEditor::focusInEvent(QFocusEvent *e)
 
 bool RichEditor::event(QEvent *e)
 {
+    if (e->type() == QEvent::ShortcutOverride && cursorCount() > 1 && static_cast<QKeyEvent *>(e)->key() == Qt::Key_Escape) {
+        e->accept(); // Escape first drops the extra cursors
+        return true;
+    }
     if (e->type() == QEvent::ShortcutOverride && isReserved(static_cast<QKeyEvent *>(e))) {
         e->ignore();
         return false;
@@ -2122,6 +2534,8 @@ bool PlainEditor::handleSpecialKey(QKeyEvent *e)
 
 void PlainEditor::keyPressEvent(QKeyEvent *e)
 {
+    if (multiCursorKey(e))
+        return;
     if (edgeArrow(e))
         return;
     if (isReadOnly()) {
@@ -2166,9 +2580,32 @@ void PlainEditor::showEvent(QShowEvent *e)
 
 void PlainEditor::mousePressEvent(QMouseEvent *e)
 {
+    if (multiCursorMouse(e))
+        return;
     QPlainTextEdit::mousePressEvent(e);
     if (e->button() == Qt::LeftButton && !(e->modifiers() & Qt::ShiftModifier))
         trimLineSelection();
+}
+
+void PlainEditor::mouseMoveEvent(QMouseEvent *e)
+{
+    if (multiCursorMouse(e))
+        return;
+    QPlainTextEdit::mouseMoveEvent(e);
+}
+
+void PlainEditor::mouseReleaseEvent(QMouseEvent *e)
+{
+    if (multiCursorMouse(e))
+        return;
+    QPlainTextEdit::mouseReleaseEvent(e);
+}
+
+void PlainEditor::paintEvent(QPaintEvent *e)
+{
+    QPlainTextEdit::paintEvent(e);
+    QPainter p(viewport());
+    paintExtraCursors(p);
 }
 
 void PlainEditor::mouseDoubleClickEvent(QMouseEvent *e)
@@ -2201,6 +2638,10 @@ void PlainEditor::focusInEvent(QFocusEvent *e)
 
 bool PlainEditor::event(QEvent *e)
 {
+    if (e->type() == QEvent::ShortcutOverride && cursorCount() > 1 && static_cast<QKeyEvent *>(e)->key() == Qt::Key_Escape) {
+        e->accept(); // Escape first drops the extra cursors
+        return true;
+    }
     if (e->type() == QEvent::ShortcutOverride && isReserved(static_cast<QKeyEvent *>(e))) {
         e->ignore();
         return false;

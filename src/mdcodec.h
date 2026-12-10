@@ -39,7 +39,15 @@ enum Property {
     ImageAltProp,    // on an image: its alt text
     RawProp,         // text written back verbatim (see Raw)
     BoldProp,        // **bold** where all text is bold anyway (headings, header cells)
+    CodeFenceProp,   // on a code block's first line: "---" (front matter) or "$$" (math)
+    RawStyleProp,    // the colour (and underline) come from a wiki link, footnote or math
 };
+
+// Markdown the editor keeps exactly as written (see Raw): a wiki link
+// "[[note]]", a footnote "[^1]", or math "$x$" / "$$x$$". Gives its length at
+// s[i], or 0.
+enum class RawKind { None, WikiLink, Footnote, Math };
+int rawSpanAt(QStringView s, int i, RawKind *kind = nullptr);
 
 struct Run {
     QString text;
@@ -58,6 +66,7 @@ struct Block {
     int task = -1;     // -1 = not a task, 0 = unchecked, 1 = checked
     int quote = 0;     // blockquote depth
     QString lang;      // code fence info string (first line of a code group)
+    QString fence;     // first line of a code group: "---" or "$$" instead of ```
     QList<Run> runs;
     // Table rows: a header row starts each table and carries the alignments.
     bool header = false;
@@ -131,6 +140,7 @@ inline constexpr int kListStartProp = 0x3004; // QTextFormat::ListStart (Qt 6.6)
 void setListStart(QTextListFormat &f, int number);
 QColor linkColor();
 QColor codeForeground();    // inline code; its rounded background is painted by the editor
+QColor mathColor();
 
 // Inline-level helpers shared with the editor.
 bool isBareUrl(QStringView s);

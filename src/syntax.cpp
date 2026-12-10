@@ -9,7 +9,7 @@
 namespace syntax {
 namespace {
 
-enum Engine { Generic, Markup, Css, Json, Yaml, Ini, Diff };
+enum Engine { Generic, Markup, Css, Json, Yaml, Ini, Diff, Latex };
 
 enum Flag : unsigned {
     NoCase = 1u << 0,         // keywords are case-insensitive
@@ -123,6 +123,7 @@ const Def kDefs[] = {
      "Int Long Short Byte Double Float Boolean Char String Unit Any Nothing", "true false null", "println print listOf "
      "mapOf setOf mutableListOf",
      "//", "/*", "*/"},
+    {"latex", "LaTeX", "tex math katex", Latex, 0, "", "", "", "", "", "", ""},
     {"lua", "Lua", "luau", Generic, 0,
      "and break do else elseif end for function goto if in local not or repeat return then until while", "",
      "true false nil", "print pairs ipairs require table string math type tostring tonumber setmetatable pcall error",
@@ -1050,6 +1051,40 @@ int scanIni(QStringView s, Out *out)
     return 0;
 }
 
+// LaTeX (math blocks): \commands, % comments, numbers, braces and ^ _.
+int scanLatex(QStringView s, Out *out)
+{
+    const int n = int(s.size());
+    for (int i = 0; i < n;) {
+        const QChar c = s[i];
+        if (c == u'%') {
+            add(out, i, n, Comment);
+            break;
+        }
+        if (c == u'\\') {
+            int k = i + 1;
+            while (k < n && s[k].isLetter())
+                ++k;
+            if (k == i + 1 && k < n)
+                ++k; // \{ \, \\ ...
+            add(out, i, k, Keyword);
+            i = k;
+        } else if (c.isDigit()) {
+            int k = i;
+            while (k < n && (s[k].isDigit() || s[k] == u'.'))
+                ++k;
+            add(out, i, k, Number);
+            i = k;
+        } else if (QStringView(u"{}[]^_&=+-<>").contains(c)) {
+            add(out, i, i + 1, Operator);
+            ++i;
+        } else {
+            ++i;
+        }
+    }
+    return 0;
+}
+
 int scanDiff(QStringView s, Out *out)
 {
     const int n = int(s.size());
@@ -1167,6 +1202,8 @@ int highlightLine(int lang, QStringView line, int state, QList<Span> *out)
         return scanIni(line, out);
     case Diff:
         return scanDiff(line, out);
+    case Latex:
+        return scanLatex(line, out);
     case Generic:
         break;
     }

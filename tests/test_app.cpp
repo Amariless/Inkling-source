@@ -34,6 +34,7 @@
 #include <QLineEdit>
 #include <QListWidget>
 #include <QClipboard>
+#include <QPlainTextEdit>
 #include <QMimeData>
 #include <QAbstractTextDocumentLayout>
 #include <QTextBlock>
@@ -563,6 +564,109 @@ private Q_SLOTS:
         QVERIFY(!Updates::isNewer(QStringLiteral("1.0"), QStringLiteral("1.0.0")));
         QVERIFY(!Updates::isNewer(QStringLiteral("v0.9.9"), QStringLiteral("1.0.0")));
         QVERIFY(!Updates::isNewer(QStringLiteral("v1.0.0-beta"), QStringLiteral("1.0.0")));
+    }
+
+    // [[links]] between notes open them; footnotes go to what they say.
+    void noteLinksAndFootnotes()
+    {
+        MainWindow *w = win();
+        const QString a = dir + QStringLiteral("/vault/a.md");
+        QDir().mkpath(dir + QStringLiteral("/vault/sub"));
+        writeFile(dir + QStringLiteral("/vault/sub/Otra nota.md"), "# Otra\n");
+        writeFile(a, "Ver [[Otra nota|la otra]] y un dato[^1].\n\n[^1]: Fuente.\n");
+        inkApp()->openFiles({a}, w);
+        auto *e = qobject_cast<RichEditor *>(w->currentEditor()->widget());
+        QVERIFY(e);
+        QCOMPARE(w->currentDoc()->path, a);
+        auto pointAt = [e](int position) {
+            QTextCursor c(e->document());
+            c.setPosition(position);
+            const QRect r = e->QTextEdit::cursorRect(c);
+            return QPoint(r.left() + 3, r.center().y());
+        };
+        const QString text = e->document()->toPlainText();
+        // The footnote mark goes to its line...
+        QTest::mouseClick(e->viewport(), Qt::LeftButton, Qt::ControlModifier, pointAt(int(text.indexOf(u"[^1]")) + 1));
+        QCOMPARE(e->textCursor().block().text(), QStringLiteral("[^1]: Fuente."));
+        // ...and the wiki link opens the note, found in a folder below.
+        QTest::qWait(QApplication::doubleClickInterval() + 50); // not a double click
+        QTest::mouseClick(e->viewport(), Qt::LeftButton, Qt::ControlModifier, pointAt(int(text.indexOf(u"[[")) + 3));
+        QTRY_COMPARE(w->currentDoc()->path, dir + QStringLiteral("/vault/sub/Otra nota.md"));
+
+        // Typed by hand, it is shown and saved as a link too.
+        inkApp()->openFiles({a}, w);
+        e = qobject_cast<RichEditor *>(w->currentEditor()->widget());
+        QTextCursor end(e->document());
+        end.movePosition(QTextCursor::End);
+        e->setTextCursor(end);
+        QTest::keyClicks(e, QStringLiteral(" [[tercera]] y $x_1$"));
+        end.movePosition(QTextCursor::End);
+        QTextCursor in(e->document());
+        in.setPosition(end.position() - 10);
+        QVERIFY(in.charFormat().boolProperty(md::RawProp));
+        QVERIFY(md::save(e->document()).endsWith(u"[^1]: Fuente.\n [[tercera]] y $x_1$"));
+    }
+
+    void severalCursors()
+    {
+        MainWindow *w = win();
+        const QString path = dir + QStringLiteral("/cursores.txt");
+        writeFile(path, "uno\ndos\ntres\n");
+        inkApp()->openFiles({path}, w);
+        Editor *e = w->currentEditor();
+        auto *p = qobject_cast<QPlainTextEdit *>(e->widget());
+        QVERIFY(p);
+        QTRY_VERIFY(p->isVisible());
+        p->setFocus();
+        p->moveCursor(QTextCursor::Start);
+        e->addCursorVertically(1);
+        e->addCursorVertically(1);
+        QCOMPARE(e->cursorCount(), 3);
+        QTest::keyClicks(p, QStringLiteral("- "));
+        QCOMPARE(p->toPlainText(), QStringLiteral("- uno\n- dos\n- tres\n"));
+        QTest::keyClick(p, Qt::Key_End);
+        QTest::keyClick(p, Qt::Key_Backspace);
+        QCOMPARE(p->toPlainText(), QStringLiteral("- un\n- do\n- tre\n"));
+        p->undo();
+        QCOMPARE(p->toPlainText(), QStringLiteral("- uno\n- dos\n- tres\n"));
+        QTest::keyClick(p, Qt::Key_Escape);
+        QCOMPARE(e->cursorCount(), 1);
+
+        // Alt and a drag pick a column: the same stretch of each line.
+        p->setPlainText(QStringLiteral("abcde\nabcde\nabcde\n"));
+        auto pointAt = [p](int block, int column) {
+            QTextCursor c(p->document()->findBlockByNumber(block));
+            c.movePosition(QTextCursor::Right, QTextCursor::MoveAnchor, column);
+            const QRect r = p->cursorRect(c);
+            return QPoint(r.left(), r.center().y());
+        };
+        auto send = [p](QEvent::Type type, QPoint at, Qt::MouseButtons buttons) {
+            QMouseEvent ev(type, at, p->viewport()->mapToGlobal(at), Qt::LeftButton, buttons, Qt::AltModifier);
+            QApplication::sendEvent(p->viewport(), &ev);
+        };
+        send(QEvent::MouseButtonPress, pointAt(0, 1), Qt::LeftButton);
+        send(QEvent::MouseMove, pointAt(1, 3), Qt::LeftButton);
+        send(QEvent::MouseMove, pointAt(2, 3), Qt::LeftButton);
+        send(QEvent::MouseButtonRelease, pointAt(2, 3), Qt::NoButton);
+        QCOMPARE(e->cursorCount(), 3);
+        e->copy();
+        QCOMPARE(QGuiApplication::clipboard()->text(), QStringLiteral("bc\nbc\nbc"));
+        // One copied line goes to each cursor.
+        QGuiApplication::clipboard()->setText(QStringLiteral("1\n2\n3"));
+        e->paste();
+        QCOMPARE(p->toPlainText(), QStringLiteral("a1de\na2de\na3de\n"));
+
+        // Every place with the same word, changed at once.
+        QTest::keyClick(p, Qt::Key_Escape);
+        p->setPlainText(QStringLiteral("gato perro gato\ngato"));
+        p->moveCursor(QTextCursor::Start);
+        e->selectAllOccurrences();
+        QCOMPARE(e->cursorCount(), 3);
+        QTest::keyClicks(p, QStringLiteral("loro"));
+        QCOMPARE(p->toPlainText(), QStringLiteral("loro perro loro\nloro"));
+        // A plain click goes back to one cursor.
+        QTest::mouseClick(p->viewport(), Qt::LeftButton, Qt::NoModifier, pointAt(0, 1));
+        QCOMPARE(e->cursorCount(), 1);
     }
 
     void updateNoticeShows()

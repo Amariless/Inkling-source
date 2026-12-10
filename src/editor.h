@@ -54,6 +54,7 @@ Q_SIGNALS:
     void cursorMoved();
     void editLinkRequested();
     void focused();
+    void noteLinkActivated(const QString &target); // [[target]] was clicked
 };
 
 class Editor
@@ -90,6 +91,13 @@ public:
     void setScrollValue(int v);
     void refreshSpelling();
 
+    // More than one cursor: Alt+click adds one, Alt+drag selects a column,
+    // and typing, deleting and moving act on all of them.
+    int cursorCount() const { return int(m_extra.size()) + 1; }
+    void addCursorVertically(int direction); // -1 above, +1 below
+    void selectAllOccurrences();
+    void clearExtraCursors();
+
     // Window-level shortcuts that must win over the text widget's own key
     // bindings (Ctrl+D, Ctrl+K, Ctrl+E... are editing keys on X11).
     static void setReservedShortcuts(const QSet<QKeyCombination> &keys);
@@ -97,6 +105,14 @@ public:
 
 protected:
     virtual void applyExtraSelections(const QList<QTextEdit::ExtraSelection> &all) = 0;
+    virtual QRect rectFor(const QTextCursor &c) const = 0;
+    bool multiCursorKey(QKeyEvent *e);
+    // Alt+click and Alt+drag; true when the event was used.
+    bool multiCursorMouse(QMouseEvent *e);
+    bool multiClipboard(int op); // 0 copy, 1 cut, 2 paste; false with one cursor
+    void paintExtraCursors(class QPainter &p);
+    void refreshSelections();
+    template<class Op> void forEachCursor(Op op, bool edit = true);
     virtual void applyConfigImpl() = 0;
     virtual void setSideMargins(int side) = 0;
     void updateCurrentLine();
@@ -120,6 +136,10 @@ protected:
     QPointer<Highlighter> m_hl;
     QElapsedTimer m_lastKey;
     bool m_lastWasBoundary = true;
+    QList<QTextCursor> m_extra;           // cursors besides textCursor()
+    QList<QTextCursor> m_columnBase;      // the cursors when an Alt+click began
+    QPoint m_columnFrom;
+    bool m_columnDrag = false, m_columnMoved = false;
 };
 
 class RichEditor : public QTextEdit, public Editor
@@ -139,8 +159,16 @@ public:
     void undo() override { QTextEdit::undo(); }
     void redo() override { QTextEdit::redo(); }
     void cut() override;
-    void copy() override { QTextEdit::copy(); }
-    void paste() override { QTextEdit::paste(); }
+    void copy() override
+    {
+        if (!multiClipboard(0))
+            QTextEdit::copy();
+    }
+    void paste() override
+    {
+        if (!multiClipboard(2))
+            QTextEdit::paste();
+    }
     void selectAll() override { QTextEdit::selectAll(); }
     bool isReadOnly() const override { return QTextEdit::isReadOnly(); }
     QTextCursor cursorAt(const QPoint &p) const override { return cursorForPosition(p); }
@@ -189,12 +217,18 @@ protected:
     QMimeData *createMimeDataFromSelection() const override;
 
     void applyExtraSelections(const QList<QTextEdit::ExtraSelection> &all) override { setExtraSelections(all); }
+    QRect rectFor(const QTextCursor &c) const override { return QTextEdit::cursorRect(c); }
+    void mouseReleaseEvent(QMouseEvent *e) override;
     void applyConfigImpl() override;
     void setSideMargins(int side) override;
     void showEvent(QShowEvent *e) override;
 
 private:
     bool handleSpecialKey(QKeyEvent *e);
+    // A wiki link, footnote or math right under pos (or ending at the caret).
+    bool rawSpanAt(const QPoint &pos, md::RawKind *kind, QString *span, int *start) const;
+    void markRawSpan();
+    void followFootnote(const QString &span, bool fromDefinition);
     bool handleTableKey(QKeyEvent *e);
     bool autoTable(QTextCursor &c);
     class QTextTable *placeTable(QTextCursor c, const QList<md::Block> &rows);
@@ -249,9 +283,21 @@ public:
     void ensureCursorVisible() override { QPlainTextEdit::ensureCursorVisible(); }
     void undo() override { QPlainTextEdit::undo(); }
     void redo() override { QPlainTextEdit::redo(); }
-    void cut() override { QPlainTextEdit::cut(); }
-    void copy() override { QPlainTextEdit::copy(); }
-    void paste() override { QPlainTextEdit::paste(); }
+    void cut() override
+    {
+        if (!multiClipboard(1))
+            QPlainTextEdit::cut();
+    }
+    void copy() override
+    {
+        if (!multiClipboard(0))
+            QPlainTextEdit::copy();
+    }
+    void paste() override
+    {
+        if (!multiClipboard(2))
+            QPlainTextEdit::paste();
+    }
     void selectAll() override { QPlainTextEdit::selectAll(); }
     bool isReadOnly() const override { return QPlainTextEdit::isReadOnly(); }
     QTextCursor cursorAt(const QPoint &p) const override { return cursorForPosition(p); }
@@ -270,6 +316,10 @@ protected:
     void insertFromMimeData(const QMimeData *source) override;
 
     void applyExtraSelections(const QList<QTextEdit::ExtraSelection> &all) override { setExtraSelections(all); }
+    QRect rectFor(const QTextCursor &c) const override { return QPlainTextEdit::cursorRect(c); }
+    void mouseMoveEvent(QMouseEvent *e) override;
+    void mouseReleaseEvent(QMouseEvent *e) override;
+    void paintEvent(QPaintEvent *e) override;
     void applyConfigImpl() override;
     void setSideMargins(int side) override;
     void showEvent(QShowEvent *e) override;

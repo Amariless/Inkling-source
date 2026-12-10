@@ -309,6 +309,78 @@ void processEmphasis(std::vector<Node> &nodes)
     }
 }
 
+} // namespace
+
+int rawSpanAt(QStringView s, int i, RawKind *kind)
+{
+    const int n = int(s.size());
+    auto set = [kind](RawKind k) {
+        if (kind)
+            *kind = k;
+    };
+    set(RawKind::None);
+    if (i >= n)
+        return 0;
+    if (s[i] == u'!') {
+        // "![[note]]" embeds a note (Obsidian); "!" before a footnote is just kept with it.
+        const int len = i + 1 < n && s[i + 1] == u'[' ? rawSpanAt(s, i + 1, kind) : 0;
+        return len > 0 && (!kind || *kind != RawKind::Math) ? len + 1 : 0;
+    }
+    if (s[i] == u'[' && i + 1 < n && s[i + 1] == u'[') {
+        // [[note]] or [[note|shown]]: one line, no brackets inside.
+        int k = i + 2;
+        while (k < n && s[k] != u']' && s[k] != u'[' && s[k] != u'\n')
+            ++k;
+        if (k > i + 2 && k + 1 < n && s[k] == u']' && s[k + 1] == u']' && !s.mid(i + 2, k - i - 2).trimmed().isEmpty()) {
+            set(RawKind::WikiLink);
+            return k + 2 - i;
+        }
+        return 0;
+    }
+    if (s[i] == u'[' && i + 1 < n && s[i + 1] == u'^') {
+        int k = i + 2;
+        while (k < n && s[k] != u']' && !s[k].isSpace() && s[k] != u'[')
+            ++k;
+        if (k > i + 2 && k < n && s[k] == u']') {
+            set(RawKind::Footnote);
+            return k + 1 - i;
+        }
+        return 0;
+    }
+    // Not the second "$" of "$$" (an escaped "\$" before it is just text).
+    if (s[i] != u'$' || (i > 0 && s[i - 1] == u'$' && !(i > 1 && s[i - 2] == u'\\')))
+        return 0;
+    if (i + 1 < n && s[i + 1] == u'$') {
+        const qsizetype e = s.indexOf(u"$$", i + 2);
+        if (e > i + 2 && !s.mid(i + 2, e - i - 2).trimmed().isEmpty()) {
+            set(RawKind::Math);
+            return int(e) + 2 - i;
+        }
+        return 0;
+    }
+    // $x$ as Pandoc reads it: no space inside the dollars, no digit after the
+    // closing one, so "$5 and $10" stay money.
+    if (i + 1 >= n || s[i + 1].isSpace())
+        return 0;
+    for (int k = i + 1; k < n; ++k) {
+        if (s[k] == u'\\') {
+            ++k;
+            continue;
+        }
+        if (s[k] == u'\n')
+            return 0;
+        if (s[k] == u'$') {
+            if (s[k - 1].isSpace() || (k + 1 < n && (s[k + 1].isDigit() || s[k + 1] == u'$')))
+                return 0;
+            set(RawKind::Math);
+            return k + 1 - i;
+        }
+    }
+    return 0;
+}
+
+namespace {
+
 // --- serialization helpers --------------------------------------------------
 
 const char *markerFor(int flag)
@@ -320,7 +392,7 @@ const char *markerFor(int flag)
     }
 }
 
-QString escapeText(const QString &t, QChar before, QChar after)
+QString escapeTextImpl(const QString &t, QChar before, QChar after, QList<std::pair<int, int>> *verbatim)
 {
     QString o;
     o.reserve(t.size() + 8);
@@ -328,6 +400,16 @@ QString escapeText(const QString &t, QChar before, QChar after)
         const QChar c = t[i];
         const QChar p = i > 0 ? t[i - 1] : before;
         const QChar nx = i + 1 < t.size() ? t[i + 1] : after;
+        if ((c == u'[' || c == u'$' || c == u'!') && !(i == 0 && before == u'$')) {
+            // Written as it is, so it reads back the same (and stays valid
+            // for the apps that use it).
+            if (const int len = rawSpanAt(t, i)) {
+                verbatim->append({int(o.size()), len});
+                o += t.mid(i, len);
+                i += len - 1;
+                continue;
+            }
+        }
         switch (c.unicode()) {
         case u'\\':
             if (isAsciiPunct(nx) || i + 1 == t.size())
@@ -394,6 +476,34 @@ QString escapeText(const QString &t, QChar before, QChar after)
         }
     }
     return o;
+}
+
+// Set while a line is written whose loose "$" must all be escaped (see
+// serializeInline()).
+thread_local bool tEscapeDollars = false;
+
+// Plain text with its Markdown escaped. Math, wiki links and footnotes in it
+// are written as they are.
+QString escapeText(const QString &t, QChar before, QChar after)
+{
+    QList<std::pair<int, int>> verbatim;
+    QString o = escapeTextImpl(t, before, after, &verbatim);
+    if (!tEscapeDollars)
+        return o;
+    QString r;
+    r.reserve(o.size() + 4);
+    for (int k = 0; k < o.size(); ++k) {
+        const bool kept = std::any_of(verbatim.cbegin(), verbatim.cend(), [k](const auto &v) { return k >= v.first && k < v.first + v.second; });
+        if (o[k] == u'\\' && k + 1 < o.size() && !kept) {
+            r += o[k];
+            r += o[++k];
+            continue;
+        }
+        if (o[k] == u'$' && !kept)
+            r += u'\\';
+        r += o[k];
+    }
+    return r;
 }
 
 QString codeSpan(const QString &text)
@@ -523,14 +633,19 @@ QString keepLeadingSpace(const QString &s)
 }
 
 // Escapes the given characters of serialized Markdown outside code spans.
-QString escapeOutsideCode(const QString &line, QStringView chars)
+// With skipRaw, wiki links, footnotes and math stay as they are too.
+QString escapeOutsideCode(const QString &line, QStringView chars, bool skipRaw = false)
 {
     QString out;
     for (int i = 0; i < line.size(); ++i) {
         const QChar c = line[i];
+        const int raw = skipRaw && (c == u'[' || c == u'$') ? rawSpanAt(line, i) : 0;
         if (c == u'\\' && i + 1 < line.size()) {
             out += c;
             out += line[++i];
+        } else if (raw > 0) {
+            out += QStringView(line).mid(i, raw);
+            i += raw - 1;
         } else if (c == u'`') {
             int k = i;
             while (k < line.size() && line[k] == u'`')
@@ -560,7 +675,9 @@ QString escapeLineStart(const QString &line)
     bool need = false;
     bool ordered;
     int number, markerLen, ts;
-    if (c[0] == u'#') {
+    if (c.trimmed() == u"$$") {
+        need = true; // it would open a math block
+    } else if (c[0] == u'#') {
         need = atxHeading(c, &ts) > 0;
     } else if (c[0] == u'>') {
         need = true;
@@ -617,6 +734,8 @@ bool hasUnescapedPipe(QStringView s)
     for (int i = 0; i < s.size(); ++i) {
         if (s[i] == u'\\') {
             ++i;
+        } else if (const int raw = (s[i] == u'[' || s[i] == u'$') ? rawSpanAt(s, i) : 0) {
+            i += raw - 1; // kept as written, see escapeOutsideCode()
         } else if (s[i] == u'`') {
             int k = i;
             while (k < s.size() && s[k] == u'`')
@@ -768,6 +887,7 @@ Block blockFrom(const QTextBlock &blk)
     if (f.boolProperty(CodeBlockProp)) {
         b.kind = Block::CodeLine;
         b.lang = f.stringProperty(CodeLangProp);
+        b.fence = f.stringProperty(CodeFenceProp);
         QString t = blk.text();
         t.remove(QChar::ObjectReplacementCharacter);
         if (!t.isEmpty())
@@ -871,7 +991,13 @@ QString toHtml(const QList<Block> &blocks, const std::function<QString(const QSt
              : a == 1 ? QStringLiteral(" style=\"text-align:left\"") : QString();
     };
     QList<int> align;
+    bool meta = false; // inside the front matter, which is not part of the page
     for (const Block &b : blocks) {
+        if (b.kind == Block::CodeLine && (b.fence == u"---" || (meta && b.lang.isEmpty()))) {
+            meta = true;
+            continue;
+        }
+        meta = false;
         const bool code = b.kind == Block::CodeLine;
         if (!code || !b.lang.isEmpty())
             closeCode();
@@ -1038,6 +1164,17 @@ static QList<Run> parseInlineImpl(QStringView s, bool images)
             buf += s[i + 1];
             i += 2;
             continue;
+        }
+        if (c == u'[' || c == u'$' || c == u'!') {
+            if (const int len = rawSpanAt(s, i)) {
+                flush();
+                Node nd;
+                nd.text = s.mid(i, len).toString();
+                nd.flags = Raw;
+                nodes.push_back(std::move(nd));
+                i += len;
+                continue;
+            }
         }
         if (c == u'`') {
             int k = i;
@@ -1214,16 +1351,53 @@ static QString renderInline(const QList<Run> &runs);
 QString serializeInline(const QList<Run> &input)
 {
     const QList<Run> runs = normalizeRuns(input);
-    QString out = renderInline(runs);
+    // A lone "$" ("costs $5") stays as it is. With more dollars on the line,
+    // the ones that are not math are escaped, so they never pair up into math
+    // when read back.
+    struct DollarMode {
+        bool old = tEscapeDollars;
+        ~DollarMode() { tEscapeDollars = old; }
+    } restore;
+    auto render = [](const QList<Run> &rs) {
+        tEscapeDollars = false;
+        QString o = renderInline(rs);
+        if (o.count(u'$') >= 2) {
+            tEscapeDollars = true;
+            o = renderInline(rs);
+        }
+        return o;
+    };
+    QString out = render(runs);
     static const QString special = QStringLiteral("*_~`[]<>!\\&|");
     const bool plain = std::all_of(runs.cbegin(), runs.cend(), [](const Run &r) { return !r.flags && r.href.isEmpty(); });
     if (plain && std::none_of(out.cbegin(), out.cend(), [](QChar c) { return special.contains(c); }))
         return out;
-    auto comesBack = [](const QString &md, const QList<Run> &expected) {
-        return normalizeRuns(parseInline(md)) == expected;
+    // Text kept as written (math, wiki links...) is the same text either way.
+    auto noRaw = [](QList<Run> rs) {
+        QList<Run> out;
+        for (Run &r : rs) {
+            r.flags &= ~Raw;
+            appendRun(out, r);
+        }
+        return normalizeRuns(out);
     };
-    if (comesBack(out, runs))
+    auto comesBack = [&noRaw](const QString &md, const QList<Run> &expected) {
+        return noRaw(parseInline(md)) == noRaw(expected);
+    };
+    if (comesBack(out, runs)) {
+        // Read back, math may pair its dollars differently: write what will
+        // be read back, so that the next save writes the same.
+        for (int round = 0; round < 3; ++round) {
+            const QList<Run> back = normalizeRuns(parseInline(out));
+            if (back == runs)
+                break;
+            const QString again = render(back);
+            if (again == out || !comesBack(again, runs))
+                break;
+            out = again;
+        }
         return out;
+    }
     QList<Run> simpler = runs;
     for (Run &r : simpler)
         if (std::none_of(r.text.cbegin(), r.text.cend(), [](QChar c) { return c.isLetterOrNumber(); }))
@@ -1394,9 +1568,45 @@ QList<Block> parse(QStringView input)
     int tableCols = 0; // columns of the table being read, 0 = none
     QChar fenceCh;
     int fenceLen = 0, fenceIndent = 0, fenceQuote = 0;
-    QString lang;
+    QString lang, fenceText; // fenceText: "---" or "$$" instead of a code fence
+
+    // The line after pos, without its line end.
+    auto lineAt = [&text](qsizetype at) {
+        const qsizetype e = text.indexOf(u'\n', at);
+        QStringView l = e < 0 ? text.mid(at) : text.mid(at, e - at);
+        if (l.endsWith(u'\r'))
+            l.chop(1);
+        return l;
+    };
+    // Is there a line that closes it (only its own text) further on?
+    auto closedLater = [&text, &lineAt](qsizetype from, QStringView close, QStringView alt = {}) {
+        for (qsizetype at = from; at >= 0 && at < text.size();) {
+            QStringView l = lineAt(at).trimmed();
+            while (l.startsWith(u'>'))
+                l = l.mid(1).trimmed();
+            if (l == close || (!alt.isEmpty() && l == alt))
+                return true;
+            const qsizetype e = text.indexOf(u'\n', at);
+            at = e < 0 ? -1 : e + 1;
+        }
+        return false;
+    };
 
     qsizetype pos = 0;
+    // Front matter (YAML between "---" lines at the very top), as Jekyll,
+    // Hugo, Obsidian and Pandoc write it: a code block that keeps its fences.
+    if (lineAt(0).trimmed() == u"---" && text.indexOf(u'\n') > 0) {
+        const qsizetype next = text.indexOf(u'\n') + 1;
+        if (closedLater(next, u"---", u"...")) {
+            inCode = true;
+            fenceCh = u'-';
+            fenceLen = 3;
+            codeEmitted = false;
+            lang = QStringLiteral("yaml");
+            fenceText = QStringLiteral("---");
+            pos = next;
+        }
+    }
     for (;;) {
         qsizetype nl = text.indexOf(u'\n', pos);
         bool last = nl < 0;
@@ -1434,17 +1644,19 @@ QList<Block> parse(QStringView input)
                 b.kind = Block::CodeLine;
                 b.quote = fenceQuote;
                 b.lang = lang;
+                b.fence = fenceText;
                 out.append(b);
             }
             inCode = false;
         }
         if (inCode) {
-            if (col < 4 && fenceClose(content, fenceCh, fenceLen)) {
+            if (col < 4 && (fenceClose(content, fenceCh, fenceLen) || (fenceText == u"---" && content.trimmed() == u"..."))) {
                 if (!codeEmitted) {
                     Block b;
                     b.kind = Block::CodeLine;
                     b.quote = q;
                     b.lang = lang;
+                    b.fence = fenceText;
                     out.append(b);
                 }
                 inCode = false;
@@ -1455,8 +1667,10 @@ QList<Block> parse(QStringView input)
                 Block b;
                 b.kind = Block::CodeLine;
                 b.quote = q;
-                if (!codeEmitted)
+                if (!codeEmitted) {
                     b.lang = lang;
+                    b.fence = fenceText;
+                }
                 const QString code = rest.mid(strip).toString();
                 if (!code.isEmpty())
                     b.runs.append({code});
@@ -1524,6 +1738,20 @@ QList<Block> parse(QStringView input)
                     fenceQuote = q;
                     codeEmitted = false;
                     lang = info;
+                    fenceText.clear();
+                    stack.clear();
+                    lastWasList = false;
+                    handled = true;
+                } else if (content.trimmed() == u"$$" && !last && closedLater(nl + 1, u"$$")) {
+                    // A math block (LaTeX between "$$" lines) is kept as written.
+                    inCode = true;
+                    fenceCh = u'$';
+                    fenceLen = 2;
+                    fenceIndent = col;
+                    fenceQuote = q;
+                    codeEmitted = false;
+                    lang = QStringLiteral("latex");
+                    fenceText = QStringLiteral("$$");
                     stack.clear();
                     lastWasList = false;
                     handled = true;
@@ -1624,6 +1852,7 @@ QList<Block> parse(QStringView input)
         b.kind = Block::CodeLine;
         b.quote = fenceQuote;
         b.lang = lang;
+        b.fence = fenceText;
         out.append(b);
     }
     return out;
@@ -1649,6 +1878,21 @@ QString serialize(const QList<Block> &blocks)
                 t.replace(QChar::LineSeparator, u'\n');
                 code += t.split(u'\n');
                 ++j;
+            }
+            // A line like the fence itself would end the block early: such a
+            // block is written as ordinary code instead.
+            const bool fenceInside = std::any_of(code.cbegin(), code.cend(), [&b](const QString &l) {
+                const QString t = l.trimmed();
+                return t == b.fence || (b.fence == u"---" && t == u"...");
+            });
+            if (!b.fence.isEmpty() && !fenceInside) {
+                // Front matter and math keep their own fences.
+                lines << qp + b.fence;
+                for (const QString &l : code)
+                    lines << qp + l;
+                lines << qp + b.fence;
+                i = j - 1;
+                break;
             }
             // A backtick fence cannot carry backticks in its language: "~~~" then.
             const QChar fc = b.lang.contains(u'`') ? u'~' : u'`';
@@ -1733,7 +1977,7 @@ QString serialize(const QList<Block> &blocks)
                 QString line = escapeLineStart(serializeInline(part));
                 // A line with a "|" right under a table would be another row.
                 if (first && afterTable)
-                    line = escapeOutsideCode(line, u"|");
+                    line = escapeOutsideCode(line, u"|", true);
                 int chars;
                 // A line of only spaces would read back empty.
                 const bool blank = !line.isEmpty() && leadingColumns(line, &chars) >= 0 && chars == line.size();
@@ -1802,6 +2046,18 @@ QString serialize(const QList<Block> &blocks)
         }
         }
     }
+    // A rule on the first line, with another "---" further down, would read
+    // back as front matter: "***" is the same rule.
+    if (!blocks.isEmpty() && blocks[0].kind == Block::Rule && blocks[0].quote == 0 && !lines.isEmpty()) {
+        const QStringList all = lines.mid(1).join(u'\n').split(u'\n');
+        if (std::any_of(all.cbegin(), all.cend(), [](const QString &l) {
+                QStringView t = QStringView(l).trimmed();
+                while (t.startsWith(u'>'))
+                    t = t.mid(1).trimmed();
+                return t == u"---" || t == u"...";
+            }))
+            lines[0] = QStringLiteral("***");
+    }
     return lines.join(u'\n');
 }
 
@@ -1809,6 +2065,7 @@ QString serialize(const QList<Block> &blocks)
 
 QColor linkColor() { return QColor(0x3d, 0x86, 0xe6); }
 QColor codeForeground() { return QColor(0xeb, 0x57, 0x57); }
+QColor mathColor() { return QColor(0x9b, 0x6b, 0xd6); }
 
 int headingSizeAdjustment(int level)
 {
@@ -1906,8 +2163,18 @@ QTextCharFormat runFormat(const Run &run, const QTextCharFormat &base, const Sty
         f.setFontItalic(true);
     if (run.flags & Strike)
         f.setFontStrikeOut(true);
-    if (run.flags & Raw)
+    if (run.flags & Raw) {
         f.setProperty(RawProp, true);
+        RawKind kind;
+        if (rawSpanAt(run.text, 0, &kind) == run.text.size() && kind != RawKind::None) {
+            // Shown as what they are; only colour and underline, which are
+            // not written as Markdown.
+            f.setProperty(RawStyleProp, true);
+            f.setForeground(kind == RawKind::Math ? mathColor() : linkColor());
+            if (kind == RawKind::WikiLink)
+                f.setFontUnderline(true);
+        }
+    }
     if (run.flags & Code) {
         f.merge(codeCharFormat(style));
         f.setProperty(InlineCodeProp, true);
@@ -1960,6 +2227,8 @@ QTextBlockFormat blockFormat(const Block &b, const Style &style)
         f.setProperty(CodeBlockProp, true);
         if (!b.lang.isEmpty())
             f.setProperty(CodeLangProp, b.lang);
+        if (!b.fence.isEmpty())
+            f.setProperty(CodeFenceProp, b.fence);
         f.setLineHeight(115, QTextBlockFormat::ProportionalHeight);
         break;
     case Block::Rule:
