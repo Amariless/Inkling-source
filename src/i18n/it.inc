@@ -442,3 +442,7 @@
     {"Link to another note", "Collegamento a un'altra nota"},
     {"Save this note first: the notes it links to are looked up in its folder.", "Salva prima questa nota: le note collegate vengono cercate nella sua cartella."},
     {"“%1” does not exist yet. Create it next to this note?", "«%1» non esiste ancora. Crearla accanto a questa nota?"},
+    {"Show what changed since this version", "Mostra cosa è cambiato da questa versione"},
+    {"%1 unchanged lines", "%1 righe invariate"},
+    {"This version is the same as the current text.", "Questa versione è uguale al testo attuale."},
+    {"%1 added, %2 removed", "%1 aggiunte, %2 rimosse"},

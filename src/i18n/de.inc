@@ -442,3 +442,7 @@
     {"Link to another note", "Link zu einer anderen Notiz"},
     {"Save this note first: the notes it links to are looked up in its folder.", "Speichern Sie diese Notiz zuerst: Die verlinkten Notizen werden in ihrem Ordner gesucht."},
     {"“%1” does not exist yet. Create it next to this note?", "„%1“ existiert noch nicht. Neben dieser Notiz erstellen?"},
+    {"Show what changed since this version", "Anzeigen, was sich seit dieser Version geändert hat"},
+    {"%1 unchanged lines", "%1 unveränderte Zeilen"},
+    {"This version is the same as the current text.", "Diese Version entspricht dem aktuellen Text."},
+    {"%1 added, %2 removed", "%1 hinzugefügt, %2 entfernt"},

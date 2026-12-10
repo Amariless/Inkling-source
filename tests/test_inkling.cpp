@@ -588,6 +588,55 @@ private Q_SLOTS:
     // Sorting follows the language: in Spanish "ñ" is a letter after "n" (the
     // AppImage carries collation data only for Inkling's own languages), and
     // numbers go by value.
+    void diffFindsTheChangedLines()
+    {
+        using ops::DiffLine;
+        auto show = [](const QList<DiffLine> &d) {
+            QString out;
+            for (const DiffLine &l : d)
+                out += (l.kind == DiffLine::Same ? u' ' : l.kind == DiffLine::Added ? u'+' : u'-') + l.text + u'|';
+            return out;
+        };
+        const QStringList a = QStringLiteral("uno dos tres cuatro cinco").split(u' ');
+        const QStringList b = QStringLiteral("uno tres TRES cuatro seis cinco").split(u' ');
+        QCOMPARE(show(ops::diffLines(a, b)), QStringLiteral(" uno|-dos| tres|+TRES| cuatro|+seis| cinco|"));
+        QCOMPARE(show(ops::diffLines(QStringList(), QStringList{QStringLiteral("a")})), QStringLiteral("+a|"));
+        QCOMPARE(show(ops::diffLines(QStringList{QStringLiteral("a")}, QStringList())), QStringLiteral("-a|"));
+        QCOMPARE(show(ops::diffLines(a, a)).count(u'+') + show(ops::diffLines(a, a)).count(u'-'), 0);
+        // Random edits: the result always rebuilds both sides.
+        QRandomGenerator rng(7);
+        for (int round = 0; round < 300; ++round) {
+            QStringList x, y;
+            for (int i = rng.bounded(40); i > 0; --i)
+                x << QString::number(rng.bounded(6));
+            for (const QString &l : std::as_const(x))
+                if (rng.bounded(4))
+                    y << (rng.bounded(5) ? l : QString::number(rng.bounded(6)));
+            for (int i = rng.bounded(4); i > 0; --i)
+                y.insert(rng.bounded(y.size() + 1), QString::number(rng.bounded(6)));
+            QStringList rx, ry;
+            for (const DiffLine &l : ops::diffLines(x, y)) {
+                if (l.kind != DiffLine::Added)
+                    rx << l.text;
+                if (l.kind != DiffLine::Removed)
+                    ry << l.text;
+            }
+            QCOMPARE(rx, x);
+            QCOMPARE(ry, y);
+        }
+        // Huge rewrites stop searching and still come back whole.
+        QStringList big, other;
+        for (int i = 0; i < 20000; ++i) {
+            big << QString::number(i);
+            other << QString::number(i * 7 + 1);
+        }
+        QElapsedTimer t;
+        t.start();
+        const QList<DiffLine> d = ops::diffLines(big, other);
+        QVERIFY(t.elapsed() < 3000);
+        QCOMPARE(d.size(), 40000 - std::count_if(d.cbegin(), d.cend(), [](const DiffLine &l) { return l.kind == DiffLine::Same; }));
+    }
+
     void sortFollowsTheLanguage()
     {
         const QLocale before;

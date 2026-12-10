@@ -1169,4 +1169,90 @@ void indentLines(QTextCursor &c, bool outdent, const QString &unit)
     }
 }
 
+// --- comparing versions -----------------------------------------------------------
+
+QList<DiffLine> diffLines(const QStringList &from, const QStringList &to)
+{
+    // Lines both share at the start and the end need no search.
+    qsizetype head = 0;
+    while (head < from.size() && head < to.size() && from[head] == to[head])
+        ++head;
+    qsizetype tail = 0;
+    while (tail < from.size() - head && tail < to.size() - head && from[from.size() - 1 - tail] == to[to.size() - 1 - tail])
+        ++tail;
+    const qsizetype n = from.size() - head - tail, m = to.size() - head - tail;
+    auto a = [&](qsizetype i) -> const QString & { return from[head + i]; };
+    auto b = [&](qsizetype j) -> const QString & { return to[head + j]; };
+
+    QList<DiffLine> out;
+    out.reserve(from.size() + to.size());
+    for (qsizetype i = 0; i < head; ++i)
+        out.append({DiffLine::Same, from[i]});
+
+    // Myers' search, remembering the furthest point of every diagonal for
+    // each number of edits so the path can be walked back.
+    constexpr qsizetype maxEdits = 1000; // keeps the trace under ~8 MB
+    const qsizetype limit = qMin(n + m, maxEdits);
+    const qsizetype off = limit + 1;
+    QList<qsizetype> v(2 * off + 1, 0);
+    QList<QList<qsizetype>> trace;
+    qsizetype found = -1;
+    for (qsizetype d = 0; d <= limit && found < 0; ++d) {
+        trace.append(v.mid(off - d, 2 * d + 1)); // diagonals -d..d, all a round can read
+        for (qsizetype k = -d; k <= d; k += 2) {
+            qsizetype x = (k == -d || (k != d && v[off + k - 1] < v[off + k + 1])) ? v[off + k + 1] : v[off + k - 1] + 1;
+            qsizetype y = x - k;
+            while (x < n && y < m && a(x) == b(y)) {
+                ++x;
+                ++y;
+            }
+            v[off + k] = x;
+            if (x >= n && y >= m) {
+                found = d;
+                break;
+            }
+        }
+    }
+
+    QList<DiffLine> middle;
+    if (found < 0) {
+        for (qsizetype i = 0; i < n; ++i)
+            middle.append({DiffLine::Removed, a(i)});
+        for (qsizetype j = 0; j < m; ++j)
+            middle.append({DiffLine::Added, b(j)});
+    } else {
+        qsizetype x = n, y = m;
+        for (qsizetype d = found; d > 0; --d) {
+            const QList<qsizetype> &pv = trace[d];
+            auto at = [&pv, d](qsizetype k) { return pv[k + d]; };
+            const qsizetype k = x - y;
+            const bool down = k == -d || (k != d && at(k - 1) < at(k + 1));
+            const qsizetype pk = down ? k + 1 : k - 1;
+            const qsizetype px = at(pk), py = px - pk;
+            while (x > px + (down ? 0 : 1) && y > py + (down ? 1 : 0)) {
+                --x;
+                --y;
+                middle.append({DiffLine::Same, a(x)});
+            }
+            if (down) {
+                --y;
+                middle.append({DiffLine::Added, b(y)});
+            } else {
+                --x;
+                middle.append({DiffLine::Removed, a(x)});
+            }
+        }
+        while (x > 0 && y > 0) {
+            --x;
+            --y;
+            middle.append({DiffLine::Same, a(x)});
+        }
+        std::reverse(middle.begin(), middle.end());
+    }
+    out.append(middle);
+    for (qsizetype i = from.size() - tail; i < from.size(); ++i)
+        out.append({DiffLine::Same, from[i]});
+    return out;
+}
+
 } // namespace ops

@@ -480,3 +480,7 @@
     {"Link to another note", "Enlace a otra nota"},
     {"Save this note first: the notes it links to are looked up in its folder.", "Guarda primero esta nota: las notas que enlaza se buscan en su carpeta."},
     {"“%1” does not exist yet. Create it next to this note?", "«%1» todavía no existe. ¿Crearla junto a esta nota?"},
+    {"Show what changed since this version", "Mostrar qué cambió desde esta versión"},
+    {"%1 unchanged lines", "%1 líneas sin cambios"},
+    {"This version is the same as the current text.", "Esta versión es igual al texto actual."},
+    {"%1 added, %2 removed", "%1 añadidas, %2 quitadas"},

@@ -68,4 +68,15 @@ void changeCase(QTextCursor &c, CaseMode mode);
 QString plainListContinuation(const QString &line, bool *onlyMarker, int *markerEnd);
 void indentLines(QTextCursor &c, bool outdent, const QString &unit);
 
+// --- comparing versions -----------------------------------------------------------
+// The lines of `from` and `to` in order, each marked as kept, removed (only in
+// `from`) or added (only in `to`); a shortest such list when it can be found
+// quickly, otherwise the differing middle as removed and then added.
+struct DiffLine
+{
+    enum Kind { Same, Removed, Added } kind;
+    QString text;
+};
+QList<DiffLine> diffLines(const QStringList &from, const QStringList &to);
+
 } // namespace ops

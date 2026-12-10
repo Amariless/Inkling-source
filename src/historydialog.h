@@ -5,6 +5,8 @@
 #include "framedialog.h"
 
 class Document;
+class QCheckBox;
+class QLabel;
 class QListWidget;
 class QTextEdit;
 
@@ -19,11 +21,15 @@ Q_SIGNALS:
 
 private:
     void showSnapshot(int row);
+    void showChanges();
 
     Session *m_session;
     Document *m_doc;
     QList<Session::Snapshot> m_snaps;
     QListWidget *m_list;
     QTextEdit *m_preview;
+    QCheckBox *m_compare;
+    QLabel *m_summary;
+    int m_row = -1;
     QString m_current;
 };

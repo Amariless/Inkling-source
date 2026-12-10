@@ -33,6 +33,8 @@
 #include <QLabel>
 #include <QLineEdit>
 #include <QListWidget>
+#include "historydialog.h"
+#include <QCheckBox>
 #include <QClipboard>
 #include <QPlainTextEdit>
 #include <QMimeData>
@@ -244,6 +246,22 @@ private Q_SLOTS:
         const QList<Session::Snapshot> h = s->history(d->id());
         QVERIFY(!h.isEmpty());
         QCOMPARE(s->readSnapshot(d->id(), h.first()), QStringLiteral("versión A"));
+
+        // The dialog can show what changed since then.
+        QTextCursor all(d->text());
+        all.select(QTextCursor::Document);
+        all.insertText(QStringLiteral("versión B"));
+        HistoryDialog dlg(s, d, w);
+        auto *compare = dlg.findChild<QCheckBox *>();
+        auto *preview = dlg.findChild<QTextEdit *>();
+        QVERIFY(compare && preview);
+        compare->setChecked(true);
+        const QString shown = preview->toPlainText();
+        QVERIFY2(shown.contains(QStringLiteral("\u2212 versión A")), qPrintable(shown));
+        QVERIFY2(shown.contains(QStringLiteral("+ versión B")), qPrintable(shown));
+        compare->setChecked(false);
+        QCOMPARE(preview->toPlainText(), QStringLiteral("versión A"));
+        d->text()->undo();
     }
 
     void suggestedNameHasNoEllipsis()
