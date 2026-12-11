@@ -133,7 +133,7 @@ jobs:
         run: |
           pip install --quiet "aqtinstall @ $AQT_SOURCE"
           aqt install-qt linux_arm64 desktop "$QT_VERSION" linux_gcc_arm64 -O "$PWD/qt" -m qtwaylandcompositor qtimageformats
-      - name: AppImage (emulated ARM64 Ubuntu 24.04: Qt's ARM64 build needs its glibc)
+      - name: AppImage (emulated ARM64 Ubuntu 24.04, whose glibc Qt's ARM64 build needs)
         run: |
           VERSION=$(grep -oP 'project\(Inkling VERSION \K[0-9.]+' CMakeLists.txt)
           QT="/src/qt/$QT_VERSION/gcc_arm64"
