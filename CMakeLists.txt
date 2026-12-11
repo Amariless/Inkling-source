@@ -1,6 +1,6 @@
 cmake_minimum_required(VERSION 3.21)
 
-project(Inkling VERSION 1.2.0 DESCRIPTION "Fast, tabbed notepad" LANGUAGES CXX)
+project(Inkling VERSION 1.3.0 DESCRIPTION "Fast, tabbed notepad" LANGUAGES CXX)
 
 set(CMAKE_CXX_STANDARD 20)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
@@ -129,6 +129,7 @@ if(UNIX AND NOT APPLE)
     install(TARGETS inkling RUNTIME DESTINATION ${CMAKE_INSTALL_BINDIR})
     install(FILES packaging/linux/inkling.desktop DESTINATION ${CMAKE_INSTALL_DATADIR}/applications)
     install(FILES packaging/linux/inkling.metainfo.xml DESTINATION ${CMAKE_INSTALL_DATADIR}/metainfo)
+    install(FILES LICENSE DESTINATION ${CMAKE_INSTALL_DATADIR}/licenses/inkling)
     foreach(size 16 32 48 64 128 256 512)
         install(FILES resources/icons/inkling-${size}.png
                 DESTINATION ${CMAKE_INSTALL_DATADIR}/icons/hicolor/${size}x${size}/apps

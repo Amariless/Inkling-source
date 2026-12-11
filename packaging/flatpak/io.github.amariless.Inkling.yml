@@ -1,12 +1,12 @@
 # Local build and install:
-#   flatpak-builder --user --install --force-clean build-flatpak packaging/flatpak/dev.inkling.Inkling.yml
+#   flatpak-builder --user --install --force-clean build-flatpak packaging/flatpak/io.github.amariless.Inkling.yml
 # Single-file bundle (what the release offers):
-#   flatpak-builder --repo=repo --force-clean build-flatpak packaging/flatpak/dev.inkling.Inkling.yml
-#   flatpak build-bundle repo Inkling.flatpak dev.inkling.Inkling \
+#   flatpak-builder --repo=repo --force-clean build-flatpak packaging/flatpak/io.github.amariless.Inkling.yml
+#   flatpak build-bundle repo Inkling.flatpak io.github.amariless.Inkling \
 #       --runtime-repo=https://dl.flathub.org/repo/flathub.flatpakrepo
-app-id: dev.inkling.Inkling
+app-id: io.github.amariless.Inkling
 runtime: org.kde.Platform
-runtime-version: '6.10'
+runtime-version: '6.11'
 sdk: org.kde.Sdk
 command: inkling
 rename-desktop-file: inkling.desktop

@@ -31,7 +31,10 @@ permissions:
   contents: write
 
 env:
-  QT_VERSION: '6.8.3'
+  QT_VERSION: '6.12.1'
+  # aqtinstall from source, at a fixed commit: the released 3.3.0 cannot read
+  # the layout Qt uses for Windows since 6.11.
+  AQT_SOURCE: 'git+https://github.com/miurahr/aqtinstall.git@4c759852b1108cc801d8e24979136b895b5155d4'
 
 jobs:
   # One draft for every job to attach to (created here so two jobs never
@@ -50,24 +53,24 @@ jobs:
 
   linux:
     needs: draft
-    # The oldest supported Ubuntu keeps the glibc requirement low, so the
-    # AppImage runs on practically any distribution from the last years.
-    runs-on: ubuntu-22.04
+    # Built inside Ubuntu 22.04: its older glibc lets the AppImage run on
+    # practically any distribution from the last years. (GitHub's own 22.04
+    # machines go away in 2027; the image stays.)
+    runs-on: ubuntu-24.04
+    container: ubuntu:22.04
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v4   # without git in the image it downloads a copy, which is enough
+
+      - name: System dependencies
+        run: bash packaging/linux/container-deps.sh
 
       - uses: jurplel/install-qt-action@v4
         with:
           version: ${{ env.QT_VERSION }}
           modules: qtwaylandcompositor qtimageformats   # WebP, TIFF… images in notes
+          aqtsource: ${{ env.AQT_SOURCE }}
+          setup-python: false
           cache: true
-
-      - name: System dependencies
-        run: |
-          sudo apt-get update
-          sudo apt-get install -y ninja-build libhunspell-dev libxkbcommon-x11-0 libxcb-cursor0 \
-            libxcb-icccm4 libxcb-image0 libxcb-keysyms1 libxcb-render-util0 libxcb-shape0 libegl1 \
-            fonts-dejavu-core zsync
 
       # Only the collation data Inkling uses (30 MB less in the AppImage);
       # before the tests, so they run on it.
@@ -112,6 +115,106 @@ jobs:
           retention-days: 3
           path: out/*
 
+  # ARM64 AppImage (Raspberry Pi 4/5, ARM laptops and servers). GitHub's ARM
+  # machines are only free for public repositories, so this one runs under
+  # emulation: slow, and allowed to fail without holding back the release.
+  linux-arm64:
+    needs: draft
+    runs-on: ubuntu-24.04
+    continue-on-error: true
+    timeout-minutes: 150
+    steps:
+      - uses: actions/checkout@v4
+      - uses: docker/setup-qemu-action@v3
+        with:
+          platforms: arm64
+      - name: Qt for ARM64
+        run: |
+          pip install --quiet "aqtinstall @ $AQT_SOURCE"
+          aqt install-qt linux_arm64 desktop "$QT_VERSION" linux_gcc_arm64 -O "$PWD/qt" -m qtwaylandcompositor qtimageformats
+      - name: AppImage (emulated ARM64 Ubuntu 22.04)
+        run: |
+          VERSION=$(grep -oP 'project\(Inkling VERSION \K[0-9.]+' CMakeLists.txt)
+          QT="/src/qt/$QT_VERSION/gcc_arm64"
+          docker run --rm --platform linux/arm64 -v "$PWD:/src" -w /src -e VERSION="$VERSION" -e APPIMAGE_EXTRACT_AND_RUN=1 \
+            ubuntu:22.04 bash -c "bash packaging/linux/container-deps.sh && export PATH=$QT/bin:\$PATH CMAKE_PREFIX_PATH=$QT && \
+              WORK=/src/build-appimage packaging/linux/build-appimage.sh"
+          mkdir -p out
+          NAME="Inkling-$VERSION-Linux-aarch64.AppImage"
+          sudo mv "build-appimage/$NAME" out/
+          if [ -f "build-appimage/$NAME.zsync" ]; then sudo mv "build-appimage/$NAME.zsync" out/
+          else sudo apt-get install -y zsync && (cd out && sudo zsyncmake -u "$NAME" -o "$NAME.zsync" "$NAME"); fi
+      - name: Attach to the draft release
+        if: github.ref_type == 'tag'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ github.ref_name }}
+        run: gh release upload "$TAG" out/* --repo "$GITHUB_REPOSITORY" --clobber
+      - uses: actions/upload-artifact@v4
+        continue-on-error: true
+        if: github.ref_type != 'tag'
+        with:
+          name: inkling-linux-arm64
+          retention-days: 3
+          path: out/*
+
+  # Windows on ARM (Snapdragon laptops), cross-built on an x64 machine.
+  windows-arm64:
+    needs: draft
+    runs-on: windows-latest
+    continue-on-error: true
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: ilammy/msvc-dev-cmd@v1
+        with:
+          arch: amd64_arm64
+
+      - uses: jurplel/install-qt-action@v4
+        with:
+          version: ${{ env.QT_VERSION }}
+          arch: win64_msvc2022_arm64_cross_compiled
+          autodesktop: true   # the x64 Qt, whose tools run during the build
+          modules: qtimageformats
+          aqtsource: ${{ env.AQT_SOURCE }}
+          cache: true
+
+      - name: Tools
+        run: choco install ninja innosetup -y --no-progress
+
+      - name: Hunspell
+        shell: pwsh
+        run: |
+          & "$env:VCPKG_INSTALLATION_ROOT\vcpkg.exe" install hunspell:arm64-windows
+          if ($LASTEXITCODE -ne 0) { throw "vcpkg failed" }
+
+      - name: Build and package
+        shell: pwsh
+        run: |
+          $hostQt = Resolve-Path "$env:QT_ROOT_DIR\..\msvc2022_64"
+          .\packaging\windows\build-windows.ps1 -Arch arm64 -QtDir $env:QT_ROOT_DIR -QtHostDir $hostQt `
+            -HunspellDir "$env:VCPKG_INSTALLATION_ROOT\installed\arm64-windows"
+          $version = (Select-String -Path CMakeLists.txt -Pattern 'project\(Inkling VERSION ([0-9.]+)').Matches[0].Groups[1].Value
+          New-Item -ItemType Directory -Force out | Out-Null
+          Move-Item "dist\Inkling-Setup-$version-arm64.exe" "out\Inkling-$version-Windows-ARM64-Setup.exe"
+          Compress-Archive -Path dist\Inkling -DestinationPath "out\Inkling-$version-Windows-ARM64-portable.zip"
+
+      - name: Attach to the draft release
+        if: github.ref_type == 'tag'
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ github.ref_name }}
+        run: gh release upload "$TAG" out/* --repo "$GITHUB_REPOSITORY" --clobber
+
+      - uses: actions/upload-artifact@v4
+        continue-on-error: true
+        if: github.ref_type != 'tag'
+        with:
+          name: inkling-windows-arm64
+          retention-days: 3
+          path: out/*
+
   windows:
     needs: draft
     runs-on: windows-latest
@@ -125,6 +228,7 @@ jobs:
           version: ${{ env.QT_VERSION }}
           arch: win64_msvc2022_64
           modules: qtimageformats
+          aqtsource: ${{ env.AQT_SOURCE }}
           cache: true
 
       - name: Tools
@@ -226,7 +330,7 @@ jobs:
     needs: linux
     runs-on: ubuntu-latest
     container:
-      image: ghcr.io/flathub-infra/flatpak-github-actions:kde-6.10
+      image: ghcr.io/flathub-infra/flatpak-github-actions:kde-6.11
       options: --privileged
     steps:
       - uses: actions/checkout@v4
@@ -234,7 +338,7 @@ jobs:
         run: echo "VERSION=$(sed -n 's/^project(Inkling VERSION \([0-9.]*\).*/\1/p' CMakeLists.txt)" >> "$GITHUB_ENV"
       - uses: flatpak/flatpak-github-actions/flatpak-builder@v6
         with:
-          manifest-path: packaging/flatpak/dev.inkling.Inkling.yml
+          manifest-path: packaging/flatpak/io.github.amariless.Inkling.yml
           bundle: Inkling-${{ env.VERSION }}-Linux-x86_64.flatpak
           upload-artifact: false
           cache-key: flatpak-${{ github.sha }}
@@ -256,7 +360,7 @@ jobs:
           path: Inkling-*.flatpak
 
   publish:
-    needs: [linux, windows, packages, flatpak]
+    needs: [linux, windows, packages, flatpak, linux-arm64, windows-arm64]
     if: startsWith(github.ref, 'refs/tags/v')
     runs-on: ubuntu-latest
     env:

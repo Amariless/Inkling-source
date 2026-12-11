@@ -1,5 +1,9 @@
 ﻿; Inno Setup script: produces dist\Inkling-Setup.exe from dist\Inkling
-#define AppVersion "1.2.0"
+#define AppVersion "1.3.0"
+; x64 or arm64 (iscc /DArch=arm64)
+#ifndef Arch
+  #define Arch "x64"
+#endif
 
 [Setup]
 AppId={{6C1C5B0E-8D9B-4B8E-9A61-3E3B2A1F7A10}
@@ -9,6 +13,11 @@ AppPublisher=Inkling
 DefaultDirName={autopf}\Inkling
 DefaultGroupName=Inkling
 OutputDir=..\..\dist
+#if Arch == "arm64"
+OutputBaseFilename=Inkling-Setup-{#AppVersion}-arm64
+ArchitecturesAllowed=arm64
+ArchitecturesInstallIn64BitMode=arm64
+#else
 OutputBaseFilename=Inkling-Setup-{#AppVersion}
 SetupIconFile=inkling.ico
 UninstallDisplayIcon={app}\inkling.exe
@@ -16,6 +25,7 @@ Compression=lzma2/max
 SolidCompression=yes
 ArchitecturesAllowed=x64compatible
 ArchitecturesInstallIn64BitMode=x64compatible
+#endif
 MinVersion=10.0
 PrivilegesRequiredOverridesAllowed=dialog
 ChangesAssociations=yes

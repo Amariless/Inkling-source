@@ -477,3 +477,4 @@
     {"Settings file", "Arquivo de configurações"},
     {"Take your preferences and shortcuts to another computer, or keep a copy.", "Leve suas preferências e atalhos para outro computador, ou guarde uma cópia."},
     {"Word document (*.docx)", "Documento do Word (*.docx)"},
+    {"Free software under the MIT license. <a href=\"%1\">Source code</a>", "Software livre sob a licença MIT. <a href=\"%1\">Código-fonte</a>"},

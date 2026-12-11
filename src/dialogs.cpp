@@ -205,7 +205,10 @@ void about(QWidget *parent)
                                 .arg(QStringLiteral(INKLING_VERSION), QString::fromLatin1(qVersion())));
     body->setAlignment(Qt::AlignCenter);
     body->setWordWrap(true);
-    auto *credit = new QLabel(T("App icon by <a href=\"https://www.flaticon.com/authors/smashicons\">Smashicons</a> (Flaticon)."));
+    auto *credit = new QLabel(T("Free software under the MIT license. <a href=\"%1\">Source code</a>")
+                                  .arg(QStringLiteral("https://github.com/Amariless/Inkling-releases/tree/main/source"))
+                              + QStringLiteral("<br>")
+                              + T("App icon by <a href=\"https://www.flaticon.com/authors/smashicons\">Smashicons</a> (Flaticon)."));
     credit->setObjectName(QStringLiteral("Hint"));
     credit->setAlignment(Qt::AlignCenter);
     credit->setOpenExternalLinks(true);

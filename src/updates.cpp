@@ -120,15 +120,21 @@ Updates::Kind Updates::kind()
 
 QString Updates::assetName(Kind kind, const QString &version)
 {
+    // The build for this processor: ARM computers get the ARM64 one.
+#if defined(Q_PROCESSOR_ARM_64)
+    constexpr bool arm = true;
+#else
+    constexpr bool arm = false;
+#endif
     switch (kind) {
     case Kind::WindowsInstaller:
-        return QStringLiteral("Inkling-%1-Windows-Setup.exe").arg(version);
+        return QString::fromLatin1(arm ? "Inkling-%1-Windows-ARM64-Setup.exe" : "Inkling-%1-Windows-Setup.exe").arg(version);
     case Kind::AppImage:
-        return QStringLiteral("Inkling-%1-Linux-x86_64.AppImage").arg(version);
+        return QString::fromLatin1(arm ? "Inkling-%1-Linux-aarch64.AppImage" : "Inkling-%1-Linux-x86_64.AppImage").arg(version);
     case Kind::Deb:
-        return QStringLiteral("Inkling-%1-Debian-Ubuntu-amd64.deb").arg(version);
+        return arm ? QString() : QStringLiteral("Inkling-%1-Debian-Ubuntu-amd64.deb").arg(version);
     case Kind::Rpm:
-        return QStringLiteral("Inkling-%1-Fedora-x86_64.rpm").arg(version);
+        return arm ? QString() : QStringLiteral("Inkling-%1-Fedora-x86_64.rpm").arg(version);
     case Kind::Page:
         break;
     }
