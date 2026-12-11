@@ -25,6 +25,7 @@ jobs:
           modules: 'qtwaylandcompositor qtimageformats'
           aqtsource: ${{ env.AQT_SOURCE }}
           setup-python: false
+          install-deps: false   # container-deps.sh installed them (no sudo in the container)
           cache: true
       - name: Translations are complete
         run: python3 tools/check_translations.py

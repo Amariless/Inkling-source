@@ -70,6 +70,7 @@ jobs:
           modules: qtwaylandcompositor qtimageformats   # WebP, TIFF… images in notes
           aqtsource: ${{ env.AQT_SOURCE }}
           setup-python: false
+          install-deps: false   # container-deps.sh installed them (no sudo in the container)
           cache: true
 
       # Only the collation data Inkling uses (30 MB less in the AppImage);
