@@ -51,6 +51,9 @@ modules:
         - --share=network
     post-install:
       - packaging/fetch-dictionaries.sh /app/share/inkling/dictionaries
+      # The app was dev.inkling.Inkling until 1.2: on the first start Flatpak
+      # moves that data folder (unsaved notes, settings) over to the new id.
+      - desktop-file-edit --set-key=X-Flatpak-RenamedFrom --set-value='dev.inkling.Inkling.desktop;' /app/share/applications/inkling.desktop
     sources:
       - type: dir
         path: ../..
