@@ -558,6 +558,35 @@ private Q_SLOTS:
         QVERIFY(!QFileInfo::exists(autostart));
         qunsetenv("INKLING_DESKTOP_TEST");
     }
+
+    void adoptsDataFromAnOldName()
+    {
+        // The Flatpak's notes under its old name come along once, into an
+        // empty folder, and never over what is already there.
+        QTemporaryDir tmp;
+        const QString from = tmp.path() + QStringLiteral("/old"), to = tmp.path() + QStringLiteral("/new");
+        QVERIFY(!platform::adoptData(from, to)); // nothing to adopt
+        QDir().mkpath(from + QStringLiteral("/session/docs"));
+        auto write = [](const QString &path, const QByteArray &data) {
+            QFile f(path);
+            QVERIFY(f.open(QIODevice::WriteOnly));
+            f.write(data);
+        };
+        write(from + QStringLiteral("/session/docs/a.txt"), "nota sin guardar");
+        write(from + QStringLiteral("/session/session.json"), "{}");
+        write(from + QStringLiteral("/instance.lock"), "123");
+        QVERIFY(platform::adoptData(from, to));
+        QFile a(to + QStringLiteral("/session/docs/a.txt"));
+        QVERIFY(a.open(QIODevice::ReadOnly));
+        QCOMPARE(a.readAll(), QByteArray("nota sin guardar"));
+        QVERIFY(QFileInfo::exists(to + QStringLiteral("/session/session.json")));
+        QVERIFY(!QFileInfo::exists(to + QStringLiteral("/instance.lock")));
+        QVERIFY(QFileInfo::exists(from + QStringLiteral("/session/docs/a.txt"))); // copied, not moved
+
+        write(from + QStringLiteral("/session/docs/b.txt"), "otra");
+        QVERIFY(!platform::adoptData(from, to)); // only into an empty folder
+        QVERIFY(!QFileInfo::exists(to + QStringLiteral("/session/docs/b.txt")));
+    }
 #endif
 
     void encodingsThatLoseCharacters()

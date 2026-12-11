@@ -3,6 +3,7 @@
 #include <QCoreApplication>
 #include <QDateTime>
 #include <QDir>
+#include <QDirIterator>
 #include <QFile>
 #include <QFileInfo>
 #include <QGuiApplication>
@@ -364,6 +365,26 @@ bool installTemplate(const QString &baseName)
     Q_UNUSED(baseName);
     return false;
 #endif
+}
+
+bool adoptData(const QString &from, const QString &to)
+{
+    const QDir src(from);
+    if (!src.exists() || !QDir(to).isEmpty(QDir::AllEntries | QDir::NoDotAndDotDot | QDir::Hidden))
+        return false;
+    bool ok = true;
+    QDirIterator it(from, QDir::Files | QDir::Hidden | QDir::NoDotAndDotDot, QDirIterator::Subdirectories);
+    while (it.hasNext()) {
+        const QString file = it.next();
+        const QString rel = src.relativeFilePath(file);
+        if (rel == u"instance.lock")
+            continue;
+        const QString target = to + u'/' + rel;
+        QDir().mkpath(QFileInfo(target).absolutePath());
+        if (!QFileInfo::exists(target) && !QFile::copy(file, target))
+            ok = false;
+    }
+    return ok;
 }
 
 } // namespace platform

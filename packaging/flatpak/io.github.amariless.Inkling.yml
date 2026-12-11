@@ -22,6 +22,10 @@ finish-args:
   - --filesystem=/run/media
   - --filesystem=/media
   - --talk-name=org.freedesktop.FileManager1
+  # Until 1.2 the app was dev.inkling.Inkling: on its first start Inkling copies
+  # the notes and settings from there (Flatpak only moves data on a rename in a
+  # repository, not when a bundle is installed).
+  - --filesystem=~/.var/app/dev.inkling.Inkling:ro
 modules:
   - name: hunspell
     buildsystem: autotools
@@ -51,9 +55,6 @@ modules:
         - --share=network
     post-install:
       - packaging/fetch-dictionaries.sh /app/share/inkling/dictionaries
-      # The app was dev.inkling.Inkling until 1.2: on the first start Flatpak
-      # moves that data folder (unsaved notes, settings) over to the new id.
-      - desktop-file-edit --set-key=X-Flatpak-RenamedFrom --set-value='dev.inkling.Inkling.desktop;' /app/share/applications/inkling.desktop
     sources:
       - type: dir
         path: ../..

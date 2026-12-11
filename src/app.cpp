@@ -145,6 +145,13 @@ bool App::start(const QStringList &files, bool newWindowRequested, bool restorin
     } else if (forwardToRunningInstance(files, newWindowRequested)) {
         return false;
     }
+#ifdef Q_OS_LINUX
+    if (qEnvironmentVariable("FLATPAK_ID") == u"io.github.amariless.Inkling") {
+        const QString old = QDir::homePath() + QStringLiteral("/.var/app/dev.inkling.Inkling");
+        platform::adoptData(old + QStringLiteral("/config/Inkling"), Settings::configDir());
+        platform::adoptData(old + QStringLiteral("/data/Inkling"), Settings::dataDir());
+    }
+#endif
     // Two copies started at once (several files opened together) must not
     // both run on the same notes: the first takes this lock, the second
     // waits for it to listen and hands its files over.

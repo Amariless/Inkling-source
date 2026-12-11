@@ -31,4 +31,9 @@ void updateJumpList(const QStringList &recentFiles, const JumpListTexts &texts);
 // managers offer it under "Create new". Only once; a deleted one stays deleted.
 bool installTemplate(const QString &baseName);
 
+// Copies the folder from into to, if to is missing or empty; files already
+// there are kept. For data left under an earlier name (the Flatpak was
+// dev.inkling.Inkling until 1.2, and Flatpak keeps each name's data apart).
+bool adoptData(const QString &from, const QString &to);
+
 } // namespace platform
