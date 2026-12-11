@@ -150,7 +150,7 @@ Requisitos: Qt 6.5+ para MSVC, Visual Studio 2022 Build Tools, CMake y Ninja. Ab
 Para PCs con Windows en ARM (Snapdragon), desde un *x64_arm64 Cross Tools PowerShell* y con el Qt x64 instalado como anfitrión:
 
 ```powershell
-.\packaging\windows\build-windows.ps1 -Arch arm64 -QtDir C:\Qt\6.12.1\msvc2022_arm64_cross_compiled -QtHostDir C:\Qt\6.12.1\msvc2022_64
+.\packaging\windows\build-windows.ps1 -Arch arm64 -QtDir C:\Qt\6.12.1\msvc2022_arm64 -QtHostDir C:\Qt\6.12.1\msvc2022_64
 ```
 
 El resultado es una carpeta portable en `dist\Inkling` y, si tienes Inno Setup, el instalador `dist\Inkling-Setup-*.exe`.
