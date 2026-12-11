@@ -166,10 +166,6 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
-      - uses: ilammy/msvc-dev-cmd@v1
-        with:
-          arch: amd64_arm64
-
       - uses: jurplel/install-qt-action@v4
         with:
           version: ${{ env.QT_VERSION }}
@@ -178,6 +174,12 @@ jobs:
           modules: qtimageformats
           aqtsource: ${{ env.AQT_SOURCE }}
           cache: true
+
+      # After installing Qt: with the ARM64 compiler set up, pip would build
+      # aqtinstall's parts for the wrong processor.
+      - uses: ilammy/msvc-dev-cmd@v1
+        with:
+          arch: amd64_arm64
 
       - name: Tools
         run: choco install ninja innosetup -y --no-progress

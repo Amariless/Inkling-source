@@ -12,6 +12,7 @@ apt-get install -y -qq git python3 python3-pip python-is-python3 curl ca-certifi
     libxcb-glx0 libx11-xcb1 libwayland-client0 libwayland-cursor0 libwayland-egl1 libglib2.0-0 \
     libfreetype6 libfontconfig1 libdbus-1-3 libssl3 libcups2 fonts-dejavu-core >/dev/null
 # Qt 6.12 needs CMake 3.25 or newer; the distribution has 3.22.
+python3 -m pip install --quiet --upgrade pip setuptools wheel
 python3 -m pip install --quiet "cmake~=3.31"
 curl -fsSL https://cli.github.com/packages/githubcli-archive-keyring.gpg -o /usr/share/keyrings/githubcli-archive-keyring.gpg
 echo "deb [arch=$(dpkg --print-architecture) signed-by=/usr/share/keyrings/githubcli-archive-keyring.gpg] https://cli.github.com/packages stable main" \
