@@ -19,6 +19,12 @@ ARCH="$(uname -m)"   # x86_64 or aarch64
 fetch() { [ -f "$1" ] || { curl -fL -o "$1" "$2"; chmod +x "$1"; }; }
 fetch "linuxdeploy-$ARCH.AppImage" "https://github.com/linuxdeploy/linuxdeploy/releases/download/continuous/linuxdeploy-$ARCH.AppImage"
 fetch "linuxdeploy-plugin-qt-$ARCH.AppImage" "https://github.com/linuxdeploy/linuxdeploy-plugin-qt/releases/download/continuous/linuxdeploy-plugin-qt-$ARCH.AppImage"
+# Blank the AppImage mark (bytes 8-10 of the ELF header): with it, an emulated
+# ARM64 build (QEMU) doesn't recognise the tools as ARM64 programs. They still
+# run normally without it.
+for t in "linuxdeploy-$ARCH.AppImage" "linuxdeploy-plugin-qt-$ARCH.AppImage"; do
+    printf '\0\0\0' | dd of="$t" bs=1 seek=8 count=3 conv=notrunc status=none
+done
 
 # Wayland and X11 platform plugins are both bundled. The Wayland one is
 # libqwayland.so in recent Qt and libqwayland-{generic,egl}.so before that.
