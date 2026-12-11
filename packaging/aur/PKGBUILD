@@ -20,9 +20,9 @@ source=("LICENSE-${pkgver}::https://raw.githubusercontent.com/Amariless/Inkling-
 source_x86_64=("Inkling-${pkgver}-x86_64.AppImage::${_base}/Inkling-${pkgver}-Linux-x86_64.AppImage")
 source_aarch64=("Inkling-${pkgver}-aarch64.AppImage::${_base}/Inkling-${pkgver}-Linux-aarch64.AppImage")
 noextract=("Inkling-${pkgver}-x86_64.AppImage" "Inkling-${pkgver}-aarch64.AppImage")
-sha256sums=('SKIP')
-sha256sums_x86_64=('SKIP')
-sha256sums_aarch64=('SKIP')
+sha256sums=('ca274caf7eeef4be62380ce9e301ff15e7d0355c8ca3abc21dc7d9c2c33d5e87')
+sha256sums_x86_64=('b58d778ff1125ed2e5ff4fb01217dbc479dcd54406618a285e3a98b927e07e15')
+sha256sums_aarch64=('37c5f2f4bf7fbb14626dfa17f309ceb4b9af9037c71c16365f2e7fd582fe18e3')
 
 prepare() {
     chmod +x "Inkling-${pkgver}-${CARCH}.AppImage"

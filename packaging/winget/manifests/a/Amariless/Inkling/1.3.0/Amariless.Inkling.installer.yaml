@@ -1,0 +1,20 @@
+# yaml-language-server: $schema=https://aka.ms/winget-manifest.installer.1.10.0.schema.json
+PackageIdentifier: Amariless.Inkling
+PackageVersion: 1.3.0
+InstallerType: inno
+MinimumOSVersion: 10.0.0.0
+UpgradeBehavior: install
+ProductCode: '{6C1C5B0E-8D9B-4B8E-9A61-3E3B2A1F7A10}_is1'
+FileExtensions:
+- md
+- markdown
+- txt
+Installers:
+- Architecture: x64
+  InstallerUrl: https://github.com/Amariless/Inkling-releases/releases/download/v1.3.0/Inkling-1.3.0-Windows-Setup.exe
+  InstallerSha256: EB5948662A807197B1514FC91DF27032812AC6979BE66C873DC415E5AF3FF45D
+- Architecture: arm64
+  InstallerUrl: https://github.com/Amariless/Inkling-releases/releases/download/v1.3.0/Inkling-1.3.0-Windows-ARM64-Setup.exe
+  InstallerSha256: 067343959807B5E5902BB6FBC16843AF96CB8F4C8BF6AFF266477C7F6723FFF0
+ManifestType: installer
+ManifestVersion: 1.10.0
