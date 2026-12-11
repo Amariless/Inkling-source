@@ -134,6 +134,8 @@ Formatos de distribución:
 - **AppImage** (casi cualquier distro; genéralo en la más antigua que quieras soportar, por ejemplo Ubuntu 22.04; `packaging/linux/container-deps.sh` prepara un contenedor `ubuntu:22.04`): `packaging/linux/build-appimage.sh`. Genera la de la arquitectura del equipo (x86_64 o aarch64). Con `VERSION=x.y.z` lleva la información de actualización para AppImageUpdate y AppImageLauncher.
 - **Debian / Ubuntu (.deb)** y **Fedora (.rpm):** compila en esa distribución y ejecuta `cd build && cpack -G DEB` (o `-G RPM`); las dependencias salen de la propia distribución. El .deb de Debian 13 sirve también para Ubuntu 25.04 o posterior (hace falta Qt ≥ 6.8).
 - **Flatpak:** `flatpak-builder --user --install --force-clean build-flatpak packaging/flatpak/io.github.amariless.Inkling.yml`
+- **AUR (`inkling-bin`):** `packaging/aur/PKGBUILD` instala el AppImage publicado. Tras cada versión: cambia `pkgver`, ejecuta `updpkgsums` y `makepkg --printsrcinfo > .SRCINFO`, y súbelo al repositorio AUR.
+- **winget:** `packaging/winget/make-manifests.sh X.Y.Z` escribe los manifiestos de una versión publicada (con sus SHA-256) para un *pull request* a `microsoft/winget-pkgs`.
 
 Diccionarios para la ortografía: instala `hunspell-es_any` y `hunspell-en_us` (Arch) o `hunspell-es` y `hunspell-en-us` (Debian/Ubuntu). También puedes copiar archivos `.aff` y `.dic` en `~/.local/share/Inkling/dictionaries`. `packaging/fetch-dictionaries.sh <carpeta>` descarga los mismos que traen el AppImage y la versión de Windows.
 
