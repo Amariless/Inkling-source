@@ -208,4 +208,4 @@ Icono de la aplicación: [Smashicons](https://www.flaticon.com/authors/smashicon
 - Los números de línea solo existen en texto plano; en Markdown cada renglón visible no siempre es una línea del archivo.
 - Las fórmulas (`$…$`, `$$…$$`) y los diagramas Mermaid se conservan y se resaltan, pero no se dibujan: hacerlo exigiría incluir un motor web (KaTeX/Mermaid), que multiplicaría el tamaño y el consumo de memoria. Exportar con Pandoc sí convierte las fórmulas.
 - En notas en árabe o hebreo, la casilla de las listas de tareas la dibuja Qt pegada al texto (un fallo de Qt con el texto de derecha a izquierda); las citas y las viñetas sí se colocan bien.
-- La AppImage ARM64 lleva el ICU completo de Qt (unos 30 MB más que la x86_64), porque se compila por emulación y recortarlo tardaría demasiado.
+- La AppImage ARM64 lleva el ICU completo de Qt (unos 30 MB más que la x86_64), porque se compila por emulación y recortarlo tardaría demasiado. Y necesita glibc 2.39 o posterior (Ubuntu 24.04, Debian 13, Raspberry Pi OS basado en Debian 13): el Qt oficial para ARM64 se compiló en Ubuntu 24.04, así que la AppImage no puede compilarse en un sistema más antiguo.

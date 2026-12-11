@@ -33,7 +33,7 @@ New-Item -ItemType Directory -Force $dist | Out-Null
 Copy-Item "$build\inkling.exe" $dist
 Copy-Item "$root\LICENSE" "$dist\LICENSE.txt"
 # Cross builds deploy with the host's windeployqt, told where the arm64 Qt is.
-$deploy = if ($Arch -eq "arm64") { @("$QtHostDir\bin\windeployqt.exe", "--qtpaths", "$QtDir\bin\qtpaths.bat") } else { @("$QtDir\bin\windeployqt.exe") }
+[string[]]$deploy = if ($Arch -eq "arm64") { @("$QtHostDir\bin\windeployqt.exe", "--qtpaths", "$QtDir\bin\qtpaths.bat") } else { @("$QtDir\bin\windeployqt.exe") }
 & $deploy[0] @($deploy | Select-Object -Skip 1) --release --no-quick-import --no-system-d3d-compiler --no-system-dxc-compiler --no-opengl-sw `
     --no-compiler-runtime --skip-plugin-types generic,networkinformation "$dist\inkling.exe"
 if ($HunspellDir) {

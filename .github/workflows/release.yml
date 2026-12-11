@@ -133,12 +133,12 @@ jobs:
         run: |
           pip install --quiet "aqtinstall @ $AQT_SOURCE"
           aqt install-qt linux_arm64 desktop "$QT_VERSION" linux_gcc_arm64 -O "$PWD/qt" -m qtwaylandcompositor qtimageformats
-      - name: AppImage (emulated ARM64 Ubuntu 22.04)
+      - name: AppImage (emulated ARM64 Ubuntu 24.04: Qt's ARM64 build needs its glibc)
         run: |
           VERSION=$(grep -oP 'project\(Inkling VERSION \K[0-9.]+' CMakeLists.txt)
           QT="/src/qt/$QT_VERSION/gcc_arm64"
           docker run --rm --platform linux/arm64 -v "$PWD:/src" -w /src -e VERSION="$VERSION" -e APPIMAGE_EXTRACT_AND_RUN=1 \
-            ubuntu:22.04 bash -c "bash packaging/linux/container-deps.sh && export PATH=$QT/bin:\$PATH CMAKE_PREFIX_PATH=$QT && \
+            ubuntu:24.04 bash -c "bash packaging/linux/container-deps.sh && export PATH=$QT/bin:\$PATH CMAKE_PREFIX_PATH=$QT && \
               WORK=/src/build-appimage packaging/linux/build-appimage.sh"
           mkdir -p out
           NAME="Inkling-$VERSION-Linux-aarch64.AppImage"
