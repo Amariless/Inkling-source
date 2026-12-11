@@ -6,6 +6,7 @@
 #include "theme.h"
 
 #include <QBoxLayout>
+#include <QCoreApplication>
 #include <QLabel>
 #include <QPushButton>
 #include <QTextBlock>
@@ -35,6 +36,7 @@ DocPage::DocPage(Document *doc, QWidget *parent)
     auto *close = new QToolButton(m_banner);
     close->setIcon(icons::get(Icon::Close, theme::current().text));
     close->setAutoRaise(true);
+    close->setToolTip(QCoreApplication::translate("Inkling", "Close"));
     connect(close, &QToolButton::clicked, this, &DocPage::hideBanner);
     bl->addWidget(close);
     m_banner->hide();

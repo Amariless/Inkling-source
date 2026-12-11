@@ -2245,7 +2245,11 @@ QTextBlockFormat blockFormat(const Block &b, const Style &style)
     }
     if (b.quote > 0) {
         f.setProperty(QTextFormat::BlockQuoteLevel, b.quote);
-        f.setLeftMargin(18 * b.quote);
+        // Arabic or Hebrew quotes are indented from the right, where they start.
+        if (b.kind != Block::CodeLine && b.plainText().isRightToLeft())
+            f.setRightMargin(18 * b.quote);
+        else
+            f.setLeftMargin(18 * b.quote);
     }
     if (b.kind == Block::CodeLine) {
         f.setLeftMargin(f.leftMargin() + 12);

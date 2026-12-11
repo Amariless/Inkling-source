@@ -1563,6 +1563,14 @@ void RichEditor::keyPressEvent(QKeyEvent *e)
                 setCurrentCharFormat(outside);
             }
         }
+        // A quote that turns out to be Arabic or Hebrew moves its margin to the right.
+        const QTextBlock b = textCursor().block();
+        if (const int q = ops::quoteLevel(b); q > 0 && !ops::isCodeBlock(b) && ops::quoteFromRight(b) != b.text().isRightToLeft()) {
+            QTextCursor j = textCursor();
+            j.joinPreviousEditBlock();
+            ops::setQuoteLevel(b, q);
+            j.endEditBlock();
+        }
         return;
     }
     m_lastWasBoundary = true;
@@ -1866,11 +1874,21 @@ void RichEditor::paintBlockDecorations(QPainter &p, bool background)
             QTextBlock last = b;
             while (last.next().isValid() && ops::quoteLevel(last.next()) >= level)
                 last = last.next();
+            // A bar per run of blocks on the same side: right-to-left quotes
+            // have theirs on the right.
+            const bool fromRight = ops::quoteFromRight(b);
+            for (QTextBlock x = b; x != last; x = x.next())
+                if (ops::quoteFromRight(x.next()) != fromRight) {
+                    last = x;
+                    break;
+                }
             const qreal top = lay->blockBoundingRect(b).top() - dy;
             const qreal bottom = lay->blockBoundingRect(last).bottom() - dy;
             if (top > vh)
                 break;
-            p.drawRoundedRect(QRectF(margin + (level - 1) * 18 + 3 - dx, top + 2, 3, bottom - top - 4), 1.5, 1.5);
+            const qreal right = qMax<qreal>(viewport()->width(), document()->size().width()) - dx - margin;
+            const qreal x = fromRight ? right - (level - 1) * 18 - 6 : margin + (level - 1) * 18 + 3 - dx;
+            p.drawRoundedRect(QRectF(x, top + 2, 3, bottom - top - 4), 1.5, 1.5);
             b = last.next();
         }
         if (!any)

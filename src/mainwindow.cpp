@@ -1071,6 +1071,7 @@ void MainWindow::connectCurrent()
     Editor *e = page ? page->editor() : nullptr;
     Document *d = page ? page->doc() : nullptr;
     if (e && d) {
+        e->widget()->setAccessibleName(d->displayName());
         m_conns << connect(e->hub(), &EditorHub::cursorMoved, this, [this] {
             updatePosition();
             updateFormatState();

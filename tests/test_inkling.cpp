@@ -588,6 +588,29 @@ private Q_SLOTS:
     // Sorting follows the language: in Spanish "ñ" is a letter after "n" (the
     // AppImage carries collation data only for Inkling's own languages), and
     // numbers go by value.
+    void rightToLeftQuotes()
+    {
+        QTextDocument *d = newDoc(QStringLiteral("> مرحبا بالعالم\n\n> English"));
+        const QTextBlock ar = d->firstBlock();
+        QCOMPARE(ar.blockFormat().rightMargin(), 18.0);
+        QCOMPARE(ar.blockFormat().leftMargin(), 0.0);
+        QVERIFY(ops::quoteFromRight(ar));
+        QVERIFY(!ops::quoteFromRight(d->lastBlock()));
+        QCOMPARE(md::save(d), QStringLiteral("> مرحبا بالعالم\n\n> English"));
+        // Typing Arabic into an empty quote moves its margin over.
+        QTextDocument *d2 = newDoc(QStringLiteral("> x"));
+        RichEditor *e = newEditor(d2);
+        e->moveCursor(QTextCursor::End);
+        key(e, Qt::Key_Backspace);
+        for (const QChar ch : QStringLiteral("שלום")) { // keyClicks only knows Latin letters
+            QKeyEvent press(QEvent::KeyPress, Qt::Key_unknown, Qt::NoModifier, QString(ch));
+            QCoreApplication::sendEvent(e, &press);
+        }
+        QVERIFY(ops::quoteFromRight(d2->firstBlock()));
+        QCOMPARE(md::save(d2), QStringLiteral("> שלום"));
+        delete e;
+    }
+
     void focusWritingDimsTheRest()
     {
         QTextDocument *d = newDoc(QStringLiteral("Primera frase. Segunda frase. Tercera.\n\nOtro párrafo."));

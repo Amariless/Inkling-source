@@ -32,7 +32,8 @@ void toggleCodeBlock(const QTextCursor &c, const md::Style &st);
 void insertRule(QTextCursor &c, const md::Style &st);
 void makeParagraph(QTextBlock block, const md::Style &st);    // strips block level formatting
 void convertToList(QTextBlock block, ListKind kind, int number);
-void setQuoteLevel(QTextBlock block, int level);
+void setQuoteLevel(QTextBlock block, int level); // indented from the side the text starts on
+bool quoteFromRight(const QTextBlock &b);         // a right-to-left quote
 
 // --- rich inline formatting -----------------------------------------------------
 bool hasFlag(const QTextCharFormat &f, int flag);

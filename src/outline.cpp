@@ -1,4 +1,5 @@
 #include "outline.h"
+#include <QCoreApplication>
 
 #include <QTextBlock>
 #include <QTextDocument>
@@ -6,6 +7,7 @@
 Outline::Outline(QWidget *parent)
     : QListWidget(parent)
 {
+    setAccessibleName(QCoreApplication::translate("Inkling", "Outline"));
     setObjectName(QStringLiteral("Outline"));
     setFixedWidth(240);
     setFrameShape(QFrame::NoFrame);

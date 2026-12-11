@@ -87,6 +87,7 @@ FindBar::FindBar(QWidget *parent)
 void FindBar::retranslate()
 {
     m_find->setPlaceholderText(tr("Find"));
+    m_find->setAccessibleName(tr("Find"));
     m_case->setToolTip(tr("Match case"));
     m_word->setToolTip(tr("Whole word"));
     m_regex->setToolTip(tr("Regular expression"));
@@ -95,6 +96,7 @@ void FindBar::retranslate()
     m_toggle->setToolTip(tr("Replace"));
     m_close->setToolTip(tr("Close (Esc)"));
     m_replace->setPlaceholderText(tr("Replace with"));
+    m_replace->setAccessibleName(tr("Replace with"));
     m_one->setText(tr("Replace"));
     m_all->setText(tr("All"));
     m_one->setToolTip(tr("Replace this match"));

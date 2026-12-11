@@ -706,6 +706,19 @@ private Q_SLOTS:
         QCOMPARE(e->cursorCount(), 1);
     }
 
+    // Screen readers need a name for every button, even icon-only ones.
+    void buttonsHaveNames()
+    {
+        MainWindow *w = win();
+        QStringList missing;
+        for (QAbstractButton *b : w->findChildren<QAbstractButton *>())
+            if (b->text().isEmpty() && b->accessibleName().isEmpty() && !b->isHidden()
+                && !b->objectName().startsWith(u"qt_") && !b->inherits("QLineEditIconButton")) // Qt's own
+                missing << QString::fromLatin1(b->metaObject()->className()) + u' ' + b->objectName() + u' ' + QString::fromLatin1(b->parentWidget()->metaObject()->className()) + u'/' + b->parentWidget()->objectName();
+        QVERIFY2(missing.isEmpty(), qPrintable(missing.join(QStringLiteral("; "))));
+        QVERIFY(!w->currentEditor()->widget()->accessibleName().isEmpty());
+    }
+
     void splitView()
     {
         MainWindow *w = win();

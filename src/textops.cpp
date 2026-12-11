@@ -243,12 +243,26 @@ void makeParagraph(QTextBlock block, const md::Style &st)
         clearCodeChars(doc, block);
 }
 
+bool quoteFromRight(const QTextBlock &b)
+{
+    const QTextBlockFormat f = b.blockFormat();
+    return quoteLevel(b) > 0 && !isCodeBlock(b) && f.rightMargin() > 0 && f.leftMargin() == 0;
+}
+
 void setQuoteLevel(QTextBlock block, int level)
 {
     QTextBlockFormat f = block.blockFormat();
+    const bool rtl = !isCodeBlock(block) && block.text().isRightToLeft();
+    if (!isCodeBlock(block)) // a right-to-left quote's margin is on the right
+        f.clearProperty(QTextFormat::BlockRightMargin);
     if (level > 0) {
         f.setProperty(QTextFormat::BlockQuoteLevel, level);
-        f.setLeftMargin(18 * level);
+        if (rtl) {
+            f.clearProperty(QTextFormat::BlockLeftMargin);
+            f.setRightMargin(18 * level);
+        } else {
+            f.setLeftMargin(18 * level);
+        }
     } else {
         f.clearProperty(QTextFormat::BlockQuoteLevel);
         f.clearProperty(QTextFormat::BlockLeftMargin);

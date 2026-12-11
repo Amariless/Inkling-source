@@ -12,7 +12,9 @@
 #include "theme.h"
 #include "updates.h"
 
+#include <QAbstractButton>
 #include <QCryptographicHash>
+#include <QRegularExpression>
 #include <QDateTime>
 #include <QDir>
 #include <QElapsedTimer>
@@ -89,6 +91,30 @@ void onSignal(int sig)
 
 } // namespace
 
+namespace {
+// Buttons that show only an icon have no name for screen readers; their
+// tooltip ("New tab (Ctrl+N)") gives one ("New tab").
+class AccessibleNames : public QObject
+{
+public:
+    using QObject::QObject;
+    bool eventFilter(QObject *o, QEvent *e) override
+    {
+        if (e->type() == QEvent::ToolTipChange)
+            if (auto *b = qobject_cast<QAbstractButton *>(o); b && b->text().isEmpty()
+                && (b->accessibleName().isEmpty() || b->property("inklingAutoName").toBool())) {
+                QString name = b->toolTip();
+                static const QRegularExpression tail(QStringLiteral("\\s*\\([^)]*\\)\\s*$|[.:].*$|\\n.*$"),
+                                                     QRegularExpression::DotMatchesEverythingOption);
+                name.remove(tail);
+                b->setAccessibleName(name.trimmed());
+                b->setProperty("inklingAutoName", true);
+            }
+        return false;
+    }
+};
+} // namespace
+
 App::App(int &argc, char **argv)
     : QApplication(argc, argv)
 {
@@ -100,6 +126,7 @@ App::App(int &argc, char **argv)
     setDesktopFileName(flatpak.isEmpty() ? QStringLiteral("inkling") : flatpak);
     setQuitOnLastWindowClosed(false);
     m_wayland = platformName().startsWith(u"wayland");
+    installEventFilter(new AccessibleNames(this));
 }
 
 App::~App()
