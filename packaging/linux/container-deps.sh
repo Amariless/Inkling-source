@@ -14,7 +14,8 @@ apt-get install -y -qq git python3 python3-pip python-is-python3 curl ca-certifi
     libxkbcommon-x11-0 libxcb-cursor0 libxcb-icccm4 libxcb-image0 libxcb-keysyms1 libxcb-render-util0 \
     libxcb-shape0 libxcb-randr0 libxcb-xfixes0 libxcb-sync1 libxcb-xkb1 libxcb-shm0 libxcb-xinput0 \
     libxcb-glx0 libx11-xcb1 libwayland-client0 libwayland-cursor0 libwayland-egl1 libglib2.0-0$t64 \
-    libfreetype6 libfontconfig1 libdbus-1-3 libssl3$t64 libcups2$t64 fonts-dejavu-core >/dev/null
+    libfreetype6 libfontconfig1 libdbus-1-3 libssl3$t64 libcups2$t64 libsm6 libice6 libwayland-server0 libgbm1 libdrm2 libbrotli1 \
+    fonts-dejavu-core >/dev/null
 # Qt 6.12 needs CMake 3.25 or newer: Ubuntu 22.04 has 3.22, 24.04 has 3.28.
 if [ -n "$t64" ]; then
     apt-get install -y -qq cmake >/dev/null
