@@ -25,6 +25,7 @@
 #include <QTextList>
 #include <QToolTip>
 #include <QStyleOptionSlider>
+#include <QApplication>
 #include <QVariantAnimation>
 #include <memory>
 
@@ -224,6 +225,11 @@ private:
     void animate(qreal to)
     {
         m_anim.stop();
+        if (!QApplication::isEffectEnabled(Qt::UI_General)) { // animations off on the desktop
+            m_t = to;
+            update();
+            return;
+        }
         m_anim.setStartValue(m_t);
         m_anim.setEndValue(to);
         m_anim.start();
@@ -1100,6 +1106,11 @@ void RichEditor::insertTable(int rows, int columns)
     blocks[0].cells.resize(columns);
     c.beginEditBlock();
     QTextTable *t = placeTable(c, blocks);
+    // Empty columns would be a few pixels wide: give the new table some room
+    // (a fifth of the column per column). Opened again, it fits its text.
+    QTextTableFormat tf = t->format();
+    tf.setWidth(QTextLength(QTextLength::PercentageLength, qMin(100, 20 * columns)));
+    t->setFormat(tf);
     c.endEditBlock();
     moveToCell(t, 0, 0);
 }

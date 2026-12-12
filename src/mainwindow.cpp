@@ -1848,7 +1848,7 @@ bool MainWindow::exportHtml(Document *d, QString target)
         "<!DOCTYPE html>\n<html lang=\"%1\">\n<head>\n<meta charset=\"utf-8\">\n"
         "<meta name=\"viewport\" content=\"width=device-width, initial-scale=1\">\n"
         "<meta name=\"generator\" content=\"Inkling\">\n<title>%2</title>\n<style>\n"
-        ":root { color-scheme: light dark; --muted: #6b6b76; --line: #d9d9e0; --code: #f2f2f5; --accent: #4f7cff; }\n"
+        ":root { color-scheme: light dark; --muted: #6b6b76; --line: #d9d9e0; --code: #f2f2f5; --accent: #2f6fed; }\n"
         "@media (prefers-color-scheme: dark) { :root { --muted: #a0a0ab; --line: #3a3a44; --code: #24242b; --accent: #7d9dff; } }\n"
         "body { max-width: 46rem; margin: 2.5rem auto; padding: 0 1.25rem; font: 17px/1.6 system-ui, sans-serif; }\n"
         "h1, h2, h3, h4, h5, h6 { line-height: 1.25; margin: 1.4em 0 .4em; }\n"

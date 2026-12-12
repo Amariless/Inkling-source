@@ -35,6 +35,11 @@
 #include <QListWidget>
 #include "historydialog.h"
 #include <QCheckBox>
+#include <QPushButton>
+#include <QDialog>
+#include <QVBoxLayout>
+#include <QComboBox>
+#include <QRadioButton>
 #include <QClipboard>
 #include <QPlainTextEdit>
 #include <QMimeData>
@@ -994,6 +999,82 @@ private Q_SLOTS:
         inkApp()->applyTheme();
         QCOMPARE(theme::current().accent, QColor(Qt::red));
         cfg().accent = before;
+        inkApp()->applyTheme();
+    }
+
+    void keyboardFocusIsVisible()
+    {
+        // With the style sheet, every control that takes keyboard focus
+        // must look different while it has it.
+        QDialog d;
+        auto *lay = new QVBoxLayout(&d);
+        auto *anchor = new QLineEdit(&d);
+        auto *button = new QPushButton(QStringLiteral("Botón"), &d);
+        auto *def = new QPushButton(QStringLiteral("Aceptar"), &d);
+        def->setDefault(true);
+        auto *check = new QCheckBox(QStringLiteral("Casilla"), &d);
+        auto *radio = new QRadioButton(QStringLiteral("Opción"), &d);
+        auto *combo = new QComboBox(&d);
+        combo->addItem(QStringLiteral("Uno"));
+        auto *tool = new QToolButton(&d);
+        tool->setText(QStringLiteral("i"));
+        tool->setFocusPolicy(Qt::StrongFocus);
+        auto *field = new QLineEdit(&d);
+        for (QWidget *w : {static_cast<QWidget *>(anchor), static_cast<QWidget *>(button), static_cast<QWidget *>(def),
+                           static_cast<QWidget *>(check), static_cast<QWidget *>(radio), static_cast<QWidget *>(combo),
+                           static_cast<QWidget *>(tool), static_cast<QWidget *>(field)})
+            lay->addWidget(w);
+        d.show();
+        QVERIFY(QTest::qWaitForWindowActive(&d));
+        for (QWidget *w : {static_cast<QWidget *>(button), static_cast<QWidget *>(def), static_cast<QWidget *>(check),
+                           static_cast<QWidget *>(radio), static_cast<QWidget *>(combo), static_cast<QWidget *>(tool),
+                           static_cast<QWidget *>(field)}) {
+            anchor->setFocus(Qt::TabFocusReason);
+            QTRY_VERIFY(anchor->hasFocus());
+            const QImage before = w->grab().toImage();
+            w->setFocus(Qt::TabFocusReason);
+            QTRY_VERIFY(w->hasFocus());
+            QVERIFY2(w->grab().toImage() != before, w->metaObject()->className());
+        }
+    }
+
+    void everyThemeIsReadable()
+    {
+        // Text drawn in a colour reaches 4.5:1 on what it sits on, in every
+        // theme and with accents that are hard to read on light or dark.
+        const QString before = cfg().theme, accentBefore = cfg().accent;
+        const QStringList accents = {QString(), QStringLiteral("#ffd60a"), QStringLiteral("#d0d0d0"),
+                                     QStringLiteral("#202020"), QStringLiteral("#00c853")};
+        for (const Theme &base : theme::all()) {
+            for (const QString &accent : accents) {
+                const Theme t = theme::resolve(base.id, {}, {}, accent, false);
+                const QString where = base.id + u' ' + (accent.isEmpty() ? QStringLiteral("own accent") : accent);
+                auto check = [&](const QColor &ink, const QColor &on, const char *what) {
+                    const double r = theme::contrast(ink, on);
+                    QVERIFY2(r >= 4.5, qPrintable(QStringLiteral("%1, %2: %3:1").arg(where, QLatin1String(what)).arg(r, 0, 'f', 2)));
+                };
+                check(t.text, t.editor, "text on the page");
+                check(t.muted, t.editor, "secondary text on the page");
+                check(t.muted, t.chrome, "secondary text on the chrome");
+                check(t.muted, t.surface, "secondary text on dialogs");
+                check(t.link(), t.editor, "links on the page");
+                check(t.link(), t.chrome, "links on the chrome");
+                check(t.code(), theme::mix(t.editor, t.text, t.dark ? 0.12 : 0.075), "inline code on its chip");
+                check(t.math(), t.editor, "math");
+                check(t.danger(), t.surface, "destructive button text");
+                check(t.accentText(), t.accentFill(), "default button label");
+
+                cfg().theme = base.id;
+                cfg().accent = accent;
+                inkApp()->applyTheme();
+                const EditorConfig c = inkApp()->editorConfig();
+                for (const QColor &k : c.syntax.colors)
+                    if (k.isValid())
+                        check(k, c.codeBackground, "code highlighting");
+            }
+        }
+        cfg().theme = before;
+        cfg().accent = accentBefore;
         inkApp()->applyTheme();
     }
 

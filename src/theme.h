@@ -26,6 +26,12 @@ struct Theme {
     QColor match() const;
     QColor matchCurrent() const;
     QColor accentText() const;
+    QColor accentFill() const; // the default button's fill, readable under accentText()
+    // Coloured inks for text, each readable on what it is drawn on (4.5:1).
+    QColor link() const;
+    QColor code() const;  // inline code, on its chip
+    QColor math() const;
+    QColor danger() const; // destructive choices, on the surface
 };
 
 namespace theme {
@@ -40,6 +46,10 @@ QColor systemAccent();
 Theme resolve(const QString &id, const QString &light, const QString &dark, const QString &accent, bool systemDark);
 void apply(const Theme &t, int uiFontSize);
 QString css(const QColor &c);
+// WCAG contrast ratio between two colours (1 to 21).
+double contrast(const QColor &a, const QColor &b);
+// ink with its lightness moved until it reaches `ratio` against `on`.
+QColor readable(const QColor &ink, const QColor &on, double ratio = 4.5);
 QColor mix(const QColor &a, const QColor &b, qreal t);
 
 } // namespace theme

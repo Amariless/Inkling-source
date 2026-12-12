@@ -29,6 +29,9 @@ struct Span {
 
 struct Palette {
     QColor colors[KindCount];
+    // Inks for the rest of the text, from the theme: links (and wiki links,
+    // footnotes), inline code and math. Invalid means the document's own colour.
+    QColor link, code, math;
 };
 Palette palette(bool dark);
 
@@ -64,4 +67,5 @@ private:
     bool m_spell = false;
     QTextCharFormat m_formats[syntax::KindCount];
     QColor m_colors[syntax::KindCount];
+    QColor m_link, m_code, m_math;
 };

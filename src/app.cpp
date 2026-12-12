@@ -986,6 +986,13 @@ EditorConfig App::editorConfig() const
     c.text = t.text;
     c.muted = t.muted;
     c.syntax = syntax::palette(t.dark);
+    // Code colours readable on this theme's code-block background.
+    for (QColor &k : c.syntax.colors)
+        if (k.isValid())
+            k = theme::readable(k, c.codeBackground);
+    c.syntax.link = t.link();
+    c.syntax.code = t.code();
+    c.syntax.math = t.math();
     c.scrollHandle = t.text;
     c.placeholder = tr("Start writing…");
     c.linkHint = tr("Ctrl+click to open");

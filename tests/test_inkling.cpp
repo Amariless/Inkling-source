@@ -17,6 +17,8 @@
 #include <QGuiApplication>
 #include <QMimeData>
 #include <QTextBlock>
+#include <QAbstractTextDocumentLayout>
+#include <QTextTable>
 #include <QTextList>
 #include <QPlainTextDocumentLayout>
 #include <QElapsedTimer>
@@ -782,19 +784,57 @@ private Q_SLOTS:
         QVERIFY(!sc->check(QStringLiteral("holq")));
         QVERIFY(sc->suggest(QStringLiteral("holq")).contains(QStringLiteral("hola")));
 
-        auto *d = newDoc(QStringLiteral("hola mundoo `codee` https://x.org"));
+        auto *d = newDoc(QStringLiteral("hola mundoo `codee` https://x.org $mathh$ [[wikii]]"));
         EditorConfig c = cfg;
         c.spellcheck = true;
         auto *e = new RichEditor(d);
         e->applyConfig(c);
         e->show();
         QTest::qWait(20);
-        const QList<QTextLayout::FormatRange> fr = d->firstBlock().layout()->formats();
-        QCOMPARE(fr.size(), 1); // only "mundoo": code and URLs are skipped
+        QList<QTextLayout::FormatRange> fr = d->firstBlock().layout()->formats();
+        QCOMPARE(fr.size(), 1); // only "mundoo": code, URLs, math and wiki links are skipped
         QCOMPARE(fr.first().start, 5);
         QCOMPARE(fr.first().length, 6);
         // Highlighting must not count as an edit.
         QVERIFY(!d->isModified());
+
+        // The theme's inks colour code, links and math, and a misspelled word
+        // keeps its underline under them.
+        c.syntax.link = QColor(0x11, 0x22, 0x33);
+        c.syntax.code = QColor(0x44, 0x55, 0x66);
+        c.syntax.math = QColor(0x77, 0x88, 0x99);
+        e->applyConfig(c);
+        QTest::qWait(20);
+        fr = d->firstBlock().layout()->formats();
+        const QString text = d->firstBlock().text();
+        auto inkAt = [&](const QString &word) {
+            const int at = text.indexOf(word);
+            for (const QTextLayout::FormatRange &r : std::as_const(fr))
+                if (r.start <= at && at < r.start + r.length && r.format.hasProperty(QTextFormat::ForegroundBrush))
+                    return r.format.foreground().color();
+            return QColor();
+        };
+        QCOMPARE(inkAt(QStringLiteral("codee")), c.syntax.code);
+        QCOMPARE(inkAt(QStringLiteral("mathh")), c.syntax.math);
+        QCOMPARE(inkAt(QStringLiteral("wikii")), c.syntax.link);
+        QVERIFY(!d->isModified());
+        delete e;
+    }
+
+    void newTableHasRoom()
+    {
+        // An empty table from the format bar is wide enough to click into.
+        auto *d = newDoc();
+        auto *e = newEditor(d);
+        e->resize(900, 400);
+        QTest::qWait(20);
+        e->insertTable(2, 3);
+        QTextTable *t = e->textCursor().currentTable();
+        QVERIFY(t);
+        const QRectF r = d->documentLayout()->frameBoundingRect(t);
+        QVERIFY2(r.width() > 0.4 * e->viewport()->width(), qPrintable(QString::number(r.width())));
+        type(e, QStringLiteral("a"));
+        QVERIFY2(md::save(d).contains(QStringLiteral("| a ")), qPrintable(md::save(d)));
         delete e;
     }
 

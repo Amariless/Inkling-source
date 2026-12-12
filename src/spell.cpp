@@ -290,12 +290,12 @@ QList<QPair<int, int>> SpellChecker::misspelled(const QTextBlock &blk, const QSt
     if (!m_ready || text.isEmpty() || blk.blockFormat().boolProperty(md::CodeBlockProp))
         return bad;
 
-    // Code spans and links are never checked.
+    // Code spans, links, wiki links, footnotes and math are never checked.
     QList<QPair<int, int>> skip;
     for (auto it = blk.begin(); !it.atEnd(); ++it) {
         const QTextFragment fr = it.fragment();
         const QTextCharFormat f = fr.charFormat();
-        if (f.isAnchor() || md::isCodeFormat(f))
+        if (f.isAnchor() || md::isCodeFormat(f) || f.boolProperty(md::RawStyleProp))
             skip.append({fr.position() - blk.position(), fr.position() - blk.position() + fr.length()});
     }
 

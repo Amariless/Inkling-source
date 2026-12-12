@@ -87,7 +87,7 @@ int ask(QWidget *parent, const QString &title, const QString &text, const QStrin
             b->setAutoDefault(true);
         }
         if (i == destructive)
-            b->setStyleSheet(QStringLiteral("color: #e5484d;"));
+            b->setStyleSheet(QStringLiteral("color: %1;").arg(theme::current().danger().name()));
         QObject::connect(b, &QPushButton::clicked, &d, [&d, &result, i] {
             result = i;
             d.accept();

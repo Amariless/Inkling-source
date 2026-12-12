@@ -1,0 +1,513 @@
+{
+  "schemaVersion": 2,
+  "generatedAt": "2026-12-12T04:56:04+00:00",
+  "title": "Design System: Inkling",
+  "extensions": {
+    "colorMeta": {
+      "light-chrome": {
+        "role": "neutral",
+        "displayName": "Light Chrome",
+        "canonical": "#f3f3f5",
+        "tonalRamp": [
+          "#242428",
+          "#3a3a46",
+          "#515161",
+          "#68687d",
+          "#8a8a9e",
+          "#acacb9",
+          "#d0d0d8",
+          "#f2f2f3"
+        ]
+      },
+      "light-page": {
+        "role": "neutral",
+        "displayName": "Light Page",
+        "canonical": "#ffffff",
+        "tonalRamp": [
+          "#262626",
+          "#404040",
+          "#595959",
+          "#737373",
+          "#949494",
+          "#b2b2b2",
+          "#d4d4d4",
+          "#f2f2f2"
+        ]
+      },
+      "light-surface": {
+        "role": "neutral",
+        "displayName": "Light Surface",
+        "canonical": "#fbfbfc",
+        "tonalRamp": [
+          "#23232a",
+          "#373749",
+          "#4c4c66",
+          "#626283",
+          "#8585a3",
+          "#a8a8bd",
+          "#cdcdda",
+          "#f1f1f3"
+        ]
+      },
+      "light-ink": {
+        "role": "neutral",
+        "displayName": "Light Ink",
+        "canonical": "#1d1d1f",
+        "tonalRamp": [
+          "#252527",
+          "#3e3e42",
+          "#56565c",
+          "#6f6f77",
+          "#909097",
+          "#b0b0b5",
+          "#d2d2d5",
+          "#f2f2f3"
+        ]
+      },
+      "light-pencil": {
+        "role": "neutral",
+        "displayName": "Light Pencil",
+        "canonical": "#6e6e73",
+        "tonalRamp": [
+          "#262627",
+          "#3e3e41",
+          "#57575b",
+          "#707075",
+          "#929296",
+          "#b1b1b4",
+          "#d3d3d5",
+          "#f2f2f2"
+        ]
+      },
+      "light-rule": {
+        "role": "neutral",
+        "displayName": "Light Rule",
+        "canonical": "#e2e2e6",
+        "tonalRamp": [
+          "#252528",
+          "#3b3b44",
+          "#535360",
+          "#6a6a7b",
+          "#8c8c9c",
+          "#adadb8",
+          "#d0d0d7",
+          "#f2f2f3"
+        ]
+      },
+      "light-accent": {
+        "role": "primary",
+        "displayName": "Light Accent",
+        "canonical": "#2f6fed",
+        "tonalRamp": [
+          "#13203a",
+          "#0a2e75",
+          "#0e41a4",
+          "#1253d3",
+          "#3a77ee",
+          "#729ef3",
+          "#afc8f8",
+          "#ecf0f9"
+        ]
+      },
+      "dark-chrome": {
+        "role": "neutral",
+        "displayName": "Dark Chrome",
+        "canonical": "#1c1c1e",
+        "tonalRamp": [
+          "#252527",
+          "#3e3e42",
+          "#56565c",
+          "#6f6f77",
+          "#909098",
+          "#b0b0b5",
+          "#d2d2d5",
+          "#f2f2f3"
+        ]
+      },
+      "dark-page": {
+        "role": "neutral",
+        "displayName": "Dark Page",
+        "canonical": "#252528",
+        "tonalRamp": [
+          "#252527",
+          "#3d3d42",
+          "#56565d",
+          "#6e6e77",
+          "#909098",
+          "#b0b0b5",
+          "#d2d2d5",
+          "#f2f2f3"
+        ]
+      },
+      "dark-surface": {
+        "role": "neutral",
+        "displayName": "Dark Surface",
+        "canonical": "#2c2c30",
+        "tonalRamp": [
+          "#252527",
+          "#3d3d43",
+          "#55555d",
+          "#6e6e78",
+          "#8f8f99",
+          "#afafb6",
+          "#d2d2d6",
+          "#f2f2f3"
+        ]
+      },
+      "dark-ink": {
+        "role": "neutral",
+        "displayName": "Dark Ink",
+        "canonical": "#e8e8ea",
+        "tonalRamp": [
+          "#252527",
+          "#3d3d43",
+          "#55555d",
+          "#6e6e78",
+          "#8f8f99",
+          "#afafb6",
+          "#d2d2d6",
+          "#f2f2f3"
+        ]
+      },
+      "dark-pencil": {
+        "role": "neutral",
+        "displayName": "Dark Pencil",
+        "canonical": "#9a9aa0",
+        "tonalRamp": [
+          "#262627",
+          "#3e3e42",
+          "#57575c",
+          "#6f6f76",
+          "#919197",
+          "#b0b0b5",
+          "#d2d2d5",
+          "#f2f2f2"
+        ]
+      },
+      "dark-rule": {
+        "role": "neutral",
+        "displayName": "Dark Rule",
+        "canonical": "#36363b",
+        "tonalRamp": [
+          "#252527",
+          "#3d3d43",
+          "#55555d",
+          "#6e6e78",
+          "#8f8f99",
+          "#afafb6",
+          "#d2d2d6",
+          "#f2f2f3"
+        ]
+      },
+      "dark-accent": {
+        "role": "primary",
+        "displayName": "Dark Accent",
+        "canonical": "#5b8cff",
+        "tonalRamp": [
+          "#0f1d3d",
+          "#002680",
+          "#0035b2",
+          "#0045e6",
+          "#2969ff",
+          "#6694ff",
+          "#a8c2ff",
+          "#ebeffa"
+        ]
+      },
+      "find-match": {
+        "role": "tertiary",
+        "displayName": "Find Match",
+        "canonical": "#f5c22e",
+        "tonalRamp": [
+          "#3b3011",
+          "#7a5c06",
+          "#aa8108",
+          "#dba60a",
+          "#f5c333",
+          "#f8d46d",
+          "#fbe7ac",
+          "#f9f6eb"
+        ]
+      },
+      "find-current": {
+        "role": "tertiary",
+        "displayName": "Current Match",
+        "canonical": "#ff8c1a",
+        "tonalRamp": [
+          "#3d260f",
+          "#803f00",
+          "#b25900",
+          "#e67200",
+          "#ff9329",
+          "#ffb266",
+          "#ffd3a8",
+          "#faf2eb"
+        ]
+      },
+      "close-red": {
+        "role": "tertiary",
+        "displayName": "Window Close Red",
+        "canonical": "#e81123",
+        "tonalRamp": [
+          "#3a1216",
+          "#770912",
+          "#a60c19",
+          "#d61020",
+          "#f03747",
+          "#f5707c",
+          "#f9aeb4",
+          "#f9eced"
+        ]
+      }
+    },
+    "typographyMeta": {
+      "body": {
+        "displayName": "Body",
+        "purpose": "Note text; the user chooses font, size and line spacing."
+      },
+      "heading-1": {
+        "displayName": "Heading 1",
+        "purpose": "The note title (2× body)."
+      },
+      "heading-2": {
+        "displayName": "Heading 2",
+        "purpose": "Sections (1.5× body)."
+      },
+      "heading-3": {
+        "displayName": "Heading 3",
+        "purpose": "Subsections (1.2× body)."
+      },
+      "code": {
+        "displayName": "Code",
+        "purpose": "Code blocks and inline code."
+      },
+      "ui": {
+        "displayName": "Interface",
+        "purpose": "Menus, dialogs and bars, at the system size."
+      }
+    },
+    "themes": {
+      "light": {
+        "chrome": "#f3f3f5",
+        "page": "#ffffff",
+        "surface": "#fbfbfc",
+        "ink": "#1d1d1f",
+        "pencil": "#6e6e73",
+        "rule": "#e2e2e6",
+        "accent": "#2f6fed"
+      },
+      "dark": {
+        "chrome": "#1c1c1e",
+        "page": "#252528",
+        "surface": "#2c2c30",
+        "ink": "#e8e8ea",
+        "pencil": "#9a9aa0",
+        "rule": "#36363b",
+        "accent": "#5b8cff"
+      },
+      "paper": {
+        "chrome": "#ece4d4",
+        "page": "#f8f3e8",
+        "surface": "#f6f0e3",
+        "ink": "#3b3226",
+        "pencil": "#6b5e4b",
+        "rule": "#dcd1bc",
+        "accent": "#b8652a"
+      },
+      "solarized": {
+        "chrome": "#eee8d5",
+        "page": "#fdf6e3",
+        "surface": "#f7f0dc",
+        "ink": "#4b5d63",
+        "pencil": "#57696d",
+        "rule": "#e0d9c3",
+        "accent": "#268bd2"
+      },
+      "mint": {
+        "chrome": "#e8f1ed",
+        "page": "#f8fcfa",
+        "surface": "#f2f8f5",
+        "ink": "#1f2d27",
+        "pencil": "#55695f",
+        "rule": "#d3e3db",
+        "accent": "#15936b"
+      },
+      "nord": {
+        "chrome": "#2a303b",
+        "page": "#323946",
+        "surface": "#3a4250",
+        "ink": "#e5e9f0",
+        "pencil": "#a7b1c2",
+        "rule": "#434c5e",
+        "accent": "#88c0d0"
+      },
+      "dusk": {
+        "chrome": "#191724",
+        "page": "#1f1d2e",
+        "surface": "#26233a",
+        "ink": "#e0def4",
+        "pencil": "#908caa",
+        "rule": "#393552",
+        "accent": "#c4a7e7"
+      },
+      "midnight": {
+        "chrome": "#000000",
+        "page": "#0b0b0d",
+        "surface": "#151518",
+        "ink": "#d6d6da",
+        "pencil": "#8a8a92",
+        "rule": "#232328",
+        "accent": "#7aa2f7"
+      }
+    },
+    "shadows": [],
+    "motion": [
+      {
+        "name": "scrollbar-widen",
+        "value": "140ms cubic-bezier(0.33, 1, 0.68, 1)",
+        "purpose": "The slim scroll bar widening under the pointer."
+      },
+      {
+        "name": "tab-strip-scroll",
+        "value": "180ms cubic-bezier(0.33, 1, 0.68, 1)",
+        "purpose": "The tab strip sliding to a tab; skipped when desktop animations are off."
+      }
+    ],
+    "breakpoints": [
+      {
+        "name": "reading-column",
+        "value": "900px"
+      }
+    ]
+  },
+  "components": [
+    {
+      "name": "Button",
+      "kind": "button",
+      "refersTo": "button",
+      "description": "Every dialog button except the default one.",
+      "html": "<button class=\"ds-btn\">Cancelar</button>",
+      "css": ".ds-btn { font-family: 'Segoe UI', 'Noto Sans', Cantarell, system-ui, sans-serif; font-size: 13px; background: #fbfbfc; color: #1d1d1f; border: 1px solid #e2e2e6; border-radius: 6px; padding: 5px 14px; min-height: 18px; cursor: default; } .ds-btn:hover { background: rgba(0,0,0,0.06); } .ds-btn:active { background: #e2e2e6; } .ds-btn:focus-visible { outline: none; border-color: #2f6fed; }"
+    },
+    {
+      "name": "Default Button",
+      "kind": "button",
+      "refersTo": "button-default",
+      "description": "The one filled button of a dialog: its default action.",
+      "html": "<button class=\"ds-btn-default\">Aceptar</button>",
+      "css": ".ds-btn-default { font-family: 'Segoe UI', 'Noto Sans', Cantarell, system-ui, sans-serif; font-size: 13px; background: #2f6fed; color: #ffffff; border: 1px solid #2f6fed; border-radius: 6px; padding: 5px 14px; min-height: 18px; } .ds-btn-default:hover { background: #2862d6; } .ds-btn-default:active { background: #2457bf; } .ds-btn-default:focus-visible { outline: none; border-color: #1d1d1f; }"
+    },
+    {
+      "name": "Tool Button",
+      "kind": "button",
+      "refersTo": "tool-button",
+      "description": "Icon-only buttons in the format bar, find bar and tab row; the tooltip names the action.",
+      "html": "<button class=\"ds-tool\" title=\"Negrita (Ctrl+B)\" aria-label=\"Negrita\"><svg width=\"16\" height=\"16\" viewBox=\"0 0 16 16\"><path d=\"M4 2.5h4.5a3 3 0 0 1 0 6H4zM4 8.5h5.2a3.5 3.5 0 0 1 0 7H4z\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"1.6\" stroke-linejoin=\"round\"/></svg></button>",
+      "css": ".ds-tool { background: transparent; color: #1d1d1f; border: none; border-radius: 6px; padding: 4px; width: 28px; height: 28px; display: inline-flex; align-items: center; justify-content: center; } .ds-tool:hover { background: rgba(0,0,0,0.06); } .ds-tool:active { background: #e2e2e6; } .ds-tool:focus-visible { outline: 1px solid #2f6fed; }"
+    },
+    {
+      "name": "Field",
+      "kind": "input",
+      "refersTo": "field",
+      "description": "Text fields, spin boxes and combo boxes.",
+      "html": "<input class=\"ds-field\" placeholder=\"https://\">",
+      "css": ".ds-field { font-family: 'Segoe UI', 'Noto Sans', Cantarell, system-ui, sans-serif; font-size: 13px; background: #ffffff; color: #1d1d1f; border: 1px solid #e2e2e6; border-radius: 6px; padding: 4px 8px; } .ds-field::placeholder { color: #6e6e73; } .ds-field:hover { border-color: #e2e2e6; } .ds-field:focus-visible { outline: none; border-color: #2f6fed; }"
+    },
+    {
+      "name": "Menu",
+      "kind": "nav",
+      "refersTo": "menu",
+      "description": "Menus, context menus and the command palette list.",
+      "html": "<div class=\"ds-menu\"><div class=\"ds-menu-item\">Nueva pestaña<span>Ctrl+T</span></div><div class=\"ds-menu-item ds-on\">Abrir…<span>Ctrl+O</span></div><div class=\"ds-menu-sep\"></div><div class=\"ds-menu-item\">Guardar<span>Ctrl+S</span></div></div>",
+      "css": ".ds-menu { font-family: 'Segoe UI', 'Noto Sans', Cantarell, system-ui, sans-serif; font-size: 13px; background: #fbfbfc; color: #1d1d1f; border: 1px solid #e2e2e6; border-radius: 9px; padding: 5px; width: 220px; } .ds-menu-item { display: flex; justify-content: space-between; padding: 6px 12px 6px 28px; border-radius: 6px; } .ds-menu-item span { color: #6e6e73; } .ds-menu-item:hover, .ds-on { background: rgba(0,0,0,0.06); } .ds-menu-sep { height: 1px; background: #e2e2e6; margin: 5px 8px; }"
+    },
+    {
+      "name": "Tab",
+      "kind": "nav",
+      "refersTo": "tab",
+      "description": "Painted tabs: the active one joins the page.",
+      "html": "<div class=\"ds-tabs\"><div class=\"ds-tab ds-active\">nota.md<span>×</span></div><div class=\"ds-tab\">ideas.txt<span>×</span></div></div>",
+      "css": ".ds-tabs { font-family: 'Segoe UI', 'Noto Sans', Cantarell, system-ui, sans-serif; font-size: 13px; background: #f3f3f5; display: flex; gap: 2px; padding: 2px 6px 0; } .ds-tab { height: 38px; min-width: 110px; display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 0 12px; color: #1d1d1f; border-radius: 6px 6px 0 0; } .ds-tab span { color: #6e6e73; } .ds-tab:hover { background: rgba(0,0,0,0.06); } .ds-active, .ds-active:hover { background: #ffffff; }"
+    },
+    {
+      "name": "Find Bar",
+      "kind": "custom",
+      "refersTo": "floating-bar",
+      "description": "Floating search panel at the top right of the page.",
+      "html": "<div class=\"ds-find\"><input class=\"ds-find-field\" value=\"Lisboa\"><span class=\"ds-find-count\">1 de 2</span><button class=\"ds-find-btn\" aria-label=\"Anterior\">↑</button><button class=\"ds-find-btn\" aria-label=\"Siguiente\">↓</button></div>",
+      "css": ".ds-find { font-family: 'Segoe UI', 'Noto Sans', Cantarell, system-ui, sans-serif; font-size: 13px; display: inline-flex; align-items: center; gap: 8px; background: #fbfbfc; border: 1px solid #e2e2e6; border-radius: 10px; padding: 6px 6px 6px 8px; } .ds-find-field { font-family: 'Segoe UI', 'Noto Sans', Cantarell, system-ui, sans-serif; font-size: 13px; background: #ffffff; color: #1d1d1f; border: 1px solid #2f6fed; border-radius: 6px; padding: 4px 8px; width: 200px; } .ds-find-count { color: #6e6e73; } .ds-find-btn { background: transparent; border: none; border-radius: 6px; width: 26px; height: 26px; color: #1d1d1f; } .ds-find-btn:hover { background: rgba(0,0,0,0.06); } .ds-find-btn:focus-visible { outline: 1px solid #2f6fed; }"
+    },
+    {
+      "name": "Status Bar",
+      "kind": "custom",
+      "refersTo": "status-bar",
+      "description": "Cursor position, counts and file details in pencil.",
+      "html": "<div class=\"ds-status\"><button>Lín 1, Col 1</button><button>55 palabras · 333 caracteres</button><span></span><button>Markdown</button><button>UTF-8</button><button>LF</button><button>100%</button></div>",
+      "css": ".ds-status { font-family: 'Segoe UI', 'Noto Sans', Cantarell, system-ui, sans-serif; font-size: 13px; font-size: 12px; display: flex; align-items: center; height: 28px; background: #f3f3f5; border-top: 1px solid #e2e2e6; padding: 0 8px 0 14px; } .ds-status span { flex: 1; } .ds-status button { font: inherit; background: transparent; border: none; color: #6e6e73; padding: 2px 8px; border-radius: 5px; } .ds-status button:hover { color: #1d1d1f; background: rgba(0,0,0,0.06); } .ds-status button:focus-visible { outline: 1px solid #2f6fed; }"
+    },
+    {
+      "name": "Quote and Inline Code",
+      "kind": "custom",
+      "description": "Signature text details: the accent quote bar and the inline code chip.",
+      "html": "<div class=\"ds-page\"><p class=\"ds-quote\">\"Lisboa se ve mejor caminando.\" — la guía</p><p>Escribe <code class=\"ds-code\">print(total)</code> y sigue.</p></div>",
+      "css": ".ds-page { font-family: 'Segoe UI', 'Noto Sans', system-ui, sans-serif; font-size: 15px; line-height: 1.3; background: #ffffff; color: #1d1d1f; padding: 12px 18px; } .ds-quote { border-left: 3px solid rgba(47,111,237,0.55); padding-left: 15px; margin: 0 0 12px; } .ds-code { font-family: Consolas, 'Cascadia Mono', 'DejaVu Sans Mono', monospace; background: #ededee; color: #c7254e; border-radius: 4px; padding: 1px 4px; }"
+    },
+    {
+      "name": "Update Notice",
+      "kind": "chip",
+      "refersTo": "update-notice",
+      "description": "Pill in the title row when a new version is ready.",
+      "html": "<button class=\"ds-update\">Inkling 1.4.0</button>",
+      "css": ".ds-update { font-family: 'Segoe UI', 'Noto Sans', Cantarell, system-ui, sans-serif; font-size: 13px; font-weight: 600; color: #2f6fed; background: transparent; border: 1px solid #2f6fed; border-radius: 11px; padding: 3px 9px; } .ds-update:hover { background: rgba(0,0,0,0.06); } .ds-update:focus-visible { outline: 1px solid #1d1d1f; }"
+    }
+  ],
+  "narrative": {
+    "northStar": "The Quiet Notebook",
+    "overview": "Inkling is a notebook that gets out of the way. The page is the brightest (or, in dark themes, the deepest) surface on screen and the words on it are the only thing at full strength; everything around the page (title row, tabs, format bar, status bar) is a step quieter in tone and a step lower in contrast. Tools appear when they're called (find bar, command palette, menus) and leave no trace when dismissed. Nothing moves unless the user moved it.\n\nThe look is a native desktop app, not a web page: system fonts, system accent if the user wants it, Fusion widgets restyled by one generated style sheet, flat surfaces separated by tone and hairlines rather than shadows. Personality lives in the eight themes, in generous reading margins and in small, exact details (the quote bar, the rounded inline-code chip, the slim scroll bar that widens under the pointer), never in decoration.\n\nRejected: Electron-style \"web app in a frame\" chrome, gradients and glass, drop shadows on everything, toolbars full of colour, animated flourishes, any element that competes with the text.",
+    "keyCharacteristics": [
+      "The page leads; chrome is one tonal step away from it and recedes.",
+      "Flat surfaces, tonal layering and 1px hairlines; no decorative shadows.",
+      "One accent per theme, used sparingly: the default button, focus, links, the quote bar, selection tint.",
+      "System fonts throughout; the user chooses the writing font, size and line spacing.",
+      "Every colour comes from the theme, so every rule holds in all eight themes."
+    ],
+    "rules": [
+      {
+        "name": "The Readable Ink Rule",
+        "body": "Text drawn in a coloured ink (links, inline code, math, wiki links, accent text, text on the default button) is checked against what it sits on and nudged in lightness until it reaches 4.5:1. The theme's hue stays; its strength adapts. Pencil text meets 4.5:1 on chrome, page and surface in every theme.",
+        "section": "colors"
+      },
+      {
+        "name": "The One Accent Rule",
+        "body": "A screen has one accent. It marks the default action, focus and links, and nothing decorative.",
+        "section": "colors"
+      },
+      {
+        "name": "The Reader's Column Rule",
+        "body": "Text sits in a centred column no wider than 900px (adjustable, can be turned off), so lines stay readable on wide screens.",
+        "section": "typography"
+      },
+      {
+        "name": "The No-Shadow Rule",
+        "body": "Inkling never draws a drop shadow, glow or blur. If something needs to stand out, it moves one tonal step or gains a rule.",
+        "section": "elevation"
+      }
+    ],
+    "dos": [
+      "**Do** take every colour from the active theme (or mix it from the theme's seven), so the rule holds in all eight themes.",
+      "**Do** check any coloured text against its background (4.5:1) and adjust lightness, not hue.",
+      "**Do** give every icon-only control a tooltip that names the action; it doubles as the accessible name.",
+      "**Do** keep keyboard focus visible on every focusable control: an accent border on buttons and fields, the selection tint behind checkboxes and radio buttons.",
+      "**Do** keep motion short (140–180ms, ease-out) and only for things the user moved: the scroll bar widening, the tab strip scrolling. With the desktop's animations turned off, they jump.",
+      "**Do** follow the platform: system fonts, system accent when chosen, native dialogs for files, Windows-red hover on the window's close button."
+    ],
+    "donts": [
+      "**Don't** hard-code a colour in a widget or a document format; the one exception is the find highlight.",
+      "**Don't** add drop shadows, gradients, glows or blur.",
+      "**Don't** fill buttons with the accent other than the dialog's default button.",
+      "**Don't** put more than one accent-coloured element in a toolbar.",
+      "**Don't** animate anything on startup or while typing.",
+      "**Don't** use web-app patterns (hamburger menus, cards, toasts that slide in, splash screens)."
+    ]
+  }
+}

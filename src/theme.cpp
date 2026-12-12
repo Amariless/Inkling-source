@@ -4,6 +4,9 @@
 #include <QFont>
 #include <QStyle>
 
+#include <algorithm>
+#include <cmath>
+
 namespace theme {
 
 namespace {
@@ -14,6 +17,30 @@ QColor mix(const QColor &a, const QColor &b, qreal t)
 {
     return QColor::fromRgbF(a.redF() + (b.redF() - a.redF()) * t, a.greenF() + (b.greenF() - a.greenF()) * t,
                             a.blueF() + (b.blueF() - a.blueF()) * t, a.alphaF() + (b.alphaF() - a.alphaF()) * t);
+}
+
+double contrast(const QColor &a, const QColor &b)
+{
+    const auto lum = [](const QColor &c) {
+        const auto ch = [](double v) { return v <= 0.03928 ? v / 12.92 : std::pow((v + 0.055) / 1.055, 2.4); };
+        return 0.2126 * ch(c.redF()) + 0.7152 * ch(c.greenF()) + 0.0722 * ch(c.blueF());
+    };
+    const double la = lum(a), lb = lum(b);
+    return (std::max(la, lb) + 0.05) / (std::min(la, lb) + 0.05);
+}
+
+QColor readable(const QColor &ink, const QColor &on, double ratio)
+{
+    // Keeps the hue and moves the lightness away from the background, a
+    // little at a time, until the text can be read on it.
+    const bool darken = on.lightnessF() > 0.5;
+    QColor c = ink.toHsl();
+    c.setAlpha(255);
+    for (int i = 0; i < 40 && contrast(c, on) < ratio; ++i) {
+        const double l = c.lightnessF() + (darken ? -0.025 : 0.025);
+        c.setHslF(c.hslHueF(), c.hslSaturationF(), qBound(0.0, l, 1.0));
+    }
+    return c.toRgb();
 }
 
 QString css(const QColor &c)
@@ -29,13 +56,13 @@ const QList<Theme> &all()
         {QStringLiteral("dark"), QT_TRANSLATE_NOOP("Inkling", "Dark"), true,
          QColor(QRgb(0x1c1c1e)), QColor(QRgb(0x252528)), QColor(QRgb(0x2c2c30)), QColor(QRgb(0xe8e8ea)), QColor(QRgb(0x9a9aa0)), QColor(QRgb(0x36363b)), QColor(QRgb(0x5b8cff))},
         {QStringLiteral("paper"), QT_TRANSLATE_NOOP("Inkling", "Paper"), false,
-         QColor(QRgb(0xece4d4)), QColor(QRgb(0xf8f3e8)), QColor(QRgb(0xf6f0e3)), QColor(QRgb(0x3b3226)), QColor(QRgb(0x7d6f5c)), QColor(QRgb(0xdcd1bc)), QColor(QRgb(0xb8652a))},
+         QColor(QRgb(0xece4d4)), QColor(QRgb(0xf8f3e8)), QColor(QRgb(0xf6f0e3)), QColor(QRgb(0x3b3226)), QColor(QRgb(0x6b5e4b)), QColor(QRgb(0xdcd1bc)), QColor(QRgb(0xb8652a))},
         {QStringLiteral("solarized"), QT_TRANSLATE_NOOP("Inkling", "Solarized"), false,
-         QColor(QRgb(0xeee8d5)), QColor(QRgb(0xfdf6e3)), QColor(QRgb(0xf7f0dc)), QColor(QRgb(0x4b5d63)), QColor(QRgb(0x839496)), QColor(QRgb(0xe0d9c3)), QColor(QRgb(0x268bd2))},
+         QColor(QRgb(0xeee8d5)), QColor(QRgb(0xfdf6e3)), QColor(QRgb(0xf7f0dc)), QColor(QRgb(0x4b5d63)), QColor(QRgb(0x57696d)), QColor(QRgb(0xe0d9c3)), QColor(QRgb(0x268bd2))},
         {QStringLiteral("mint"), QT_TRANSLATE_NOOP("Inkling", "Mint"), false,
-         QColor(QRgb(0xe8f1ed)), QColor(QRgb(0xf8fcfa)), QColor(QRgb(0xf2f8f5)), QColor(QRgb(0x1f2d27)), QColor(QRgb(0x5f746b)), QColor(QRgb(0xd3e3db)), QColor(QRgb(0x15936b))},
+         QColor(QRgb(0xe8f1ed)), QColor(QRgb(0xf8fcfa)), QColor(QRgb(0xf2f8f5)), QColor(QRgb(0x1f2d27)), QColor(QRgb(0x55695f)), QColor(QRgb(0xd3e3db)), QColor(QRgb(0x15936b))},
         {QStringLiteral("nord"), QT_TRANSLATE_NOOP("Inkling", "Nord"), true,
-         QColor(QRgb(0x2a303b)), QColor(QRgb(0x323946)), QColor(QRgb(0x3a4250)), QColor(QRgb(0xe5e9f0)), QColor(QRgb(0x9aa5b8)), QColor(QRgb(0x434c5e)), QColor(QRgb(0x88c0d0))},
+         QColor(QRgb(0x2a303b)), QColor(QRgb(0x323946)), QColor(QRgb(0x3a4250)), QColor(QRgb(0xe5e9f0)), QColor(QRgb(0xa7b1c2)), QColor(QRgb(0x434c5e)), QColor(QRgb(0x88c0d0))},
         {QStringLiteral("dusk"), QT_TRANSLATE_NOOP("Inkling", "Dusk"), true,
          QColor(QRgb(0x191724)), QColor(QRgb(0x1f1d2e)), QColor(QRgb(0x26233a)), QColor(QRgb(0xe0def4)), QColor(QRgb(0x908caa)), QColor(QRgb(0x393552)), QColor(QRgb(0xc4a7e7))},
         {QStringLiteral("midnight"), QT_TRANSLATE_NOOP("Inkling", "Midnight"), true,
@@ -102,8 +129,8 @@ void apply(const Theme &t, int uiFontSize)
         p.setColor(g, QPalette::PlaceholderText, t.muted);
         p.setColor(g, QPalette::Highlight, sel);
         p.setColor(g, QPalette::HighlightedText, t.text);
-        p.setColor(g, QPalette::Link, t.accent);
-        p.setColor(g, QPalette::LinkVisited, t.accent);
+        p.setColor(g, QPalette::Link, t.link());
+        p.setColor(g, QPalette::LinkVisited, t.link());
         p.setColor(g, QPalette::Light, mix(t.surface, Qt::white, 0.15));
         p.setColor(g, QPalette::Midlight, mix(t.surface, t.border, 0.5));
         p.setColor(g, QPalette::Mid, t.border);
@@ -162,11 +189,14 @@ QComboBox QAbstractItemView { background: %surface; color: %text; border: 1px so
 QPushButton { background: %surface; color: %text; border: 1px solid %border; border-radius: 6px; padding: 5px 14px; min-height: 18px; }
 QPushButton:hover { background: %hover; }
 QPushButton:pressed { background: %border; }
-QPushButton:default { background: %accent; color: %accentText; border: 1px solid %accent; }
+QPushButton:default { background: %accentFill; color: %accentText; border: 1px solid %accentFill; }
+QPushButton:focus { border: 1px solid %accent; }
+QPushButton:default:focus { border: 1px solid %text; }
 QPushButton:disabled { color: %muted; }
 QToolButton { background: transparent; color: %text; border: none; border-radius: 6px; padding: 4px; }
 QToolButton:hover { background: %hover; }
 QToolButton:pressed, QToolButton:checked { background: %border; }
+QToolButton:focus { border: 1px solid %accent; }
 QToolButton::menu-indicator { image: none; width: 0; }
 QListWidget, QTreeWidget, QTableWidget, QListView, QTreeView {
     background: %editor; color: %text; border: 1px solid %border; border-radius: 8px; outline: 0; }
@@ -179,10 +209,11 @@ QDialog, QMessageBox, QInputDialog { background: %surface; }
 QGroupBox { border: 1px solid %border; border-radius: 8px; margin-top: 14px; padding: 10px 8px 8px 8px; }
 QGroupBox::title { subcontrol-origin: margin; left: 10px; padding: 0 4px; color: %muted; }
 QCheckBox, QRadioButton { color: %text; spacing: 8px; }
+QCheckBox:focus, QRadioButton:focus { background: %selection; border-radius: 5px; }
 QSlider::groove:horizontal { height: 4px; background: %border; border-radius: 2px; }
 QSlider::handle:horizontal { width: 14px; height: 14px; margin: -5px 0; border-radius: 7px; background: %accent; }
 #Header { background: %chrome; }
-#UpdateNotice { color: %accent; padding: 3px 9px; border: 1px solid %accent; border-radius: 11px; font-weight: 600; }
+#UpdateNotice { color: %link; padding: 3px 9px; border: 1px solid %link; border-radius: 11px; font-weight: 600; }
 #UpdateNotice:hover { background: %hover; }
 #FormatBar { background: %editor; border-bottom: 1px solid %border; }
 #StatusBar { background: %chrome; border-top: 1px solid %border; }
@@ -210,6 +241,8 @@ QTabBar QToolButton { background: %chrome; border-radius: 4px; }
         .replace(QStringLiteral("%muted"), muted)
         .replace(QStringLiteral("%border"), border)
         .replace(QStringLiteral("%accentText"), css(t.accentText()))
+        .replace(QStringLiteral("%accentFill"), css(t.accentFill()))
+        .replace(QStringLiteral("%link"), css(t.link()))
         .replace(QStringLiteral("%accent"), accent)
         .replace(QStringLiteral("%editor"), editor)
         .replace(QStringLiteral("%chrome"), chrome)
@@ -258,5 +291,42 @@ QColor Theme::matchCurrent() const
 
 QColor Theme::accentText() const
 {
-    return accent.lightnessF() > 0.62 ? QColor(0x10, 0x10, 0x14) : QColor(Qt::white);
+    const QColor black(0x10, 0x10, 0x14), white(Qt::white);
+    return theme::contrast(black, accent) > theme::contrast(white, accent) ? black : white;
+}
+
+QColor Theme::link() const
+{
+    // Readable on the page and on the chrome (the title row shows links too).
+    return theme::readable(theme::readable(accent, editor), chrome);
+}
+
+QColor Theme::code() const
+{
+    const QColor red = dark ? QColor(0xff, 0x7b, 0x72) : QColor(0xc7, 0x25, 0x4e);
+    return theme::readable(red, theme::mix(editor, text, dark ? 0.12 : 0.075));
+}
+
+QColor Theme::math() const
+{
+    return theme::readable(dark ? QColor(0xc2, 0x9b, 0xf2) : QColor(0x86, 0x4c, 0xc9), editor);
+}
+
+QColor Theme::danger() const
+{
+    return theme::readable(dark ? QColor(0xff, 0x6b, 0x6b) : QColor(0xd1, 0x24, 0x2f), surface);
+}
+
+QColor Theme::accentFill() const
+{
+    // The default button: the accent, darkened or lightened if needed so its
+    // label (white or near-black, whichever reads better) has enough contrast.
+    const QColor label = accentText();
+    QColor c = accent.toHsl();
+    const bool darken = label.lightnessF() > 0.5;
+    for (int i = 0; i < 40 && theme::contrast(c, label) < 4.5; ++i) {
+        const double l = c.lightnessF() + (darken ? -0.02 : 0.02);
+        c.setHslF(c.hslHueF(), c.hslSaturationF(), qBound(0.0, l, 1.0));
+    }
+    return c.toRgb();
 }

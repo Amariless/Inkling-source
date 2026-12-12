@@ -599,7 +599,8 @@ void TabStrip::scrollTo(int target, bool animated)
     target = qBound(0, target, maxOffset());
     m_target = target;
     m_anim->stop();
-    if (!animated || target == m_offset) {
+    // No sliding when the desktop has animations turned off.
+    if (!animated || target == m_offset || !QApplication::isEffectEnabled(Qt::UI_General)) {
         setOffset(target);
         return;
     }

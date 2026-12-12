@@ -1221,12 +1221,15 @@ Highlighter::Highlighter(QTextDocument *doc)
 
 void Highlighter::setOptions(bool spell, const syntax::Palette &palette)
 {
-    bool changed = spell != m_spell;
+    bool changed = spell != m_spell || palette.link != m_link || palette.code != m_code || palette.math != m_math;
     for (int k = 0; k < syntax::KindCount; ++k)
         changed |= m_colors[k] != palette.colors[k];
     if (!changed)
         return;
     m_spell = spell;
+    m_link = palette.link;
+    m_code = palette.code;
+    m_math = palette.math;
     for (int k = 0; k < syntax::KindCount; ++k) {
         m_colors[k] = palette.colors[k];
         QTextCharFormat f;
@@ -1245,12 +1248,32 @@ void Highlighter::highlightBlock(const QString &text)
     const QTextBlockFormat bf = blk.blockFormat();
     if (!bf.boolProperty(md::CodeBlockProp)) {
         setCurrentBlockState(-1);
+        // Links, inline code and math take the theme's ink (the colour stored
+        // in the document is the same for every theme and may not be readable).
+        for (auto it = blk.begin(); !it.atEnd(); ++it) {
+            const QTextFragment frag = it.fragment();
+            const QTextCharFormat cf = frag.charFormat();
+            QColor ink;
+            if (cf.boolProperty(md::InlineCodeProp))
+                ink = m_code;
+            else if (cf.isAnchor())
+                ink = m_link;
+            else if (cf.boolProperty(md::RawStyleProp))
+                ink = frag.text().startsWith(u'$') ? m_math : m_link;
+            if (!ink.isValid())
+                continue;
+            QTextCharFormat f;
+            f.setForeground(ink);
+            setFormat(frag.position() - blk.position(), frag.length(), f);
+        }
         if (m_spell && !text.isEmpty()) {
-            QTextCharFormat bad;
-            bad.setUnderlineStyle(QTextCharFormat::SpellCheckUnderline);
-            bad.setUnderlineColor(QColor(0xe0, 0x40, 0x40));
             for (const auto &[start, len] : SpellChecker::instance()->misspelled(blk, text))
-                setFormat(start, len, bad);
+                for (int i = start; i < start + len; ++i) {
+                    QTextCharFormat bad = format(i);
+                    bad.setUnderlineStyle(QTextCharFormat::SpellCheckUnderline);
+                    bad.setUnderlineColor(QColor(0xe0, 0x40, 0x40));
+                    setFormat(i, 1, bad);
+                }
         }
         return;
     }
