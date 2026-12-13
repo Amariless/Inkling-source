@@ -1,5 +1,5 @@
 ﻿; Inno Setup script: produces dist\Inkling-Setup.exe from dist\Inkling
-#define AppVersion "1.3.0"
+#define AppVersion "1.3.1"
 ; x64 or arm64 (iscc /DArch=arm64)
 #ifndef Arch
   #define Arch "x64"
