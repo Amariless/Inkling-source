@@ -42,7 +42,7 @@ if [ -n "${VERSION:-}" ]; then
     # Release builds: a fixed name, and where to look for newer versions
     # (AppImageUpdate, AppImageLauncher), matched by the .zsync next to it.
     export LDAI_OUTPUT="Inkling-$VERSION-Linux-$ARCH.AppImage"
-    export LDAI_UPDATE_INFORMATION="gh-releases-zsync|Amariless|Inkling-releases|latest|Inkling-*-Linux-$ARCH.AppImage.zsync"
+    export LDAI_UPDATE_INFORMATION="gh-releases-zsync|Amariless|Inkling|latest|Inkling-*-Linux-$ARCH.AppImage.zsync"
 fi
 # Qt opens OpenSSL at run time, so it is not found as a dependency, and not
 # every system has the version Qt was built for: without it there are no updates.

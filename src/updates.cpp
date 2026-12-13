@@ -28,7 +28,7 @@
 #endif
 
 namespace {
-const char *kLatest = "https://api.github.com/repos/Amariless/Inkling-releases/releases/latest";
+const char *kLatest = "https://api.github.com/repos/Amariless/Inkling/releases/latest";
 
 QString plainVersion(const QString &tag)
 {
@@ -54,7 +54,7 @@ Updates::~Updates() = default;
 
 QString Updates::downloadsPage()
 {
-    return QStringLiteral("https://github.com/Amariless/Inkling-releases/releases/latest");
+    return QStringLiteral("https://github.com/Amariless/Inkling/releases/latest");
 }
 
 bool Updates::isNewer(const QString &remote, const QString &local)

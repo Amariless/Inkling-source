@@ -1,7 +1,7 @@
 name: Release
 
 # Builds Inkling for Linux (AppImage, .deb, .rpm, Flatpak) and Windows (installer + portable zip)
-# and publishes them in the PUBLIC repo Amariless/Inkling-releases; the source
+# and publishes them in the PUBLIC repo Amariless/Inkling; the source
 # stays here, private. Runs when a v* tag is pushed:
 #   git tag -a v1.2.6 -m "Notes for this version" && git push origin v1.2.6
 # The tag message becomes the release notes. It can also be run by hand from
@@ -13,12 +13,12 @@ name: Release
 # Without the token below, publish by hand the same way:
 #   gh release download vX --repo Amariless/Inkling -D out
 #   (cd out && sha256sum * > SHA256SUMS.txt)
-#   gh release create vX out/* --repo Amariless/Inkling-releases --notes-file notes.md
+#   gh release create vX out/* --repo Amariless/Inkling --notes-file notes.md
 #   gh release delete vX --repo Amariless/Inkling --yes
 #
 # Secret (Settings → Secrets and variables → Actions):
 #   RELEASES_TOKEN  fine-grained PAT with "Contents: read & write" on
-#                   Amariless/Inkling-releases. The normal GITHUB_TOKEN cannot
+#                   Amariless/Inkling. The normal GITHUB_TOKEN cannot
 #                   write to another repo. Without it the builds stay as
 #                   artifacts of the run.
 
@@ -394,7 +394,7 @@ jobs:
           TAG: ${{ github.ref_name }}
         run: |
           git tag -l --format='%(contents)' "$TAG" > notes.md
-          gh release create "$TAG" out/* --repo Amariless/Inkling-releases \
+          gh release create "$TAG" out/* --repo Amariless/Inkling \
             --title "Inkling ${TAG#v}" --notes-file notes.md
 
       - name: Delete the draft (the files now live in the public release)

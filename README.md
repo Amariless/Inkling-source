@@ -3,7 +3,7 @@
 Bloc de notas nativo, con pestañas, rápido y que **nunca pierde lo que escribes**.
 C++20 + Qt 6 Widgets, sin WebView. Funciona en Windows 10/11 y en Linux (X11 y Wayland), en PCs x86-64 y ARM64.
 
-**Software libre con licencia [MIT](LICENSE).** Descargas: [Inkling-releases](https://github.com/Amariless/Inkling-releases/releases) · Código fuente: [Inkling-releases/source](https://github.com/Amariless/Inkling-releases/tree/main/source) (y un `Inkling-X.Y.Z-source.tar.gz` en cada versión).
+**Software libre con licencia [MIT](LICENSE).** Descargas: [Inkling-releases](https://github.com/Amariless/Inkling/releases) · Código fuente: [Inkling-releases/source](https://github.com/Amariless/Inkling/tree/main/source) (y un `Inkling-X.Y.Z-source.tar.gz` en cada versión).
 
 - Arranque: ~25 ms hasta mostrar la ventana, binario de 1,4 MB y ~55 MB de RAM en vacío.
 - Un archivo de 23 MB (400.000 líneas) abre en ~1 s, en modo texto plano.
@@ -165,7 +165,7 @@ Sube el número en `CMakeLists.txt`, `packaging/windows/inkling.iss`, `inkling.r
 git tag -a v1.0.1 -m "Notas de la versión" && git push origin v1.0.1
 ```
 
-`.github/workflows/release.yml` compila el AppImage x86_64 y ARM64 (con su `.zsync`), el .deb, el .rpm, el paquete Flatpak, el instalador y el zip de Windows (x64 y ARM64), los deja en un borrador de versión de este repositorio y, si existe el secreto `RELEASES_TOKEN`, los publica en [Inkling-releases](https://github.com/Amariless/Inkling-releases), que es donde la app busca actualizaciones.
+`.github/workflows/release.yml` compila el AppImage x86_64 y ARM64 (con su `.zsync`), el .deb, el .rpm, el paquete Flatpak, el instalador y el zip de Windows (x64 y ARM64), los deja en un borrador de versión de este repositorio y, si existe el secreto `RELEASES_TOKEN`, los publica en [Inkling-releases](https://github.com/Amariless/Inkling), que es donde la app busca actualizaciones.
 
 ### Pruebas
 

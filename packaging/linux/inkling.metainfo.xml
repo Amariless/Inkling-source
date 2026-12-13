@@ -25,8 +25,8 @@
     <p xml:lang="it">Inkling è un blocco note nativo a schede, con formattazione Markdown mentre scrivi,
     tabelle, annullamento illimitato, cronologia delle versioni e una sessione che sopravvive a riavvii e blackout.</p>
   </description>
-  <url type="homepage">https://github.com/Amariless/Inkling-releases</url>
-  <url type="bugtracker">https://github.com/Amariless/Inkling-releases/issues</url>
+  <url type="homepage">https://github.com/Amariless/Inkling</url>
+  <url type="bugtracker">https://github.com/Amariless/Inkling/issues</url>
   <developer id="io.github.amariless"><name>Amariless</name></developer>
   <launchable type="desktop-id">inkling.desktop</launchable>
   <replaces><id>dev.inkling.Inkling</id></replaces>

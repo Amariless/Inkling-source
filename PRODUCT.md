@@ -55,7 +55,7 @@ What a neighbouring app can't honestly claim all at once:
 
 - Name: **Inkling**. Icon: the pink-and-violet notepad in `resources/icons/` (`inkling-*.png`, `inkling.svg`).
 - Voice: plain, warm, short sentences; says what happens and what to do, never blames the user; no jargon in the interface (say "formatted text" rather than "rich text", "plain text" rather than "UTF-8 without BOM" unless the user asks).
-- Free software under the MIT license; public downloads and source at `Amariless/Inkling-releases`.
+- Free software under the MIT license; public downloads and source at `Amariless/Inkling`.
 
 ## Evidence on Hand
 

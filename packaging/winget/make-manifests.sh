@@ -7,7 +7,7 @@
 set -euo pipefail
 ver=$1
 out=${2:-packaging/winget/manifests/a/Amariless/Inkling/$ver}
-base="https://github.com/Amariless/Inkling-releases/releases/download/v$ver"
+base="https://github.com/Amariless/Inkling/releases/download/v$ver"
 sums=$(curl -fsSL "$base/SHA256SUMS.txt")
 sha() { awk -v f="$1" '$2 == f || $2 == "*"f { print toupper($1) }' <<<"$sums"; }
 x64=$(sha "Inkling-$ver-Windows-Setup.exe")
@@ -63,11 +63,11 @@ PackageVersion: $ver
 PackageLocale: en-US
 Publisher: Amariless
 PublisherUrl: https://github.com/Amariless
-PublisherSupportUrl: https://github.com/Amariless/Inkling-releases/issues
+PublisherSupportUrl: https://github.com/Amariless/Inkling/issues
 PackageName: Inkling
-PackageUrl: https://github.com/Amariless/Inkling-releases
+PackageUrl: https://github.com/Amariless/Inkling
 License: MIT
-LicenseUrl: https://github.com/Amariless/Inkling-releases/blob/main/LICENSE
+LicenseUrl: https://github.com/Amariless/Inkling/blob/main/LICENSE
 ShortDescription: A fast, lightweight notepad that formats Markdown as you type and never loses what you write.
 Description: Inkling is a tabbed notepad that opens instantly, shows Markdown formatting as you type and saves every note as you write, so nothing is lost when you close it. Notes are plain .md or .txt files.
 Moniker: inkling
@@ -77,7 +77,7 @@ Tags:
 - notes
 - text-editor
 - qt
-ReleaseNotesUrl: https://github.com/Amariless/Inkling-releases/releases/tag/v$ver
+ReleaseNotesUrl: https://github.com/Amariless/Inkling/releases/tag/v$ver
 ManifestType: defaultLocale
 ManifestVersion: $schema
 YAML
