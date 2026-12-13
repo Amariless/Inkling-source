@@ -11,3 +11,11 @@ desktop.ini
 .directory
 notes.ico
 notes.png
+
+# Local tooling and notes
+graphify-out/
+CLAUDE.md
+.claude/
+.impeccable/
+PLAN.md
+.continue/
