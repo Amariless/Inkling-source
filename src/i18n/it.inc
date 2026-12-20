@@ -478,3 +478,15 @@
     {"Take your preferences and shortcuts to another computer, or keep a copy.", "Porta preferenze e scorciatoie su un altro computer, o conservane una copia."},
     {"Word document (*.docx)", "Documento Word (*.docx)"},
     {"Free software under the MIT license. <a href=\"%1\">Source code</a>", "Software libero con licenza MIT. <a href=\"%1\">Codice sorgente</a>"},
+
+    // Welcome screen (theme preview, default-app offer)
+    {"Tabs and windows remember every note, saved or not, even after a restart or a crash.", "Schede e finestre ricordano ogni nota, salvata o no, anche dopo un riavvio o una chiusura imprevista."},
+    {"Markdown formatting (headings, bold, lists, tables) appears while you type.", "La formattazione Markdown (titoli, grassetto, elenchi, tabelle) appare mentre scrivi."},
+    {"A version history keeps old text around, so nothing written is ever truly lost.", "Una cronologia delle versioni conserva il testo precedente, così quello che scrivi non va mai davvero perso."},
+    {"The command palette (Ctrl+Shift+P) reaches every action and setting by its name.", "La tavolozza dei comandi (Ctrl+Maiusc+P) raggiunge qualsiasi azione o impostazione tramite il suo nome."},
+    {"Everything below can be changed later in Preferences. Hover over an option to see what it means.", "Tutto quello che segue si può cambiare più tardi in Preferenze. Passa il mouse su un'opzione per vedere cosa significa."},
+    {"Shown here right away, so you can see it before deciding. More themes and an accent colour are in Preferences ▸ Appearance.", "Si applica subito qui, così lo vedi prima di decidere. Altri temi e un colore d'accento sono in Preferenze ▸ Aspetto."},
+    {"Default app", "App predefinita"},
+    {"Choose default apps…", "Scegli le app predefinite…"},
+    {"Make Inkling my default text editor", "Rendi Inkling il mio editor di testo predefinito"},
+    {"Could not set this automatically. Open your file manager, right-click a text or Markdown file, and choose Inkling under “Open with”.", "Non è stato possibile impostarlo automaticamente. Apri il gestore file, fai clic destro su un file di testo o Markdown e scegli Inkling in «Apri con»."},

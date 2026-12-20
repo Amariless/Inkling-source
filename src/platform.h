@@ -36,4 +36,18 @@ bool installTemplate(const QString &baseName);
 // dev.inkling.Inkling until 1.2, and Flatpak keeps each name's data apart).
 bool adoptData(const QString &from, const QString &to);
 
+// Whether setDefaultApp() has any chance of doing something on this system.
+// There is no single portable way to become the default app for a file
+// type, so this reflects what the current platform actually supports
+// (Flatpak already gets the right "Open with" entry from its desktop file,
+// with no extra step needed).
+bool canOfferDefaultApp();
+
+// Windows: opens the system's own "Default apps" page so the user can pick
+// Inkling (Windows has not allowed an application to set itself as the
+// default silently since Windows 8). Linux: asks xdg-mime to make Inkling
+// the default for plain text and Markdown files. Returns whether it could
+// even be attempted; a Linux failure usually means xdg-mime is missing.
+bool setDefaultApp();
+
 } // namespace platform

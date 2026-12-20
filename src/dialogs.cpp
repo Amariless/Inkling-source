@@ -2,6 +2,7 @@
 #include "app.h"
 #include "framedialog.h"
 #include "icons.h"
+#include "platform.h"
 #include "settings.h"
 #include "theme.h"
 
@@ -17,6 +18,7 @@
 #include <QLineEdit>
 #include <QPushButton>
 #include <QRadioButton>
+#include <QScrollArea>
 #include <QSpinBox>
 
 #define T(x) QApplication::translate("Inkling", x)
@@ -222,13 +224,45 @@ void about(QWidget *parent)
 
 void firstRun(QWidget *parent)
 {
-    FramedDialog d(parent);
+    FramedDialog d(parent, true);
     d.setWindowTitle(T("Welcome to Inkling"));
-    d.setMinimumWidth(520);
-    QVBoxLayout *v = bodyLayout(d, 26);
-    auto *title = new QLabel(QStringLiteral("<h3 style='margin:0'>%1</h3>").arg(T("How should new notes be created?")));
+    d.setMinimumSize(520, 380);
+    d.resize(600, qBound(380, parent ? parent->height() - 60 : 720, 720));
+
+    auto *outer = new QVBoxLayout(d.body());
+    outer->setContentsMargins(0, 0, 0, 0);
+    outer->setSpacing(0);
+    auto *scroll = new QScrollArea(d.body());
+    scroll->setWidgetResizable(true);
+    scroll->setFrameShape(QFrame::NoFrame);
+    scroll->setHorizontalScrollBarPolicy(Qt::ScrollBarAlwaysOff);
+    outer->addWidget(scroll);
+    auto *inner = new QWidget;
+    scroll->setWidget(inner);
+    QVBoxLayout *v = new QVBoxLayout(inner);
+    v->setContentsMargins(26, 20, 26, 14);
+    v->setSpacing(12);
+
+    auto *title = new QLabel(QStringLiteral("<h3 style='margin:0'>%1</h3>").arg(T("Welcome to Inkling")));
     v->addWidget(title);
-    v->addWidget(hint(T("You can change all of this later in Preferences ▸ Files. Hover over each option to see what it means.")));
+
+    auto *bullets = new QLabel(
+        QStringLiteral("<p style='margin:2px 0 0 0; line-height:150%'>%1</p>")
+            .arg(QStringList{
+                     T("Tabs and windows remember every note, saved or not, even after a restart or a crash."),
+                     T("Markdown formatting (headings, bold, lists, tables) appears while you type."),
+                     T("A version history keeps old text around, so nothing written is ever truly lost."),
+                     T("The command palette (Ctrl+Shift+P) reaches every action and setting by its name."),
+                 }
+                     .join(QStringLiteral("<br>&bull;&nbsp; "))
+                     .prepend(QStringLiteral("&bull;&nbsp; "))));
+    bullets->setWordWrap(true);
+    v->addWidget(bullets);
+
+    v->addWidget(hint(T("Everything below can be changed later in Preferences. Hover over an option to see what it means.")));
+
+    v->addSpacing(2);
+    v->addWidget(new QLabel(QStringLiteral("<b>%1</b>").arg(T("How should new notes be created?"))));
 
     auto *group = new QButtonGroup(&d);
     auto *rich = new QRadioButton(T("Formatted text (Markdown, .md)"));
@@ -286,6 +320,45 @@ void firstRun(QWidget *parent)
     form->addRow(labelWithInfo(T("Line endings"), eolTip), eol);
     v->addSpacing(6);
     v->addLayout(form);
+
+    v->addSpacing(6);
+    v->addWidget(new QLabel(QStringLiteral("<b>%1</b>").arg(T("Appearance"))));
+    auto *themeCombo = new QComboBox;
+    themeCombo->addItem(T("Automatic (follow system)"), QStringLiteral("system"));
+    for (const Theme &th : theme::all())
+        themeCombo->addItem(T(th.name), th.id);
+    themeCombo->setCurrentIndex(qMax(0, themeCombo->findData(cfg().theme)));
+    QObject::connect(themeCombo, &QComboBox::currentIndexChanged, &d, [themeCombo] {
+        cfg().theme = themeCombo->currentData().toString();
+        inkApp()->applySettings();
+    });
+    auto *themeRow = new QHBoxLayout;
+    themeRow->addWidget(new QLabel(T("Theme")));
+    themeRow->addWidget(themeCombo, 1);
+    v->addLayout(themeRow);
+    v->addWidget(hint(T("Shown here right away, so you can see it before deciding. More themes and an accent colour are in Preferences ▸ Appearance.")));
+
+    if (platform::canOfferDefaultApp()) {
+        v->addSpacing(6);
+        v->addWidget(new QLabel(QStringLiteral("<b>%1</b>").arg(T("Default app"))));
+        auto *defBtn = new QPushButton(
+#ifdef Q_OS_WIN
+            T("Choose default apps…")
+#else
+            T("Make Inkling my default text editor")
+#endif
+        );
+        QObject::connect(defBtn, &QPushButton::clicked, &d, [dlg = &d] {
+            if (!platform::setDefaultApp())
+                message(dlg, T("Default app"),
+                        T("Could not set this automatically. Open your file manager, right-click a text or "
+                          "Markdown file, and choose Inkling under “Open with”."));
+        });
+        auto *defRow = new QHBoxLayout;
+        defRow->addWidget(defBtn);
+        defRow->addStretch(1);
+        v->addLayout(defRow);
+    }
 
     auto *start = new QPushButton(T("Start writing"));
     start->setDefault(true);

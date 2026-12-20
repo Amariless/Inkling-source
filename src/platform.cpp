@@ -2,11 +2,13 @@
 
 #include <QCoreApplication>
 #include <QDateTime>
+#include <QDesktopServices>
 #include <QDir>
 #include <QDirIterator>
 #include <QFile>
 #include <QFileInfo>
 #include <QGuiApplication>
+#include <QProcess>
 #include <QSaveFile>
 #include <QStandardPaths>
 #include <QTextStream>
@@ -385,6 +387,40 @@ bool adoptData(const QString &from, const QString &to)
             ok = false;
     }
     return ok;
+}
+
+bool canOfferDefaultApp()
+{
+#ifdef Q_OS_WIN
+    return true;
+#elif defined(Q_OS_UNIX) && !defined(Q_OS_MACOS)
+    // Flatpak already shows up correctly in "Open with" dialogs because of
+    // the MimeType list in its exported desktop file; xdg-mime inside the
+    // sandbox is not reliable enough to depend on here.
+    return !inFlatpak() && !QStandardPaths::findExecutable(QStringLiteral("xdg-mime")).isEmpty();
+#else
+    return false;
+#endif
+}
+
+bool setDefaultApp()
+{
+#ifdef Q_OS_WIN
+    return QDesktopServices::openUrl(QUrl(QStringLiteral("ms-settings:defaultapps")));
+#elif defined(Q_OS_UNIX) && !defined(Q_OS_MACOS)
+    const QString xdgMime = QStandardPaths::findExecutable(QStringLiteral("xdg-mime"));
+    if (inFlatpak() || xdgMime.isEmpty())
+        return false;
+    bool ok = true;
+    for (const char *mime : {"text/plain", "text/markdown", "text/x-markdown", "text/x-log"}) {
+        QProcess p;
+        p.start(xdgMime, {QStringLiteral("default"), QStringLiteral("inkling.desktop"), QString::fromLatin1(mime)});
+        ok = p.waitForFinished(5000) && p.exitStatus() == QProcess::NormalExit && p.exitCode() == 0 && ok;
+    }
+    return ok;
+#else
+    return false;
+#endif
 }
 
 } // namespace platform

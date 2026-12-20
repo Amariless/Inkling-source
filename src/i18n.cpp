@@ -1,3 +1,6 @@
+// To add a language, see the instructions at the top of src/i18n/TEMPLATE.inc:
+// fill in a copy of that file and add three lines below (a kXxx[] table, its
+// #include, and one line in kLanguages[]). No other source file changes.
 #include "i18n.h"
 #include "settings.h"
 

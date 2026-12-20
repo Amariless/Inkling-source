@@ -478,3 +478,15 @@
     {"Take your preferences and shortcuts to another computer, or keep a copy.", "Emportez vos préférences et raccourcis sur un autre ordinateur, ou gardez-en une copie."},
     {"Word document (*.docx)", "Document Word (*.docx)"},
     {"Free software under the MIT license. <a href=\"%1\">Source code</a>", "Logiciel libre sous licence MIT. <a href=\"%1\">Code source</a>"},
+
+    // Welcome screen (theme preview, default-app offer)
+    {"Tabs and windows remember every note, saved or not, even after a restart or a crash.", "Les onglets et les fenêtres se souviennent de chaque note, enregistrée ou non, même après un redémarrage ou une fermeture inattendue."},
+    {"Markdown formatting (headings, bold, lists, tables) appears while you type.", "La mise en forme Markdown (titres, gras, listes, tableaux) apparaît pendant la saisie."},
+    {"A version history keeps old text around, so nothing written is ever truly lost.", "Un historique des versions conserve l'ancien texte, de sorte que rien de ce qui est écrit n'est jamais vraiment perdu."},
+    {"The command palette (Ctrl+Shift+P) reaches every action and setting by its name.", "La palette de commandes (Ctrl+Maj+P) permet d'atteindre toute action ou tout réglage par son nom."},
+    {"Everything below can be changed later in Preferences. Hover over an option to see what it means.", "Tout ce qui suit peut être modifié plus tard dans Préférences. Survolez une option pour voir ce qu'elle signifie."},
+    {"Shown here right away, so you can see it before deciding. More themes and an accent colour are in Preferences ▸ Appearance.", "Appliqué ici même, pour que vous puissiez le voir avant de décider. D'autres thèmes et une couleur d'accent se trouvent dans Préférences ▸ Apparence."},
+    {"Default app", "Application par défaut"},
+    {"Choose default apps…", "Choisir les applications par défaut…"},
+    {"Make Inkling my default text editor", "Faire d'Inkling mon éditeur de texte par défaut"},
+    {"Could not set this automatically. Open your file manager, right-click a text or Markdown file, and choose Inkling under “Open with”.", "Impossible de le faire automatiquement. Ouvrez votre gestionnaire de fichiers, faites un clic droit sur un fichier texte ou Markdown, puis choisissez Inkling dans « Ouvrir avec »."},

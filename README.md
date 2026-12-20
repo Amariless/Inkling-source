@@ -41,7 +41,7 @@ C++20 + Qt 6 Widgets, sin WebView. Funciona en Windows 10/11 y en Linux (X11 y W
 - Reordenar arrastrando, fijar pestañas, cambiar el nombre (doble clic o F2) y cerrar con clic central.
 - Con muchas pestañas, los nombres cortos se ven enteros y los largos se reparten el espacio por igual. Cuando ya no caben, la barra se desplaza con flechas o con la rueda. Al cerrar varias seguidas, las pestañas no cambian de tamaño hasta que el ratón sale de la barra.
 - Las notas sin guardar se titulan solas con su primera línea, como en el Bloc de notas.
-- Barra de título propia: `archivo — Inkling`. En Windows conserva Aero Snap y Snap Layouts.
+- Barra de título propia: `archivo - Inkling`. En Windows conserva Aero Snap y Snap Layouts.
 
 **Nunca perder nada**
 - Cada nota se escribe en disco ~400 ms después de la última tecla. La escritura es atómica y en segundo plano, aunque la nota nunca se haya guardado como archivo.
@@ -199,6 +199,15 @@ QT_QPA_PLATFORM=offscreen ctest --test-dir build --output-on-failure
 ## Créditos
 
 Icono de la aplicación: [Smashicons](https://www.flaticon.com/authors/smashicons) (Flaticon).
+
+### Licencias de terceros
+
+El código propio de Inkling es MIT (ver [LICENSE](LICENSE)). Se enlaza dinámicamente con:
+
+- **[Qt 6](https://www.qt.io/)** ([LGPL v3](https://www.gnu.org/licenses/lgpl-3.0.html)): las bibliotecas de Qt se distribuyen sin modificar, como archivos `.so`/`.dll` separados (nunca compiladas dentro del binario de Inkling), así que pueden sustituirse por otra versión compatible, como exige la LGPL.
+- **[Hunspell](https://github.com/hunspell/hunspell)** (opcional, triple licencia GPL/LGPL/MPL): igual, como biblioteca del sistema o empaquetada aparte.
+
+[Pandoc](https://pandoc.org) (GPL) se invoca como programa externo si está instalado, para exportar; Inkling no lo incluye ni se enlaza con él, así que su licencia no alcanza al resto de la aplicación.
 
 ## Limitaciones conocidas
 

@@ -52,6 +52,7 @@
 #include <QProcess>
 #include <QPushButton>
 #include <QRegularExpression>
+#include <QScreen>
 #include <QShortcut>
 #include <QSplitter>
 #include <QStackedWidget>
@@ -124,7 +125,14 @@ MainWindow::MainWindow()
     setWindowIcon(icons::appIcon());
     setAcceptDrops(true);
     setMinimumSize(460, 320);
-    resize(1040, 720);
+    // The usual default, but never bigger than the screen: on a small
+    // display (a netbook, a projector, a VM with no maximized window to
+    // restore from) the title bar must stay reachable, and this window has
+    // no native frame the window manager could shrink for us.
+    QRect avail(0, 0, 1040, 720);
+    if (const QScreen *s = QGuiApplication::primaryScreen())
+        avail = s->availableGeometry();
+    resize(qMin(1040, avail.width()), qMin(720, avail.height() - 1));
 
     m_header = new Header(this);
     m_tabs = m_header->tabBar();
@@ -2242,6 +2250,22 @@ void MainWindow::changeEvent(QEvent *e)
     }
     QWidget::changeEvent(e);
 }
+
+#ifdef Q_OS_LINUX
+void MainWindow::moveEvent(QMoveEvent *e)
+{
+    QWidget::moveEvent(e);
+    // Some X11 compositors (seen on this app's target hardware: AMD
+    // integrated graphics) occasionally fail to repaint the strip the window
+    // used to cover while it is being dragged with startSystemMove(),
+    // leaving a stale smear until the window is minimized and restored.
+    // Queuing a full repaint on every reported position keeps our own
+    // content correct even when the compositor's damage tracking misses a
+    // frame; it only runs while a window is actually being moved, so it has
+    // no effect on idle CPU use.
+    update();
+}
+#endif
 
 void MainWindow::resizeEvent(QResizeEvent *e)
 {

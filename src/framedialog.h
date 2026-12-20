@@ -45,6 +45,9 @@ protected:
     void paintEvent(QPaintEvent *) override;
     void changeEvent(QEvent *e) override;
     void showEvent(QShowEvent *e) override;
+#ifdef Q_OS_LINUX
+    void moveEvent(QMoveEvent *e) override;
+#endif
     bool nativeEvent(const QByteArray &type, void *message, qintptr *result) override;
 
 private:

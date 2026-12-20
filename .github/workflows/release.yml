@@ -371,7 +371,7 @@ jobs:
     steps:
       - name: Warn when the publishing token is missing
         if: env.RELEASES_TOKEN == ''
-        run: echo "::warning::RELEASES_TOKEN is missing — the builds are attached to the draft release in this repo but were NOT published."
+        run: echo "::warning::RELEASES_TOKEN is missing: the builds are attached to the draft release in this repo but were NOT published."
 
       - uses: actions/checkout@v4
         if: env.RELEASES_TOKEN != ''

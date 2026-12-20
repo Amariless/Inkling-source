@@ -266,7 +266,6 @@
     {"Interface text size", "Tamaño del texto de la interfaz"},
     {" pt", " pt"},
     {"System", "Sistema"},
-    {"Text", "Texto"},
     {"Font", "Fuente"},
     {"Size", "Tamaño"},
     {"Code font", "Fuente del código"},
@@ -516,3 +515,15 @@
     {"Take your preferences and shortcuts to another computer, or keep a copy.", "Lleva tus preferencias y atajos a otro equipo, o guarda una copia."},
     {"Word document (*.docx)", "Documento de Word (*.docx)"},
     {"Free software under the MIT license. <a href=\"%1\">Source code</a>", "Software libre con licencia MIT. <a href=\"%1\">Código fuente</a>"},
+
+    // Welcome screen (theme preview, default-app offer)
+    {"Tabs and windows remember every note, saved or not, even after a restart or a crash.", "Las pestañas y ventanas recuerdan cada nota, guardada o no, incluso después de reiniciar o de un cierre inesperado."},
+    {"Markdown formatting (headings, bold, lists, tables) appears while you type.", "El formato Markdown (títulos, negrita, listas, tablas) aparece mientras escribes."},
+    {"A version history keeps old text around, so nothing written is ever truly lost.", "Un historial de versiones conserva el texto anterior, así que nada de lo que escribes se pierde del todo."},
+    {"The command palette (Ctrl+Shift+P) reaches every action and setting by its name.", "La paleta de comandos (Ctrl+Mayús+P) llega a cualquier acción o ajuste por su nombre."},
+    {"Everything below can be changed later in Preferences. Hover over an option to see what it means.", "Todo lo de abajo se puede cambiar luego en Preferencias. Pasa el ratón sobre una opción para ver qué significa."},
+    {"Shown here right away, so you can see it before deciding. More themes and an accent colour are in Preferences ▸ Appearance.", "Se aplica aquí mismo, para que lo veas antes de decidir. Hay más temas y un color de acento en Preferencias ▸ Apariencia."},
+    {"Default app", "Aplicación predeterminada"},
+    {"Choose default apps…", "Elegir aplicaciones predeterminadas…"},
+    {"Make Inkling my default text editor", "Hacer de Inkling mi editor de texto predeterminado"},
+    {"Could not set this automatically. Open your file manager, right-click a text or Markdown file, and choose Inkling under “Open with”.", "No se pudo configurar automáticamente. Abre tu gestor de archivos, haz clic derecho sobre un archivo de texto o Markdown y elige Inkling en «Abrir con»."},

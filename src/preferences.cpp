@@ -154,7 +154,16 @@ PreferencesDialog::PreferencesDialog(QWidget *parent)
         m_nav->addItem(p.first);
         m_pages->addWidget(p.second);
     }
-    connect(m_nav, &QListWidget::currentRowChanged, m_pages, &QStackedWidget::setCurrentIndex);
+    connect(m_nav, &QListWidget::currentRowChanged, this, [this](int row) {
+        m_pages->setCurrentIndex(row);
+        // Some Linux graphics drivers do not fully invalidate the area of a
+        // QStackedWidget page that was hidden and is shown again, leaving a
+        // ghost of the previous page's controls behind until something else
+        // forces a repaint (moving the mouse over it, or minimizing and
+        // restoring the window). Asking for a full repaint right away avoids
+        // that overlap.
+        m_pages->currentWidget()->update();
+    });
     m_nav->setCurrentRow(0);
 
     auto *h = new QHBoxLayout(body());
