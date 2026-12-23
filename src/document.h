@@ -92,11 +92,22 @@ public:
         QDateTime mtime;
         qint64 size = -1;
         QString error;
+        // The text past what doc holds: adopt() appends it a slice at a
+        // time, so the start shows (and scrolls) at once.
+        QString rest;
+        qsizetype restPos = 0;
     };
     static Loaded readPlain(const QString &path, Eol fallback);
     void adopt(Loaded &loaded);
+    // Still appending the rest of a big file. Read-only meanwhile.
+    bool isFilling() const { return !m_rest.isEmpty(); }
+    int fillPercent() const;
+    // Appends what is left at once (before saving, printing, converting).
+    void finishFilling();
 
 Q_SIGNALS:
+    void filling(int percent);
+    void filled();
     void contentChanged();
     void modifiedChanged(bool modified);
     void titleChanged();
@@ -111,4 +122,10 @@ private:
     QString m_id;
     QTextDocument *m_doc = nullptr;
     int m_lastUndoSteps = -1;
+    QString m_rest;
+    qsizetype m_restPos = 0;
+    bool m_appending = false;
+    int m_lastPercent = -1;
+    class QTimer *m_fillTimer = nullptr;
+    void fillSome(qint64 budgetMs);
 };

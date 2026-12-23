@@ -11,6 +11,7 @@
 #include <QFileInfo>
 #include <QLocale>
 #include <QLabel>
+#include <QPlainTextEdit>
 #include <QPushButton>
 #include <QTextBlock>
 #include <QTimer>
@@ -176,13 +177,50 @@ void DocPage::createEditor()
     e->setZoom(m_doc->zoom);
     m_layout->addWidget(e->widget(), 1);
     restoreViewState();
+    if (m_doc->isFilling())
+        followFilling();
     Q_EMIT editorCreated(e);
+}
+
+void DocPage::followFilling()
+{
+    auto *edit = qobject_cast<QPlainTextEdit *>(m_editor->widget());
+    if (edit)
+        edit->setReadOnly(true);
+    const QString name = m_doc->fileName().toHtmlEscaped();
+    auto text = [name](int percent) {
+        return T("Loading “%1”: %2%. You can read and scroll already; editing starts when it is complete.").arg(name).arg(percent);
+    };
+    showBanner(text(m_doc->fillPercent()), {});
+    m_fillBanner = true;
+    connect(m_doc, &Document::filling, this, [this, text](int percent) {
+        if (m_fillBanner)
+            m_bannerText->setText(text(percent));
+    });
+    connect(m_doc, &Document::filled, this, [this, edit] {
+        if (edit && edit == (m_editor ? m_editor->widget() : nullptr))
+            edit->setReadOnly(false);
+        if (m_fillBanner)
+            hideBanner();
+        m_fillBanner = false;
+    });
 }
 
 void DocPage::restoreViewState()
 {
     QTextDocument *td = m_doc->text();
     const int max = td->characterCount() - 1;
+    if (m_doc->isFilling() && (m_doc->cursorPos > max || m_doc->scrollPos >= td->blockCount())) {
+        // Further down than what is there yet: once all of it is.
+        QPointer<DocPage> self(this);
+        auto *conn = new QMetaObject::Connection;
+        *conn = connect(m_doc, &Document::filled, this, [self, conn] {
+            QObject::disconnect(*conn);
+            delete conn;
+            if (self && self->m_editor)
+                self->restoreViewState();
+        });
+    }
     QTextCursor c(td);
     c.setPosition(qBound(0, m_doc->anchorPos, max));
     c.setPosition(qBound(0, m_doc->cursorPos, max), QTextCursor::KeepAnchor);
@@ -212,6 +250,7 @@ void DocPage::saveViewState()
 
 void DocPage::showBanner(const QString &text, const QList<Action> &actions)
 {
+    m_fillBanner = false;
     m_bannerText->setText(text);
     while (QLayoutItem *it = m_bannerButtons->takeAt(0)) {
         delete it->widget();

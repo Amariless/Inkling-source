@@ -222,7 +222,15 @@ private Q_SLOTS:
         QVERIFY(!w->currentEditor());
         QTRY_VERIFY_WITH_TIMEOUT(w->currentEditor(), 10000);
         QVERIFY(d->isLoaded());
+        // The start shows first, read-only, and the rest follows in slices.
+        if (d->isFilling()) {
+            QVERIFY(w->currentEditor()->isReadOnly());
+            QVERIFY(!d->text()->isUndoRedoEnabled());
+        }
+        QTRY_VERIFY_WITH_TIMEOUT(!d->isFilling(), 20000);
+        QVERIFY(!w->currentEditor()->isReadOnly());
         QVERIFY(!d->isModified());
+        QVERIFY(!d->text()->isUndoAvailable());
         QCOMPARE(d->mode, Document::Mode::Plain);
         QCOMPARE(d->eol, Document::Eol::CRLF);
         QCOMPARE(d->text()->blockCount(), 70001);
@@ -235,6 +243,20 @@ private Q_SLOTS:
         QVERIFY(w->closeTab(w->currentIndex()));
         QTest::qWait(300);
         QVERIFY(w->closeTab(w->tabCount() - 1));
+        // Saving while the rest is still coming saves all of it.
+        const QString third = dir + QStringLiteral("/grande3.log");
+        writeFile(third, data);
+        inkApp()->openFiles({third}, w);
+        QTRY_VERIFY_WITH_TIMEOUT(w->currentEditor(), 10000);
+        Document *d3 = w->currentDoc();
+        QVERIFY(d3->isFilling());
+        w->findChild<QAction *>(QStringLiteral("file.save"))->trigger();
+        QVERIFY(!d3->isFilling());
+        QCOMPARE(d3->text()->blockCount(), 70001);
+        QFile f3(third);
+        QVERIFY(f3.open(QIODevice::ReadOnly));
+        QCOMPARE(f3.readAll(), data);
+        QVERIFY(w->closeTab(w->currentIndex()));
     }
 
     void encodingRoundTrip()

@@ -38,10 +38,12 @@ private:
     void restoreViewState();
     void startBackgroundLoad();
     void showWaiting(const QString &text, const QList<Action> &actions);
+    void followFilling();
 
     QWidget *m_waiting = nullptr;   // "Opening…" or the very-large-file question
     bool m_hugeAccepted = false;
     bool m_backgroundTried = false;
+    bool m_fillBanner = false;
 
     QPointer<Document> m_doc;
     Editor *m_editor = nullptr;

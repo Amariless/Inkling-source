@@ -539,6 +539,27 @@ void MainWindow::buildClosedMenu()
 
 void MainWindow::onAction(const QString &id)
 {
+    // A big file still being appended is complete before anything that
+    // needs all of it (saving, printing, finding, converting, editing).
+    static const QStringList harmless = {
+        QStringLiteral("file.newTab"), QStringLiteral("file.newWindow"), QStringLiteral("file.open"),
+        QStringLiteral("file.reopenClosed"), QStringLiteral("file.reload"), QStringLiteral("file.rename"),
+        QStringLiteral("file.showInFolder"), QStringLiteral("file.copyPath"), QStringLiteral("file.closeTab"),
+        QStringLiteral("file.closeWindow"), QStringLiteral("file.quit"), QStringLiteral("edit.copy"),
+        QStringLiteral("edit.preferences"), QStringLiteral("view.palette")};
+    if (!harmless.contains(id) && !id.startsWith(u"view.") && !id.startsWith(u"tabs.") && !id.startsWith(u"help.")) {
+        QList<Document *> docs{currentDoc()};
+        if (id == u"file.saveAll")
+            for (MainWindow *w : inkApp()->windows())
+                docs += w->documents();
+        for (Document *doc : docs) {
+            if (doc && doc->isFilling()) {
+                QApplication::setOverrideCursor(Qt::WaitCursor);
+                doc->finishFilling();
+                QApplication::restoreOverrideCursor();
+            }
+        }
+    }
     Editor *e = currentEditor();
     Document *d = currentDoc();
     RichEditor *r = rich();
@@ -1102,13 +1123,15 @@ void MainWindow::connectCurrent()
         });
         m_conns << connect(e->hub(), &EditorHub::editLinkRequested, this, &MainWindow::editLink);
         m_conns << connect(e->hub(), &EditorHub::noteLinkActivated, this, &MainWindow::openNoteLink);
-        m_conns << connect(d, &Document::contentChanged, this, [this] {
+        auto refresh = [this] {
             scheduleCounts();
             if (m_outline->isVisible())
                 m_outlineTimer.start();
             if (m_find->isVisible())
                 m_searchTimer.start();
-        });
+        };
+        m_conns << connect(d, &Document::contentChanged, this, refresh);
+        m_conns << connect(d, &Document::filled, this, refresh);
     }
     if (m_find->isVisible())
         runSearch(false, 0);

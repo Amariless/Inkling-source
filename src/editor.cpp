@@ -690,7 +690,7 @@ void Editor::attachHighlighter()
     // Formatted notes always get one for their code blocks; plain text only
     // needs it for spelling.
     const bool spell = m_cfg.spellcheck && SpellChecker::compiledIn()
-        && document()->characterCount() < m_cfg.spellLimit;
+        && qMax<qint64>(document()->characterCount(), document()->property("fullLength").toLongLong()) < m_cfg.spellLimit;
     if (!isRich() && !spell) {
         delete m_hl;
         return;

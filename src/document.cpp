@@ -12,6 +12,8 @@
 #include <QStringEncoder>
 #include <QAbstractTextDocumentLayout>
 #include <QTextBlock>
+#include <QElapsedTimer>
+#include <QTimer>
 
 Document::Document(const QString &id, QObject *parent)
     : QObject(parent)
@@ -126,10 +128,22 @@ Document::Loaded Document::readPlain(const QString &path, Eol fallback)
         l.error = QStringLiteral("binary");
         return l;
     }
-    const QString text = textOf(raw, &l.enc, &l.bom, &l.eol, fallback);
+    QString text = textOf(raw, &l.enc, &l.bom, &l.eol, fallback);
     l.doc = new QTextDocument;
     prepare(l.doc, true);
-    l.doc->setPlainText(text);
+    // The first screens are built here; the rest is appended in slices on
+    // the GUI thread. Building it all first kept the window empty for
+    // seconds, and the layout Qt makes for a whole document at once costs
+    // more memory than one that grows.
+    constexpr qsizetype kHead = 256 * 1024;
+    const qsizetype cut = text.size() > kHead ? text.indexOf(u'\n', kHead) : -1;
+    if (cut < 0) {
+        l.doc->setPlainText(text);
+    } else {
+        l.doc->setPlainText(text.left(cut));
+        l.rest = std::move(text);
+        l.restPos = cut;
+    }
     return l;
 }
 
@@ -143,11 +157,72 @@ void Document::adopt(Loaded &l)
     eol = l.eol;
     d->setParent(this);
     d->documentLayout();
-    d->setUndoRedoEnabled(true);
     d->setModified(false);
     install(d);
     diskMtime = l.mtime;
     diskSize = l.size;
+    if (l.restPos > 0 && l.restPos < l.rest.size()) {
+        m_rest = std::move(l.rest);
+        m_restPos = l.restPos;
+        // So the editor sizes things (spelling) for the whole file.
+        d->setProperty("fullLength", qint64(m_rest.size()));
+        if (!m_fillTimer) {
+            m_fillTimer = new QTimer(this);
+            m_fillTimer->setInterval(0);
+            connect(m_fillTimer, &QTimer::timeout, this, [this] { fillSome(40); });
+        }
+        m_fillTimer->start();
+    } else {
+        d->setUndoRedoEnabled(true);
+    }
+}
+
+int Document::fillPercent() const
+{
+    return m_rest.isEmpty() ? 100 : int(m_restPos * 100 / m_rest.size());
+}
+
+void Document::finishFilling()
+{
+    if (isFilling())
+        fillSome(-1);
+}
+
+void Document::fillSome(qint64 budgetMs)
+{
+    if (!m_doc || m_rest.isEmpty())
+        return;
+    QElapsedTimer t;
+    t.start();
+    QTextCursor c(m_doc);
+    m_appending = true;
+    while (m_restPos < m_rest.size()) {
+        // Whole lines, about 128 K characters at a time; each slice starts
+        // with the line break that ends the text before it.
+        qsizetype end = budgetMs < 0 ? -1 : m_rest.indexOf(u'\n', qMin(m_rest.size(), m_restPos + 128 * 1024));
+        if (end < 0)
+            end = m_rest.size();
+        c.movePosition(QTextCursor::End);
+        c.insertText(QStringView(m_rest).mid(m_restPos, end - m_restPos).toString());
+        m_doc->setModified(false); // appending what is on disk is no change
+        m_restPos = end;
+        if (budgetMs >= 0 && t.elapsed() >= budgetMs)
+            break;
+    }
+    m_appending = false;
+    if (m_restPos < m_rest.size()) {
+        if (fillPercent() != m_lastPercent)
+            Q_EMIT filling(m_lastPercent = fillPercent());
+        return;
+    }
+    m_rest = QString();
+    m_restPos = 0;
+    m_fillTimer->stop();
+    m_doc->setProperty("fullLength", QVariant());
+    m_doc->setUndoRedoEnabled(true);
+    m_doc->setModified(false);
+    m_lastUndoSteps = m_doc->availableUndoSteps() + m_doc->availableRedoSteps() * 100000;
+    Q_EMIT filled();
 }
 
 void Document::install(QTextDocument *d)
@@ -158,7 +233,7 @@ void Document::install(QTextDocument *d)
     connect(d, &QTextDocument::contentsChange, this, [this](int, int removed, int added) {
         // Spell checking re-lays out text as (pos, n, n) without editing it.
         // Real edits change the length or touch the undo stack.
-        if (!m_doc)
+        if (!m_doc || m_appending)
             return;
         const int steps = m_doc->availableUndoSteps() + m_doc->availableRedoSteps() * 100000;
         if (removed == added && steps == m_lastUndoSteps)
@@ -169,10 +244,20 @@ void Document::install(QTextDocument *d)
             updateAutoTitle();
         Q_EMIT contentChanged();
     });
-    connect(d, &QTextDocument::modificationChanged, this, &Document::modifiedChanged);
+    connect(d, &QTextDocument::modificationChanged, this, [this](bool m) {
+        if (!m_appending)
+            Q_EMIT modifiedChanged(m);
+    });
     if (isUntitled())
         updateAutoTitle();
     if (old) {
+        // Replaced (reloaded, converted) before the rest was appended.
+        if (old != d && !m_rest.isEmpty()) {
+            m_rest = QString();
+            m_restPos = 0;
+            if (m_fillTimer)
+                m_fillTimer->stop();
+        }
         Q_EMIT documentReplaced(old);
         old->deleteLater();
     }
