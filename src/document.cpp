@@ -304,6 +304,11 @@ QString Document::contentText() const
         return {};
     if (mode == Mode::Rich)
         return md::save(m_doc);
+    // A big file still being appended: what is shown plus what is to come,
+    // so nothing that reads the text (saving, the session, history) ever
+    // gets it cut short.
+    if (isFilling())
+        return m_doc->toPlainText() + QStringView(m_rest).mid(m_restPos);
     return m_doc->toPlainText();
 }
 
@@ -499,6 +504,8 @@ bool Document::loadFile(const md::Style &st, QString *error, bool allowBinary)
 
 bool Document::saveToFile(const QString &target, QString *error)
 {
+    // Never a file cut short: whatever path leads here, all of it first.
+    finishFilling();
     QString text = contentText();
     if (eol == Eol::CRLF)
         text.replace(u'\n', QStringLiteral("\r\n"));

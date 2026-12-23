@@ -244,6 +244,30 @@ private Q_SLOTS:
         QVERIFY(w->closeTab(w->currentIndex()));
         QTest::qWait(300);
         QVERIFY(w->closeTab(w->tabCount() - 1));
+        // Straight to Document, without waiting for the rest and without
+        // going through the window's actions: still all of it, byte for byte.
+        {
+            const QString direct = dir + QStringLiteral("/grande-directo.log");
+            writeFile(direct, data);
+            QVERIFY(data.size() > 1024 * 1024);
+            inkApp()->openFiles({direct}, w);
+            QTRY_VERIFY_WITH_TIMEOUT(w->currentEditor(), 10000);
+            Document *dd = w->currentDoc();
+            QVERIFY(dd->isFilling());
+            QString expected = QString::fromUtf8(data);
+            expected.replace(QStringLiteral("\r\n"), QStringLiteral("\n"));
+            QVERIFY(dd->contentText() == expected);
+            QVERIFY(dd->isFilling()); // reading the text does not have to finish it
+            const QString copy = dir + QStringLiteral("/grande-copia.log");
+            QString err;
+            QVERIFY(dd->saveToFile(copy, &err));
+            QFile fc(copy);
+            QVERIFY(fc.open(QIODevice::ReadOnly));
+            QVERIFY(fc.readAll() == data);
+            QVERIFY(!dd->isFilling());
+            QCOMPARE(dd->text()->blockCount(), 70001);
+            QVERIFY(w->closeTab(w->currentIndex()));
+        }
         // Saving while the rest is still coming saves all of it.
         const QString third = dir + QStringLiteral("/grande3.log");
         writeFile(third, data);
