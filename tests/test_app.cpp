@@ -16,6 +16,7 @@
 #include "crashlog.h"
 #include "dialogs.h"
 #include "welcome.h"
+#include "desktopcolors.h"
 #include "i18n.h"
 
 #include <QComboBox>
@@ -1233,6 +1234,57 @@ private Q_SLOTS:
         cfg() = before;
         cfg().firstRunDone = true;
         inkApp()->applySettings();
+    }
+
+    void systemTheme()
+    {
+        // KDE's file gives the whole set.
+        const desktop::Colors kde = desktop::fromKdeGlobals(
+            "[Colors:View]\nBackgroundNormal=35,38,41\nForegroundNormal=252,252,252\nForegroundInactive=161,169,177\n"
+            "[Colors:Window]\nBackgroundNormal=32,35,38\n[General]\nAccentColor=61,174,233\n");
+        QCOMPARE(kde.source, QStringLiteral("KDE"));
+        QCOMPARE(kde.view, QColor(35, 38, 41));
+        QCOMPARE(kde.accent, QColor(61, 174, 233));
+        const Theme t = theme::fromDesktop(kde, theme::byId(QStringLiteral("light")), theme::byId(QStringLiteral("dark")), false);
+        QVERIFY(t.dark);
+        QCOMPARE(t.editor, QColor(35, 38, 41));
+        QCOMPARE(t.accent, QColor(61, 174, 233));
+        // GTK names, one referring to another.
+        const desktop::Colors gtk = desktop::fromGtkCss(
+            "@define-color accent_bg_color #3584e4;\n@define-color view_bg_color @base;\n@define-color base #fafafa;\n"
+            "@define-color view_fg_color rgba(0, 0, 0, 0.8);\n");
+        QCOMPARE(gtk.view, QColor(0xfa, 0xfa, 0xfa));
+        QCOMPARE(gtk.accent, QColor(0x35, 0x84, 0xe4));
+        // Text that would not read is made readable (4.5:1) on every background.
+        desktop::Colors poor;
+        poor.view = QColor(240, 240, 240);
+        poor.viewText = QColor(200, 200, 200);
+        poor.muted = QColor(220, 220, 220);
+        const Theme fixed = theme::fromDesktop(poor, theme::byId(QStringLiteral("light")), theme::byId(QStringLiteral("dark")), true);
+        QVERIFY(!fixed.dark);
+        for (const QColor &g : {fixed.editor, fixed.chrome, fixed.surface}) {
+            QVERIFY(theme::contrast(fixed.text, g) >= 4.5);
+            QVERIFY(theme::contrast(fixed.muted, g) >= 4.5);
+        }
+        // Chosen: it follows gtk.css as it changes, without polling.
+        const QByteArray desktopEnv = qgetenv("XDG_CURRENT_DESKTOP");
+        qputenv("XDG_CURRENT_DESKTOP", "GNOME");
+        const QString css = qEnvironmentVariable("XDG_CONFIG_HOME") + QStringLiteral("/gtk-3.0/gtk.css");
+        QDir().mkpath(QFileInfo(css).absolutePath());
+        writeFile(css, "@define-color theme_base_color #fdf6e3;\n@define-color theme_selected_bg_color #b58900;\n");
+        const Settings before = cfg();
+        cfg().theme = QStringLiteral("desktop");
+        inkApp()->applySettings();
+        QCOMPARE(theme::current().id, QStringLiteral("desktop"));
+        QCOMPARE(theme::current().editor, QColor(0xfd, 0xf6, 0xe3));
+        QCOMPARE(theme::current().accent, QColor(0xb5, 0x89, 0x00));
+        QTest::qWait(200);
+        writeFile(css, "@define-color theme_base_color #fdf6e3;\n@define-color theme_selected_bg_color #2aa198;\n");
+        QTRY_COMPARE_WITH_TIMEOUT(theme::current().accent, QColor(0x2a, 0xa1, 0x98), 5000);
+        QFile::remove(css);
+        cfg() = before;
+        inkApp()->applySettings();
+        qputenv("XDG_CURRENT_DESKTOP", desktopEnv);
     }
 
     void crashReports()

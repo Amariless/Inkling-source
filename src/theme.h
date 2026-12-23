@@ -8,6 +8,10 @@
 #include <QPalette>
 #include <QString>
 
+namespace desktop {
+struct Colors;
+}
+
 struct Theme {
     QString id;
     const char *name;   // translatable
@@ -48,6 +52,12 @@ QColor systemAccent();
 Theme resolve(const QString &id, const QString &light, const QString &dark, const QString &accent, bool systemDark,
               bool systemHighContrast = false);
 void apply(const Theme &t, int uiFontSize);
+// The "System" theme (id "desktop"): the desktop's colours, with what is
+// missing taken from the light or dark base, and every text colour moved
+// until it reads at 4.5:1 on each background. byId("desktop") returns the
+// one last given to setDesktop().
+Theme fromDesktop(const desktop::Colors &c, const Theme &lightBase, const Theme &darkBase, bool systemDark);
+void setDesktop(const Theme &t);
 QString css(const QColor &c);
 // WCAG contrast ratio between two colours (1 to 21).
 double contrast(const QColor &a, const QColor &b);

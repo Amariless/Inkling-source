@@ -124,7 +124,10 @@ QList<QPair<QString, QString>> themeItems(bool withSystem)
 {
     QList<QPair<QString, QString>> items;
     if (withSystem)
+    {
         items.append({QApplication::translate("Inkling", "Automatic (follow system)"), QStringLiteral("system")});
+        items.append({QApplication::translate("Inkling", "System colours"), QStringLiteral("desktop")});
+    }
     for (const Theme &t : theme::all())
         items.append({QApplication::translate("Inkling", t.name), t.id});
     return items;

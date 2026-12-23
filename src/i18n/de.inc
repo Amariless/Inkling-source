@@ -513,3 +513,6 @@
     {"Step %1 of %2", "Schritt %1 von %2"},
     {"Start writing now. This welcome is in the Help menu.", "Gleich losschreiben. Diese Begrüßung finden Sie im Menü Hilfe."},
     {"Every note is saved as you type, even the ones you never save as a file. Three short steps, and each choice applies right away.", "Jede Notiz wird beim Tippen gesichert, auch die, die Sie nie als Datei speichern. Drei kurze Schritte, und jede Wahl gilt sofort."},
+    {"Loading “%1”: %2%. You can read and scroll already; editing starts when it is complete.", "„%1“ wird geladen: %2 %. Sie können schon lesen und blättern; bearbeiten geht, sobald alles geladen ist."},
+    {"System colours", "Systemfarben"},
+    {"The colours of your desktop", "Die Farben Ihres Desktops"},

@@ -562,3 +562,6 @@
     {"Step %1 of %2", ""},
     {"Start writing now. This welcome is in the Help menu.", ""},
     {"Every note is saved as you type, even the ones you never save as a file. Three short steps, and each choice applies right away.", ""},
+    {"Loading “%1”: %2%. You can read and scroll already; editing starts when it is complete.", ""},
+    {"System colours", ""},
+    {"The colours of your desktop", ""},

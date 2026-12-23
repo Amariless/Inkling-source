@@ -21,6 +21,9 @@ class QLockFile;
 class QThread;
 class Updates;
 class Session;
+namespace desktop {
+class Watcher;
+}
 
 class App : public QApplication
 {
@@ -71,6 +74,11 @@ public:
     md::Style style() const;
     void applySettings();
     void applyTheme();
+    // Recomputes the System theme from the desktop's colours (its
+    // miniature in the theme pickers, and the theme itself when chosen).
+    void updateDesktopTheme();
+    // The desktop's colours or light/dark changed.
+    void desktopChanged();
     QString defaultEditorFamily() const;
     QString defaultMonoFamily() const;
     void showPreferences(QWidget *parent, int page = 0);
@@ -92,6 +100,9 @@ protected:
     bool eventFilter(QObject *o, QEvent *e) override;
 
 private:
+    desktop::Watcher *m_desktopWatch = nullptr;
+    bool m_desktopPending = false;
+    void desktopChangedNow();
     void registerDocument(Document *d);
     void restoreSession();
     QJsonObject layoutJson() const;

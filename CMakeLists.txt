@@ -19,6 +19,8 @@ find_package(Qt6 6.5 REQUIRED COMPONENTS Widgets Network PrintSupport)
 if(UNIX AND NOT APPLE)
     # recently-used.xbel
     find_package(Qt6 REQUIRED COMPONENTS Xml)
+    # The desktop portal's accent colour for the System theme (optional).
+    find_package(Qt6 QUIET COMPONENTS DBus)
 endif()
 
 # --- Hunspell (optional) ------------------------------------------------------
@@ -92,6 +94,7 @@ add_library(inkling_app STATIC
     src/updates.h src/updates.cpp
     src/platform.h src/platform.cpp
     src/crashlog.h src/crashlog.cpp
+    src/desktopcolors.h src/desktopcolors.cpp
 )
 target_link_libraries(inkling_app PUBLIC inkling_core Qt6::Widgets Qt6::Network Qt6::PrintSupport)
 target_compile_definitions(inkling_app PUBLIC INKLING_VERSION="${PROJECT_VERSION}")
@@ -99,6 +102,10 @@ if(WIN32)
     target_link_libraries(inkling_app PUBLIC dwmapi user32 shell32 ole32 uuid propsys shlwapi)
 elseif(UNIX AND NOT APPLE)
     target_link_libraries(inkling_app PUBLIC Qt6::Xml)
+    if(TARGET Qt6::DBus)
+        target_link_libraries(inkling_app PUBLIC Qt6::DBus)
+        target_compile_definitions(inkling_app PUBLIC INKLING_DBUS)
+    endif()
 endif()
 
 set(APP_SOURCES src/main.cpp resources/inkling.qrc)

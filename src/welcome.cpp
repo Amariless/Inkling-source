@@ -91,6 +91,8 @@ public:
         setFocusPolicy(Qt::StrongFocus);
         if (id == u"system")
             setToolTip(T("Light or dark, following the desktop"));
+        else if (id == u"desktop")
+            setToolTip(T("The colours of your desktop"));
     }
     QString id() const { return m_id; }
     // Room for a name on two lines, so two similar names never end in the
@@ -462,7 +464,8 @@ void WelcomePage::build()
         auto *grid = new QGridLayout;
         grid->setHorizontalSpacing(4);
         grid->setVerticalSpacing(4);
-        QList<QPair<QString, QString>> ids = {{QStringLiteral("system"), T("Automatic")}};
+        inkApp()->updateDesktopTheme();
+        QList<QPair<QString, QString>> ids = {{QStringLiteral("system"), T("Automatic")}, {QStringLiteral("desktop"), T("System")}};
         for (const Theme &t : theme::all())
             ids.append({t.id, T(t.name)});
         // As many in a row as the window has room for, rows as even as they can be.

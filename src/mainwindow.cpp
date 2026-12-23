@@ -487,6 +487,7 @@ void MainWindow::buildMenus()
         });
     };
     addTheme(QStringLiteral("system"), tr("Automatic (follow system)"));
+    addTheme(QStringLiteral("desktop"), tr("System colours"));
     m_themeMenu->addSeparator();
     for (const Theme &t : theme::all())
         addTheme(t.id, tr(t.name));
@@ -2333,6 +2334,9 @@ void MainWindow::changeEvent(QEvent *e)
     } else if (e->type() == QEvent::ActivationChange && isActiveWindow()) {
         inkApp()->windowActivated(this);
         inkApp()->checkExternalChanges(this);
+    } else if (e->type() == QEvent::ThemeChange && cfg().theme == u"desktop") {
+        // The platform's colours changed (the Windows accent, a GTK theme).
+        inkApp()->desktopChanged();
     }
     QWidget::changeEvent(e);
 }

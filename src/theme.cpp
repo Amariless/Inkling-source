@@ -1,4 +1,5 @@
 #include "theme.h"
+#include "desktopcolors.h"
 
 #include <QApplication>
 #include <QFont>
@@ -11,6 +12,7 @@ namespace theme {
 
 namespace {
 Theme g_current;
+Theme g_desktop;
 }
 
 QColor mix(const QColor &a, const QColor &b, qreal t)
@@ -80,6 +82,14 @@ const QList<Theme> &all()
 
 const Theme &byId(const QString &id)
 {
+    if (id == u"desktop") {
+        if (g_desktop.id.isEmpty()) {
+            g_desktop = all().first();
+            g_desktop.id = QStringLiteral("desktop");
+            g_desktop.name = QT_TRANSLATE_NOOP("Inkling", "System");
+        }
+        return g_desktop;
+    }
     for (const Theme &t : all())
         if (t.id == id)
             return t;
@@ -119,6 +129,55 @@ Theme resolve(const QString &id, const QString &light, const QString &dark, cons
     if (!accent.isEmpty() && a.isValid() && !t.id.startsWith(u"contrast"))
         t.accent = a;
     return t;
+}
+
+Theme fromDesktop(const desktop::Colors &c, const Theme &lightBase, const Theme &darkBase, bool systemDark)
+{
+    const QColor ground = c.view.isValid() ? c.view : c.window;
+    const bool dark = ground.isValid() ? ground.lightnessF() < 0.5 : systemDark;
+    Theme t = dark ? darkBase : lightBase;
+    t.id = QStringLiteral("desktop");
+    t.name = QT_TRANSLATE_NOOP("Inkling", "System");
+    t.dark = dark;
+    // Colours of the other lightness would leave a light window with dark
+    // menus (or the reverse): only the ones that match are taken.
+    auto fits = [dark](const QColor &x) { return x.isValid() && (x.lightnessF() < 0.5) == dark; };
+    if (fits(c.view))
+        t.editor = c.view;
+    if (fits(c.window))
+        t.chrome = c.window;
+    else if (fits(c.view))
+        t.chrome = mix(t.editor, QColor(Qt::black), dark ? 0.25 : 0.05);
+    if (fits(c.button))
+        t.surface = c.button;
+    else if (fits(c.view))
+        t.surface = mix(t.editor, t.chrome, 0.5);
+    const QColor ink = c.viewText.isValid() ? c.viewText : c.windowText;
+    if (ink.isValid() && (ink.lightnessF() < 0.5) != dark)
+        t.text = ink;
+    t.muted = c.muted.isValid() && (c.muted.lightnessF() < 0.5) != dark ? c.muted : mix(t.text, t.editor, 0.4);
+    t.border = mix(t.chrome, t.text, dark ? 0.16 : 0.12);
+    if (c.accent.isValid())
+        t.accent = QColor(c.accent.rgb());
+    // Readable everywhere it is drawn: on the text area, the bars and menus.
+    const QColor grounds[] = {t.editor, t.chrome, t.surface};
+    auto worst = [&](const QColor &ink) {
+        QColor w = grounds[0];
+        for (const QColor &g : grounds)
+            if (contrast(ink, g) < contrast(ink, w))
+                w = g;
+        return w;
+    };
+    for (int i = 0; i < 3; ++i) {
+        t.text = readable(t.text, worst(t.text), 4.5);
+        t.muted = readable(t.muted, worst(t.muted), 4.5);
+    }
+    return t;
+}
+
+void setDesktop(const Theme &t)
+{
+    g_desktop = t;
 }
 
 void apply(const Theme &t, int uiFontSize)

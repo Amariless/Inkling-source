@@ -33,6 +33,7 @@
 #include <QLockFile>
 #include <QThread>
 #include "dialogs.h"
+#include "desktopcolors.h"
 #include "framedialog.h"
 #include <QMouseEvent>
 #include <QSessionManager>
@@ -191,7 +192,7 @@ bool App::start(const QStringList &files, bool newWindowRequested, bool restorin
     setWindowIcon(icons::appIcon());
     applyTheme();
     connect(styleHints(), &QStyleHints::colorSchemeChanged, this, [this] {
-        if (cfg().theme == u"system")
+        if (cfg().theme == u"system" || cfg().theme == u"desktop")
             applyTheme();
     });
 #if QT_VERSION >= QT_VERSION_CHECK(6, 10, 0)
@@ -1073,9 +1074,43 @@ EditorConfig App::editorConfig() const
     return c;
 }
 
+void App::updateDesktopTheme()
+{
+    if (!m_desktopWatch) {
+        m_desktopWatch = new desktop::Watcher(this);
+        connect(m_desktopWatch, &desktop::Watcher::changed, this, &App::desktopChanged);
+    }
+    const bool dark = styleHints()->colorScheme() == Qt::ColorScheme::Dark;
+    theme::setDesktop(theme::fromDesktop(desktop::read(), theme::byId(cfg().themeLight), theme::byId(cfg().themeDark), dark));
+}
+
+void App::desktopChanged()
+{
+    // Every window hears about it: one update for all of them.
+    if (m_desktopPending)
+        return;
+    m_desktopPending = true;
+    QTimer::singleShot(50, this, [this] {
+        m_desktopPending = false;
+        desktopChangedNow();
+    });
+}
+
+void App::desktopChangedNow()
+{
+    updateDesktopTheme();
+    if (cfg().theme == u"desktop")
+        applyTheme();
+    else
+        for (MainWindow *w : std::as_const(m_windows))
+            w->update();
+}
+
 void App::applyTheme()
 {
     const bool dark = styleHints()->colorScheme() == Qt::ColorScheme::Dark;
+    if (cfg().theme == u"desktop")
+        updateDesktopTheme();
     theme::apply(theme::resolve(cfg().theme, cfg().themeLight, cfg().themeDark, cfg().accent, dark, platform::highContrast()),
                  cfg().uiFontSize);
     icons::clearCache();

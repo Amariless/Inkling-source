@@ -513,3 +513,6 @@
     {"Step %1 of %2", "Passo %1 di %2"},
     {"Start writing now. This welcome is in the Help menu.", "Inizia subito a scrivere. Questo benvenuto è nel menu Aiuto."},
     {"Every note is saved as you type, even the ones you never save as a file. Three short steps, and each choice applies right away.", "Ogni nota viene salvata mentre scrivi, anche quelle che non salvi mai come file. Tre brevi passi, e ogni scelta si applica subito."},
+    {"Loading “%1”: %2%. You can read and scroll already; editing starts when it is complete.", "Caricamento di «%1»: %2%. Puoi già leggere e scorrere; potrai modificare quando avrà finito."},
+    {"System colours", "Colori di sistema"},
+    {"The colours of your desktop", "I colori del tuo desktop"},
