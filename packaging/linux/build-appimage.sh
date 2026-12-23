@@ -58,5 +58,27 @@ done
     --desktop-file "$ROOT/packaging/linux/inkling.desktop" \
     --icon-file "$ROOT/resources/icons/inkling-256.png" --icon-filename inkling \
     "${SSL[@]}" \
-    --plugin qt --output appimage
+    --plugin qt
+
+# Packed with the static type2 runtime, which carries its own FUSE code:
+# systems without libfuse2 (Fedora 45, Ubuntu 26.04 and later) open it too.
+# Fixed versions, checked against their published SHA-256.
+RUNTIME_TAG=20251108
+APPIMAGETOOL_TAG=1.9.1
+case "$ARCH" in
+    x86_64)  RUNTIME_SHA=2fca8b443c92510f1483a883f60061ad09b46b978b2631c807cd873a47ec260d
+             TOOL_SHA=ed4ce84f0d9caff66f50bcca6ff6f35aae54ce8135408b3fa33abfc3cb384eb0 ;;
+    aarch64) RUNTIME_SHA=00cbdfcf917cc6c0ff6d3347d59e0ca1f7f45a6df1a428a0d6d8a78664d87444
+             TOOL_SHA=f0837e7448a0c1e4e650a93bb3e85802546e60654ef287576f46c71c126a9158 ;;
+esac
+fetch "runtime-$ARCH-$RUNTIME_TAG" "https://github.com/AppImage/type2-runtime/releases/download/$RUNTIME_TAG/runtime-$ARCH"
+fetch "appimagetool-$ARCH-$APPIMAGETOOL_TAG.AppImage" \
+    "https://github.com/AppImage/appimagetool/releases/download/$APPIMAGETOOL_TAG/appimagetool-$ARCH.AppImage"
+echo "$RUNTIME_SHA  runtime-$ARCH-$RUNTIME_TAG
+$TOOL_SHA  appimagetool-$ARCH-$APPIMAGETOOL_TAG.AppImage" | sha256sum -c -
+printf '\0\0\0' | dd of="appimagetool-$ARCH-$APPIMAGETOOL_TAG.AppImage" bs=1 seek=8 count=3 conv=notrunc status=none
+OUT="${LDAI_OUTPUT:-Inkling-$ARCH.AppImage}"
+TOOL_ARGS=(--runtime-file "runtime-$ARCH-$RUNTIME_TAG")
+if [ -n "${LDAI_UPDATE_INFORMATION:-}" ]; then TOOL_ARGS+=(-u "$LDAI_UPDATE_INFORMATION"); fi
+ARCH="$ARCH" "./appimagetool-$ARCH-$APPIMAGETOOL_TAG.AppImage" "${TOOL_ARGS[@]}" AppDir "$OUT"
 echo "AppImage ready in $WORK"
