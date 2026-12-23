@@ -1,18 +1,19 @@
 name: Release
 
 # Builds Inkling for Linux (AppImage, .deb, .rpm, Flatpak) and Windows (installer + portable zip)
-# and publishes them as a release of the repository this runs in, with the
-# workflow's own token (no token for another repository). Runs when a v* tag
-# is pushed:
+# and leaves them, with SHA256SUMS.txt and the notes, in a DRAFT release of
+# the repository this runs in, using the workflow's own token (no token for
+# another repository). Runs when a v* tag is pushed:
 #   git tag -a v1.4.0 -m "Notes for this version" && git push origin v1.4.0
 # The tag message becomes the release notes. It can also be run by hand from
 # the Actions tab (that only builds, it publishes nothing).
 #
-# Each build is attached to a draft release of the tag (release files do not
-# use the Actions artifact quota); the publish job adds SHA256SUMS.txt and
-# the notes, then makes the draft public. To publish by hand instead:
-#   gh release download vX -D out && (cd out && sha256sum * > SHA256SUMS.txt)
-#   gh release upload vX out/SHA256SUMS.txt && gh release edit vX --draft=false
+# Downloads and installed copies look in Amariless/Inkling, so the draft is
+# copied there by hand and then deleted here (one place with downloads):
+#   gh release download vX --repo Amariless/Inkling-source -D out
+#   gh release view vX --repo Amariless/Inkling-source --json body -q .body > notes.md
+#   gh release create vX out/* --repo Amariless/Inkling --title "Inkling X" --notes-file notes.md
+#   gh release delete vX --repo Amariless/Inkling-source --yes
 
 on:
   push:
@@ -272,7 +273,11 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - image: debian:trixie
+          # The oldest release each package is for: the .deb from Ubuntu
+          # 24.04 (Qt 6.4) also serves Linux Mint 22 and Debian 13; the .rpm
+          # from the oldest Fedora still supported (44 until 2027-06) also
+          # serves later Fedoras and openSUSE Tumbleweed.
+          - image: ubuntu:24.04
             kind: deb
           - image: fedora:44
             kind: rpm
@@ -363,7 +368,7 @@ jobs:
         with:
           fetch-depth: 0
 
-      - name: Checksums, notes, and out of draft
+      - name: Checksums and notes (the release stays a draft)
         env:
           GH_TOKEN: ${{ github.token }}
           TAG: ${{ github.ref_name }}
@@ -373,4 +378,4 @@ jobs:
           (cd out && rm -f SHA256SUMS.txt && sha256sum * > SHA256SUMS.txt)
           gh release upload "$TAG" out/SHA256SUMS.txt --repo "$GITHUB_REPOSITORY" --clobber
           git tag -l --format='%(contents)' "$TAG" > notes.md
-          gh release edit "$TAG" --repo "$GITHUB_REPOSITORY" --title "Inkling ${TAG#v}" --notes-file notes.md --draft=false --latest
+          gh release edit "$TAG" --repo "$GITHUB_REPOSITORY" --title "Inkling ${TAG#v}" --notes-file notes.md
