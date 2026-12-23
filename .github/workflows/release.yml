@@ -109,24 +109,20 @@ jobs:
           retention-days: 3
           path: out/*
 
-  # ARM64 AppImage (Raspberry Pi 4/5, ARM laptops and servers). GitHub's ARM
-  # machines are only free for public repositories, so this one runs under
-  # emulation: slow, and allowed to fail without holding back the release.
+  # ARM64 AppImage (Raspberry Pi 4/5, ARM laptops and servers), on GitHub's own
+  # ARM machines. Allowed to fail without holding back the release.
   linux-arm64:
     needs: draft
-    runs-on: ubuntu-24.04
+    runs-on: ubuntu-24.04-arm
     continue-on-error: true
-    timeout-minutes: 150
+    timeout-minutes: 60
     steps:
       - uses: actions/checkout@v4
-      - uses: docker/setup-qemu-action@v3
-        with:
-          platforms: arm64
       - name: Qt for ARM64
         run: |
           pip install --quiet "aqtinstall @ $AQT_SOURCE"
           aqt install-qt linux_arm64 desktop "$QT_VERSION" linux_gcc_arm64 -O "$PWD/qt" -m qtwaylandcompositor qtimageformats
-      - name: AppImage (emulated ARM64 Ubuntu 24.04, whose glibc Qt's ARM64 build needs)
+      - name: AppImage (inside Ubuntu 24.04, whose glibc Qt's ARM64 build needs)
         run: |
           VERSION=$(grep -oP 'project\(Inkling VERSION \K[0-9.]+' CMakeLists.txt)
           QT="/src/qt/$QT_VERSION/gcc_arm64"
