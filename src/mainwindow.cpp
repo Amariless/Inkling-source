@@ -1,4 +1,5 @@
 #include "mainwindow.h"
+#include "welcome.h"
 #include "actions.h"
 #include "app.h"
 #include "commandpalette.h"
@@ -717,7 +718,7 @@ void MainWindow::onAction(const QString &id)
     else if (id == u"help.shortcuts") inkApp()->showPreferences(this, 5);
     else if (id == u"help.updates") inkApp()->updates()->checkNow(this);
     else if (id == u"help.about") dialogs::about(this);
-    else if (id == u"help.welcome") dialogs::firstRun(this);
+    else if (id == u"help.welcome") showWelcome();
 }
 
 // --- tabs and documents ---------------------------------------------------------
@@ -1271,19 +1272,54 @@ void MainWindow::updateStatusFile()
     act("tabs.pin")->setChecked(d && d->pinned);
 }
 
+WelcomePage *MainWindow::welcome() const
+{
+    return m_welcome;
+}
+
+void MainWindow::showWelcome()
+{
+    if (m_welcome) {
+        m_welcome->go(0);
+        return;
+    }
+    m_welcome = new WelcomePage(this);
+    static_cast<QVBoxLayout *>(layout())->insertWidget(layout()->indexOf(m_body), m_welcome, 1);
+    auto done = [this] {
+        if (!m_welcome)
+            return;
+        m_welcome->deleteLater();
+        m_welcome = nullptr;
+        updateChrome();
+        if (Editor *e = currentEditor())
+            e->widget()->setFocus();
+    };
+    connect(m_welcome, &WelcomePage::finished, this, done);
+    // A file opened meanwhile (from the file manager, a drop, the menu) ends
+    // it: what was asked for is shown at once.
+    connect(m_tabs, &QTabBar::currentChanged, m_welcome, [this] {
+        if (m_welcome)
+            m_welcome->finish();
+    });
+    updateChrome();
+    m_welcome->show();
+}
+
 void MainWindow::updateChrome()
 {
     Editor *e = currentEditor();
     const bool richDoc = e && e->isRich();
-    m_format->setVisible(cfg().showFormatBar && richDoc && !m_focusMode);
-    m_status->setVisible(cfg().showStatusBar && !m_focusMode);
+    const bool welcome = m_welcome;
+    m_format->setVisible(cfg().showFormatBar && richDoc && !m_focusMode && !welcome);
+    m_status->setVisible(cfg().showStatusBar && !m_focusMode && !welcome);
+    m_body->setVisible(!welcome);
     const bool outline = cfg().showOutline && richDoc && !m_focusMode;
     if (outline != m_outline->isVisible()) {
         m_outline->setVisible(outline);
         if (outline)
             m_outline->rebuild(e->document());
     }
-    m_header->setTabsVisible(!m_focusMode);
+    m_header->setTabsVisible(!m_focusMode && !welcome);
     for (auto it = m_act.cbegin(); it != m_act.cend(); ++it)
         if (it.key().startsWith(u"format.") && it.key() != u"format.richMode")
             it.value()->setEnabled(richDoc);
@@ -2110,6 +2146,10 @@ void MainWindow::setOnTop(bool on)
 
 void MainWindow::escape()
 {
+    if (m_welcome && !m_palette->isVisible()) {
+        m_welcome->finish();
+        return;
+    }
     if (m_palette->isVisible())
         m_palette->hide();
     else if (m_find->isVisible()) {

@@ -21,6 +21,7 @@ class QStackedWidget;
 class RichEditor;
 class StatusBar;
 class TabBar;
+class WelcomePage;
 
 class MainWindow : public QWidget
 {
@@ -54,6 +55,9 @@ public:
     bool closeTab(int index);
     bool saveDocument(Document *d, bool saveAs);
     bool currentIsPristine() const;
+    // The first-run welcome, in place of the editor until it is finished.
+    void showWelcome();
+    WelcomePage *welcome() const;
     void saveViewStates();
     void applySettings();
     // Puts every text in the window in the current language.
@@ -151,6 +155,7 @@ private:
     QPointer<DocPage> m_connectedPage;
     QList<QMetaObject::Connection> m_conns;
     bool m_focusMode = false;
+    QPointer<WelcomePage> m_welcome;
     bool m_wasMaximized = false;
     bool m_frameReady = false;
     bool m_updatingFormat = false;

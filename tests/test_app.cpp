@@ -16,6 +16,11 @@
 #include "crashlog.h"
 #include "dialogs.h"
 #include "welcome.h"
+#include "i18n.h"
+
+#include <QComboBox>
+#include <QPushButton>
+#include <QSplitter>
 #include <QScrollArea>
 #include <QTimer>
 #include <QScopeGuard>
@@ -1140,47 +1145,69 @@ private Q_SLOTS:
     {
         const Settings before = cfg();
         cfg().theme = QStringLiteral("light");
+        cfg().language = QStringLiteral("en");
+        cfg().firstRunDone = false;
         inkApp()->applySettings();
-        QTimer::singleShot(0, this, [this, before] {
-            auto *d = qobject_cast<WelcomeDialog *>(QApplication::activeModalWidget());
-            QVERIFY(d);
-            const auto close = qScopeGuard([d] { d->reject(); }); // never left open by a failed check
-            d->activateWindow();
-            QVERIFY(QTest::qWaitForWindowActive(d));
-            // It fits a 1366x768 screen (less a panel) without scrolling.
-            QVERIFY2(d->width() <= 1366 && d->height() <= 728, qPrintable(QStringLiteral("%1x%2").arg(d->width()).arg(d->height())));
-            auto *scroll = d->findChild<QScrollArea *>();
-            QVERIFY(scroll);
-            QVERIFY(scroll->widget()->minimumSizeHint().height() <= scroll->viewport()->height());
-            // Themes are buttons: clicking (or Space on) one applies it at once.
-            QAbstractButton *dark = nullptr;
-            QAbstractButton *plain = nullptr;
-            for (QAbstractButton *b : d->findChildren<QAbstractButton *>()) {
-                if (b->text() == QStringLiteral("Dark"))
-                    dark = b;
-                if (b->text() == QStringLiteral("Plain text"))
-                    plain = b;
-            }
-            QVERIFY(dark && plain);
-            dark->setFocus();
-            QTest::keyClick(dark, Qt::Key_Space);
-            QCOMPARE(cfg().theme, QStringLiteral("dark"));
-            QCOMPARE(theme::current().id, QStringLiteral("dark"));
-            // Arrow keys move along the themes and pick them, like radio buttons.
-            QTest::keyClick(dark, Qt::Key_Right);
-            QCOMPARE(cfg().theme, QStringLiteral("paper"));
-            QTest::keyClick(QApplication::focusWidget(), Qt::Key_Left);
-            QCOMPARE(cfg().theme, QStringLiteral("dark"));
-            QTest::keyClick(plain, Qt::Key_Space);
-            QCOMPARE(cfg().defaultMode, QStringLiteral("plain"));
-            // Escape skips it, keeping what was chosen.
-            QTest::keyClick(d, Qt::Key_Escape);
-            QVERIFY(!d->isVisible());
-            Q_UNUSED(before);
-        });
-        dialogs::firstRun(win());
+        MainWindow *w = win();
+        w->activateWindow();
+        QVERIFY(QTest::qWaitForWindowActive(w));
+        w->showWelcome();
+        WelcomePage *page = w->welcome();
+        QVERIFY(page);
+        const auto cleanup = qScopeGuard([page] { if (page) page->finish(); }); // never left open by a failed check
+        QTRY_VERIFY(page->isVisible());
+        // In the window, in place of the editor; the title bar stays.
+        QVERIFY(!w->findChild<QSplitter *>()->isVisible());
+        QCOMPARE(page->window(), static_cast<QWidget *>(w));
+        // Step 1: the automatic language says which language it is.
+        auto *lang = page->findChild<QComboBox *>(QStringLiteral("WelcomeLanguage"));
+        QVERIFY(lang);
+        QVERIFY(lang->itemText(0).endsWith(QStringLiteral(" (%1)").arg(i18n::automaticName())));
+        QCOMPARE(lang->currentData().toString(), cfg().language);
+        auto next = [page] { return page->findChild<QPushButton *>(QStringLiteral("WelcomeNext")); };
+        QVERIFY(!page->findChild<QPushButton *>(QStringLiteral("WelcomeBack")));
+        next()->click();
+        QCOMPARE(page->step(), 1);
+        // Step 2: themes are buttons; clicking (or Space on) one applies it at once.
+        QAbstractButton *dark = nullptr;
+        for (QAbstractButton *b : page->findChildren<QAbstractButton *>())
+            if (b->text() == QStringLiteral("Dark"))
+                dark = b;
+        QVERIFY(dark);
+        dark->setFocus();
+        QTest::keyClick(dark, Qt::Key_Space);
+        QCOMPARE(cfg().theme, QStringLiteral("dark"));
+        QCOMPARE(theme::current().id, QStringLiteral("dark"));
+        // Arrow keys move along the themes and pick them, like radio buttons.
+        QTest::keyClick(dark, Qt::Key_Right);
+        QCOMPARE(cfg().theme, QStringLiteral("paper"));
+        QTest::keyClick(QApplication::focusWidget(), Qt::Key_Left);
+        QCOMPARE(cfg().theme, QStringLiteral("dark"));
+        // Back and forward keep the step's choices.
+        page->findChild<QPushButton *>(QStringLiteral("WelcomeBack"))->click();
+        QCOMPARE(page->step(), 0);
+        next()->click();
+        next()->click();
+        QCOMPARE(page->step(), 2);
+        QAbstractButton *plain = nullptr;
+        for (QAbstractButton *b : page->findChildren<QAbstractButton *>())
+            if (b->text() == QStringLiteral("Plain text"))
+                plain = b;
+        QVERIFY(plain);
+        QTest::keyClick(plain, Qt::Key_Space);
+        QCOMPARE(cfg().defaultMode, QStringLiteral("plain"));
+        QCOMPARE(next()->text(), QStringLiteral("Start writing"));
+        // Escape skips it, keeping what was chosen, and the editor comes back.
+        QTest::keyClick(QApplication::focusWidget(), Qt::Key_Escape);
+        QTRY_VERIFY(!w->welcome());
         QVERIFY(cfg().firstRunDone);
         QCOMPARE(cfg().theme, QStringLiteral("dark"));
+        QVERIFY(w->findChild<QSplitter *>()->isVisible());
+        // Opening a file while it shows ends it.
+        w->showWelcome();
+        QVERIFY(w->welcome());
+        w->newTab();
+        QTRY_VERIFY(!w->welcome());
         cfg() = before;
         cfg().firstRunDone = true;
         inkApp()->applySettings();

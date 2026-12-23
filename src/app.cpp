@@ -261,7 +261,10 @@ bool App::start(const QStringList &files, bool newWindowRequested, bool restorin
     // Not over a file the user asked to open: the welcome waits for a start
     // without one (and it is always in the Help menu).
     if (!cfg().firstRunDone && files.isEmpty() && qEnvironmentVariableIsEmpty("INKLING_SKIP_WELCOME"))
-        QTimer::singleShot(0, this, [this] { dialogs::firstRun(lastActiveWindow()); });
+        QTimer::singleShot(0, this, [this] {
+            if (MainWindow *w = lastActiveWindow())
+                w->showWelcome();
+        });
 
     if (!crashlog::fresh().isEmpty()) {
         crashlog::acknowledge();

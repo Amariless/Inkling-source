@@ -21,6 +21,8 @@
 #include <QPushButton>
 #include <QScreen>
 #include <QScrollArea>
+#include <QShortcut>
+#include <QStyle>
 #include <QTimer>
 #include <QToolButton>
 
@@ -257,34 +259,98 @@ private:
 
 const double kSizes[] = {10.0, 11.5, 13.0, 15.0};
 
+// The row of segments at the top: one per step, filled up to the current one.
+class Progress : public QWidget
+{
+public:
+    Progress(int steps, QWidget *parent)
+        : QWidget(parent)
+        , m_steps(steps)
+    {
+        setFixedHeight(4);
+        setMinimumWidth(steps * 28);
+    }
+    void setStep(int s)
+    {
+        m_step = s;
+        update();
+    }
+
+protected:
+    void paintEvent(QPaintEvent *) override
+    {
+        QPainter p(this);
+        p.setRenderHint(QPainter::Antialiasing);
+        p.setPen(Qt::NoPen);
+        const Theme &t = theme::current();
+        const qreal gap = 6, w = (width() - gap * (m_steps - 1)) / m_steps;
+        for (int i = 0; i < m_steps; ++i) {
+            p.setBrush(i <= m_step ? t.accent : t.border);
+            p.drawRoundedRect(QRectF(i * (w + gap), 0, w, height()), 2, 2);
+        }
+    }
+
+private:
+    int m_steps;
+    int m_step = 0;
+};
+
+
 } // namespace
 
-WelcomeDialog::WelcomeDialog(QWidget *parent)
-    : FramedDialog(parent, true)
+WelcomePage::WelcomePage(QWidget *parent)
+    : QWidget(parent)
 {
-    auto *outer = new QVBoxLayout(body());
+    setObjectName(QStringLiteral("WelcomePage"));
+    auto *outer = new QVBoxLayout(this);
     outer->setContentsMargins(0, 0, 0, 0);
-    m_scroll = new QScrollArea(body());
+    outer->setSpacing(0);
+    m_scroll = new QScrollArea(this);
     m_scroll->setWidgetResizable(true);
     m_scroll->setFrameShape(QFrame::NoFrame);
     m_scroll->setHorizontalScrollBarPolicy(Qt::ScrollBarAlwaysOff);
     m_scroll->viewport()->setAutoFillBackground(false);
     outer->addWidget(m_scroll);
+    // Alt+Left goes back; Enter is the default button; Escape (handled by
+    // the window, which owns that key) skips.
+    auto *back = new QShortcut(QKeySequence(Qt::ALT | Qt::Key_Left), this);
+    back->setContext(Qt::WidgetWithChildrenShortcut);
+    connect(back, &QShortcut::activated, this, [this] { go(m_step - 1); });
     build();
-
-    // As big as the content, as long as the screen has room; past that the
-    // content scrolls (big interface scaling on a small screen).
-    const QWidget *content = m_scroll->widget();
-    QSize want = content->sizeHint() + QSize(2, 2 + 34);
-    QRect avail(0, 0, 1366, 728);
-    if (const QScreen *s = parent ? parent->screen() : QGuiApplication::primaryScreen())
-        avail = s->availableGeometry();
-    resize(qMin(want.width(), avail.width() - 16), qMin(want.height(), avail.height() - 16));
 }
 
-void WelcomeDialog::changeEvent(QEvent *e)
+WelcomePage::~WelcomePage()
 {
-    FramedDialog::changeEvent(e);
+    // Closing the window halfway counts as seen: it is not shown again.
+    cfg().firstRunDone = true;
+}
+
+void WelcomePage::finish()
+{
+    if (m_done)
+        return;
+    m_done = true;
+    cfg().firstRunDone = true;
+    inkApp()->applySettings();
+    Q_EMIT finished();
+}
+
+void WelcomePage::go(int step)
+{
+    if (step < 0 || step >= kSteps || step == m_step)
+        return;
+    m_step = step;
+    build();
+}
+
+void WelcomePage::paintEvent(QPaintEvent *)
+{
+    QPainter(this).fillRect(rect(), theme::current().editor);
+}
+
+void WelcomePage::changeEvent(QEvent *e)
+{
+    QWidget::changeEvent(e);
     if (e->type() == QEvent::LanguageChange && !m_rebuildQueued) {
         // Rebuilt in the new language. Deferred: the change comes from one
         // of the controls about to be replaced.
@@ -298,203 +364,247 @@ void WelcomeDialog::changeEvent(QEvent *e)
     }
 }
 
-void WelcomeDialog::build()
+void WelcomePage::build()
 {
-    setWindowTitle(T("Welcome to Inkling"));
     delete m_scroll->takeWidget();
     auto *content = new QWidget;
     content->setAutoFillBackground(false);
-    auto *v = new QVBoxLayout(content);
-    v->setContentsMargins(26, 18, 26, 18);
+    auto *page = new QVBoxLayout(content);
+    page->setContentsMargins(28, 16, 28, 18);
+    page->setSpacing(0);
+
+    // --- top: progress, step, skip ---
+    auto *top = new QHBoxLayout;
+    auto *progress = new Progress(kSteps, content);
+    progress->setStep(m_step);
+    progress->setFixedWidth(120);
+    top->addWidget(progress, 0, Qt::AlignVCenter);
+    top->addSpacing(12);
+    auto *crumb = hint(T("Step %1 of %2").arg(m_step + 1).arg(kSteps));
+    crumb->setWordWrap(false);
+    top->addWidget(crumb);
+    top->addStretch(1);
+    auto *skip = new QPushButton(T("Skip"));
+    skip->setObjectName(QStringLiteral("WelcomeSkip"));
+    skip->setFlat(true);
+    skip->setAutoDefault(false);
+    skip->setToolTip(T("Start writing now. This welcome is in the Help menu."));
+    connect(skip, &QPushButton::clicked, this, &WelcomePage::finish);
+    top->addWidget(skip);
+    page->addLayout(top);
+
+    // --- the step, centred and no wider than a comfortable column ---
+    auto *middle = new QHBoxLayout;
+    middle->addStretch(1);
+    auto *column = new QWidget(content);
+    column->setMaximumWidth(760);
+    column->setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Preferred);
+    auto *v = new QVBoxLayout(column);
+    v->setContentsMargins(0, 0, 0, 0);
     v->setSpacing(0);
+    middle->addWidget(column, 100);
+    middle->addStretch(1);
+    page->addStretch(1);
+    page->addSpacing(12);
+    page->addLayout(middle);
+    page->addSpacing(12);
+    page->addStretch(2);
 
-    auto *title = new QLabel(T("Welcome to Inkling"));
-    QFont tf = title->font();
-    tf.setPointSizeF(tf.pointSizeF() * 1.45);
-    tf.setWeight(QFont::Bold);
-    title->setFont(tf);
-    v->addWidget(title);
-    v->addSpacing(4);
-    v->addWidget(hint(T("Every note is saved as you type, even the ones you never save as a file. "
-                        "Pick how Inkling looks and works; each choice applies right away.")));
+    QWidget *first = nullptr;
+    auto title = [&](const QString &text, qreal scale) {
+        auto *l = new QLabel(text);
+        QFont tf = l->font();
+        tf.setPointSizeF(tf.pointSizeF() * scale);
+        tf.setWeight(QFont::Bold);
+        l->setFont(tf);
+        l->setWordWrap(true);
+        v->addWidget(l);
+    };
 
-    // --- theme ---
-    v->addSpacing(14);
-    v->addWidget(heading(T("Theme")));
-    v->addSpacing(6);
-    auto *themes = new QButtonGroup(content);
-    auto *grid = new QGridLayout;
-    grid->setHorizontalSpacing(4);
-    grid->setVerticalSpacing(4);
-    QList<QPair<QString, QString>> ids = {{QStringLiteral("system"), T("Automatic")}};
-    for (const Theme &t : theme::all())
-        ids.append({t.id, T(t.name)});
-    // One row when the screen is wide enough, more otherwise.
-    const QScreen *screen = parentWidget() ? parentWidget()->screen() : QGuiApplication::primaryScreen();
-    const int roomFor = screen ? (screen->availableGeometry().width() - 52) / 92 : 99; // 88 + 4 apart; margins
-    const int perRow = qBound(4, roomFor, int(ids.size()));
-    const int rows = (int(ids.size()) + perRow - 1) / perRow;
-    const int columns = (int(ids.size()) + rows - 1) / rows; // rows as even as they can be
-    for (int i = 0; i < ids.size(); ++i) {
-        auto *tile = new ThemeTile(ids[i].first, ids[i].second, content);
-        tile->setChecked(cfg().theme == ids[i].first);
-        themes->addButton(tile);
-        grid->addWidget(tile, i / columns, i % columns);
-    }
-    grid->setColumnStretch(columns, 1);
-    v->addLayout(grid);
-    QObject::connect(themes, &QButtonGroup::buttonClicked, this, [](QAbstractButton *b) {
-        cfg().theme = static_cast<ThemeTile *>(b)->id();
-        inkApp()->applySettings();
-    });
-
-    // --- new notes ---
-    v->addSpacing(12);
-    v->addWidget(heading(T("New notes")));
-    v->addSpacing(6);
-    auto *modes = new QButtonGroup(content);
-    auto *cards = new QHBoxLayout;
-    cards->setSpacing(8);
-    for (bool rich : {true, false}) {
-        auto *card = new ModeCard(rich, content);
-        card->setChecked((cfg().defaultMode == u"plain") != rich);
-        modes->addButton(card);
-        cards->addWidget(card, 1);
-    }
-    v->addLayout(cards);
-    QObject::connect(modes, &QButtonGroup::buttonClicked, this, [](QAbstractButton *b) {
-        const bool rich = static_cast<ModeCard *>(b)->rich();
-        cfg().defaultMode = rich ? QStringLiteral("rich") : QStringLiteral("plain");
-        inkApp()->applySettings();
-        // The empty note the window opened with follows the choice.
-        const Document::Mode mode = rich ? Document::Mode::Rich : Document::Mode::Plain;
-        for (MainWindow *w : inkApp()->windows())
-            if (w->currentIsPristine() && w->currentDoc()->mode != mode)
-                w->currentDoc()->switchMode(mode, inkApp()->style());
-    });
-
-    // --- language, text size, default app ---
-    v->addSpacing(14);
-    auto *row = new QHBoxLayout;
-    row->setSpacing(28);
-
-    auto *langCol = new QVBoxLayout;
-    langCol->setSpacing(6);
-    auto *langLabel = heading(T("Language"));
-    langCol->addWidget(langLabel);
-    auto *lang = new QComboBox;
-    lang->setObjectName(QStringLiteral("WelcomeLanguage"));
-    lang->addItem(T("Automatic (%1)").arg(i18n::automaticName()), QStringLiteral("system"));
-    for (const auto &l : i18n::languages())
-        lang->addItem(l.second, l.first);
-    lang->setCurrentIndex(qMax(0, lang->findData(cfg().language)));
-    langLabel->setBuddy(lang);
-    QObject::connect(lang, &QComboBox::activated, this, [lang] {
-        const QString code = lang->currentData().toString();
-        if (code != cfg().language) {
-            cfg().language = code;
+    if (m_step == 0) {
+        auto *icon = new QLabel;
+        icon->setPixmap(QApplication::windowIcon().pixmap(QSize(64, 64), devicePixelRatioF()));
+        icon->setFixedSize(64, 64);
+        v->addWidget(icon);
+        v->addSpacing(14);
+        title(T("Welcome to Inkling"), 1.7);
+        v->addSpacing(6);
+        v->addWidget(hint(T("Every note is saved as you type, even the ones you never save as a file. "
+                            "Three short steps, and each choice applies right away.")));
+        v->addSpacing(22);
+        auto *langLabel = heading(T("Language"));
+        v->addWidget(langLabel);
+        v->addSpacing(6);
+        auto *lang = new QComboBox;
+        lang->setObjectName(QStringLiteral("WelcomeLanguage"));
+        lang->addItem(T("Automatic (%1)").arg(i18n::automaticName()), QStringLiteral("system"));
+        for (const auto &l : i18n::languages())
+            lang->addItem(l.second, l.first);
+        lang->setCurrentIndex(qMax(0, lang->findData(cfg().language)));
+        langLabel->setBuddy(lang);
+        connect(lang, &QComboBox::activated, this, [lang] {
+            const QString code = lang->currentData().toString();
+            if (code != cfg().language) {
+                cfg().language = code;
+                inkApp()->applySettings();
+            }
+        });
+        auto *langRow = new QHBoxLayout;
+        langRow->addWidget(lang);
+        langRow->addStretch(1);
+        v->addLayout(langRow);
+    } else if (m_step == 1) {
+        title(T("How it looks"), 1.3);
+        v->addSpacing(16);
+        v->addWidget(heading(T("Theme")));
+        v->addSpacing(6);
+        auto *themes = new QButtonGroup(content);
+        auto *grid = new QGridLayout;
+        grid->setHorizontalSpacing(4);
+        grid->setVerticalSpacing(4);
+        QList<QPair<QString, QString>> ids = {{QStringLiteral("system"), T("Automatic")}};
+        for (const Theme &t : theme::all())
+            ids.append({t.id, T(t.name)});
+        // As many in a row as the window has room for, rows as even as they can be.
+        const int room = qMin(760, qMax(width(), 400) - 56);
+        const int perRow = qBound(3, room / 92, int(ids.size())); // 88 + 4 apart
+        const int rows = (int(ids.size()) + perRow - 1) / perRow;
+        const int columns = (int(ids.size()) + rows - 1) / rows;
+        for (int i = 0; i < ids.size(); ++i) {
+            auto *tile = new ThemeTile(ids[i].first, ids[i].second, content);
+            tile->setChecked(cfg().theme == ids[i].first);
+            if (tile->isChecked() || !first)
+                first = tile;
+            themes->addButton(tile);
+            grid->addWidget(tile, i / columns, i % columns);
+        }
+        grid->setColumnStretch(columns, 1);
+        v->addLayout(grid);
+        connect(themes, &QButtonGroup::buttonClicked, this, [this](QAbstractButton *b) {
+            cfg().theme = static_cast<ThemeTile *>(b)->id();
             inkApp()->applySettings();
-        }
-    });
-    langCol->addWidget(lang);
-    row->addLayout(langCol);
+            update();
+        });
 
-    auto *sizeCol = new QVBoxLayout;
-    sizeCol->setSpacing(6);
-    sizeCol->addWidget(heading(T("Text size")));
-    auto *sizes = new QButtonGroup(content);
-    auto *sizeRow = new QHBoxLayout;
-    sizeRow->setSpacing(4);
-    const QStringList sizeNames = {T("Small"), T("Medium"), T("Large"), T("Very large")};
-    int nearest = 0;
-    for (int i = 1; i < 4; ++i)
-        if (qAbs(kSizes[i] - cfg().fontSize) < qAbs(kSizes[nearest] - cfg().fontSize))
-            nearest = i;
-    for (int i = 0; i < 4; ++i) {
-        auto *b = new QToolButton;
-        b->setText(QStringLiteral("A"));
-        QFont f = b->font();
-        f.setPointSizeF(f.pointSizeF() * kSizes[i] / 11.5);
-        b->setFont(f);
-        b->setCheckable(true);
-        b->setChecked(i == nearest);
-        b->setToolTip(sizeNames[i]);
-        b->setAccessibleName(sizeNames[i]);
-        b->setFocusPolicy(Qt::StrongFocus);
-        b->setFixedSize(34, 32);
-        sizes->addButton(b, i);
-        sizeRow->addWidget(b);
-    }
-    sizeRow->addStretch(1);
-    sizeCol->addLayout(sizeRow);
-    QObject::connect(sizes, &QButtonGroup::idClicked, this, [](int i) {
-        cfg().fontSize = kSizes[i];
-        inkApp()->applySettings();
-    });
-    row->addLayout(sizeCol);
-
-    if (platform::canOfferDefaultApp()) {
-        auto *defCol = new QVBoxLayout;
-        defCol->setSpacing(6);
-        defCol->addWidget(heading(T("Text files")));
-        if (m_madeDefault) {
-            defCol->addWidget(hint(T("Text and Markdown files now open in Inkling.")));
-        } else {
-#ifdef Q_OS_WIN
-            auto *b = new QPushButton(T("Choose Inkling in Windows Settings…"));
-            b->setToolTip(T("Windows lets you pick the app for .txt and .md files in its Default apps page."));
-#else
-            auto *b = new QPushButton(T("Open them with Inkling"));
-            b->setToolTip(T("Text and Markdown files you open from the file manager will open here."));
-#endif
-            QObject::connect(b, &QPushButton::clicked, this, [this] {
-                if (!platform::setDefaultApp()) {
-                    dialogs::message(this, T("Default app"),
-                                     T("Could not set this automatically. Open your file manager, right-click a text or "
-                                       "Markdown file, and choose Inkling under “Open with”."));
-                    return;
-                }
-#ifndef Q_OS_WIN
-                m_madeDefault = true;
-                QTimer::singleShot(0, this, [this] { build(); });
-#endif
-            });
-            auto *bRow = new QHBoxLayout;
-            bRow->addWidget(b);
-            bRow->addStretch(1);
-            defCol->addLayout(bRow);
+        v->addSpacing(18);
+        v->addWidget(heading(T("Text size")));
+        v->addSpacing(6);
+        auto *sizes = new QButtonGroup(content);
+        auto *sizeRow = new QHBoxLayout;
+        sizeRow->setSpacing(4);
+        const QStringList sizeNames = {T("Small"), T("Medium"), T("Large"), T("Very large")};
+        int nearest = 0;
+        for (int i = 1; i < 4; ++i)
+            if (qAbs(kSizes[i] - cfg().fontSize) < qAbs(kSizes[nearest] - cfg().fontSize))
+                nearest = i;
+        for (int i = 0; i < 4; ++i) {
+            auto *b = new QToolButton;
+            b->setText(QStringLiteral("A"));
+            QFont f = b->font();
+            f.setPointSizeF(f.pointSizeF() * kSizes[i] / 11.5);
+            b->setFont(f);
+            b->setCheckable(true);
+            b->setChecked(i == nearest);
+            b->setToolTip(sizeNames[i]);
+            b->setAccessibleName(sizeNames[i]);
+            b->setFocusPolicy(Qt::StrongFocus);
+            b->setFixedSize(34, 32);
+            sizes->addButton(b, i);
+            sizeRow->addWidget(b);
         }
-        row->addLayout(defCol, 1);
+        sizeRow->addStretch(1);
+        v->addLayout(sizeRow);
+        connect(sizes, &QButtonGroup::idClicked, this, [](int i) {
+            cfg().fontSize = kSizes[i];
+            inkApp()->applySettings();
+        });
     } else {
-        row->addStretch(1);
-    }
-    v->addLayout(row);
+        title(T("How you write"), 1.3);
+        v->addSpacing(16);
+        v->addWidget(heading(T("New notes")));
+        v->addSpacing(6);
+        auto *modes = new QButtonGroup(content);
+        auto *cards = new QHBoxLayout;
+        cards->setSpacing(8);
+        for (bool rich : {true, false}) {
+            auto *card = new ModeCard(rich, content);
+            card->setChecked((cfg().defaultMode == u"plain") != rich);
+            if (card->isChecked())
+                first = card;
+            modes->addButton(card);
+            cards->addWidget(card, 1);
+        }
+        v->addLayout(cards);
+        connect(modes, &QButtonGroup::buttonClicked, this, [](QAbstractButton *b) {
+            const bool rich = static_cast<ModeCard *>(b)->rich();
+            cfg().defaultMode = rich ? QStringLiteral("rich") : QStringLiteral("plain");
+            inkApp()->applySettings();
+            // The empty note the window opened with follows the choice.
+            const Document::Mode mode = rich ? Document::Mode::Rich : Document::Mode::Plain;
+            for (MainWindow *w : inkApp()->windows())
+                if (w->currentIsPristine() && w->currentDoc()->mode != mode)
+                    w->currentDoc()->switchMode(mode, inkApp()->style());
+        });
 
-    // --- footer ---
-    v->addSpacing(16);
-    v->addStretch(1);
+        if (platform::canOfferDefaultApp()) {
+            v->addSpacing(18);
+            v->addWidget(heading(T("Text files")));
+            v->addSpacing(6);
+            if (m_madeDefault) {
+                v->addWidget(hint(T("Text and Markdown files now open in Inkling.")));
+            } else {
+#ifdef Q_OS_WIN
+                auto *b = new QPushButton(T("Choose Inkling in Windows Settings…"));
+                b->setToolTip(T("Windows lets you pick the app for .txt and .md files in its Default apps page."));
+#else
+                auto *b = new QPushButton(T("Open them with Inkling"));
+                b->setToolTip(T("Text and Markdown files you open from the file manager will open here."));
+#endif
+                b->setAutoDefault(false);
+                connect(b, &QPushButton::clicked, this, [this] {
+                    if (!platform::setDefaultApp()) {
+                        dialogs::message(this, T("Default app"),
+                                         T("Could not set this automatically. Open your file manager, right-click a text or "
+                                           "Markdown file, and choose Inkling under “Open with”."));
+                        return;
+                    }
+#ifndef Q_OS_WIN
+                    m_madeDefault = true;
+                    QTimer::singleShot(0, this, [this] { build(); });
+#endif
+                });
+                auto *bRow = new QHBoxLayout;
+                bRow->addWidget(b);
+                bRow->addStretch(1);
+                v->addLayout(bRow);
+            }
+        }
+        v->addSpacing(18);
+        v->addWidget(hint(T("All of this, and much more, is in Preferences. This welcome is in the Help menu.")));
+    }
+
+    // --- bottom: back and next ---
     auto *foot = new QHBoxLayout;
-    foot->addWidget(hint(T("All of this, and much more, is in Preferences. This welcome is in the Help menu.")), 1);
-    auto *start = new QPushButton(T("Start writing"));
-    start->setDefault(true);
-    start->setAutoDefault(true);
-    QObject::connect(start, &QPushButton::clicked, this, &QDialog::accept);
-    foot->addSpacing(16);
-    foot->addWidget(start);
-    v->addLayout(foot);
+    if (m_step > 0) {
+        auto *back = new QPushButton(T("Back"));
+        back->setObjectName(QStringLiteral("WelcomeBack"));
+        back->setAutoDefault(false);
+        connect(back, &QPushButton::clicked, this, [this] { go(m_step - 1); });
+        foot->addWidget(back);
+    }
+    foot->addStretch(1);
+    const bool last = m_step == kSteps - 1;
+    auto *next = new QPushButton(last ? T("Start writing") : T("Next"));
+    next->setObjectName(QStringLiteral("WelcomeNext"));
+    next->setDefault(true);
+    next->setAutoDefault(true);
+    connect(next, &QPushButton::clicked, this, [this, last] { last ? finish() : go(m_step + 1); });
+    foot->addWidget(next);
+    page->addLayout(foot);
 
     m_scroll->setWidget(content);
-    start->setFocus();
+    m_scroll->setFocusProxy(nullptr);
+    (first ? first : static_cast<QWidget *>(next))->setFocus();
+    if (m_step == 0)
+        next->setFocus();
 }
-
-namespace dialogs {
-
-void firstRun(QWidget *parent)
-{
-    WelcomeDialog d(parent);
-    d.exec();
-    cfg().firstRunDone = true;
-    inkApp()->applySettings();
-}
-
-} // namespace dialogs

@@ -137,7 +137,9 @@ void Settings::loadFrom(QSettings &ini)
         shortcuts.insert(k, s->value(k).toString());
     s->endGroup();
 
-    firstRunDone = bl("state/firstRunDone", false);
+    // Settings from before 1.2.5 have no such key: someone who already used
+    // Inkling, not a first run.
+    firstRunDone = bl("state/firstRunDone", !s->allKeys().isEmpty());
     templateOffered = bl("state/templateOffered", false);
     fileModes.clear();
     for (const QString &e : s->value(QStringLiteral("state/fileModes")).toStringList()) {

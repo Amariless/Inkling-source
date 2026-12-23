@@ -23,6 +23,5 @@ int getInt(QWidget *parent, const QString &title, const QString &label, int valu
 QColor getColor(QWidget *parent, const QColor &initial, const QString &title);
 
 void about(QWidget *parent);
-void firstRun(QWidget *parent);
 
 } // namespace dialogs

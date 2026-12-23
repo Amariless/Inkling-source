@@ -2,6 +2,8 @@
 #include "updates.h"
 #include "platform.h"
 #include "preferences.h"
+#include "welcome.h"
+#include "mainwindow.h"
 
 #include <QElapsedTimer>
 #include <QAction>
@@ -86,6 +88,10 @@ int main(int argc, char *argv[])
                     w = t;
             if (auto *prefs = qobject_cast<PreferencesDialog *>(w); prefs && qEnvironmentVariableIsSet("INKLING_SCREENSHOT_PAGE"))
                 prefs->showPage(qEnvironmentVariableIntValue("INKLING_SCREENSHOT_PAGE"));
+            if (auto *mw = qobject_cast<MainWindow *>(w); mw && mw->welcome() && qEnvironmentVariableIsSet("INKLING_SCREENSHOT_PAGE")) {
+                mw->welcome()->go(qEnvironmentVariableIntValue("INKLING_SCREENSHOT_PAGE"));
+                QCoreApplication::processEvents();
+            }
             if (w)
                 w->grab().save(shot);
             QCoreApplication::exit(0);
