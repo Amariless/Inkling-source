@@ -15,7 +15,7 @@ option(INKLING_SPELLCHECK "Enable Hunspell spell checking" ON)
 option(INKLING_TESTS "Build the test suite" OFF)
 option(INKLING_LTO "Link-time optimization for release builds" ON)
 
-find_package(Qt6 6.5 REQUIRED COMPONENTS Widgets Network PrintSupport)
+find_package(Qt6 6.4 REQUIRED COMPONENTS Widgets Network PrintSupport)
 if(UNIX AND NOT APPLE)
     # recently-used.xbel
     find_package(Qt6 REQUIRED COMPONENTS Xml)
@@ -162,8 +162,22 @@ if(UNIX AND NOT APPLE)
     # Debian / Ubuntu
     set(CPACK_DEBIAN_FILE_NAME DEB-DEFAULT)
     set(CPACK_DEBIAN_PACKAGE_SECTION editors)
-    set(CPACK_DEBIAN_PACKAGE_SHLIBDEPS ON)
-    set(CPACK_DEBIAN_PACKAGE_DEPENDS "qt6-wayland | libqt6waylandclient6")
+    # Written by hand instead of from dpkg-shlibdeps: Ubuntu 24.04 names the
+    # Qt libraries with "t64" (libqt6gui6t64), Debian 13 and Ubuntu 26.04
+    # without it, so one package built on 24.04 needs both spellings.
+    set(CPACK_DEBIAN_PACKAGE_SHLIBDEPS OFF)
+    set(_deb "libc6 (>= 2.34), libstdc++6 (>= 12), libgcc-s1, libqt6core6t64 (>= 6.4)")
+    foreach(_m gui widgets network printsupport xml)
+        string(APPEND _deb ", libqt6${_m}6t64 (>= 6.4) | libqt6${_m}6 (>= 6.4)")
+    endforeach()
+    if(TARGET Qt6::DBus)
+        string(APPEND _deb ", libqt6dbus6t64 (>= 6.4) | libqt6dbus6 (>= 6.4)")
+    endif()
+    if(INKLING_HAVE_HUNSPELL)
+        string(APPEND _deb ", libhunspell-1.7-0")
+    endif()
+    string(APPEND _deb ", qt6-wayland | libqt6waylandclient6")
+    set(CPACK_DEBIAN_PACKAGE_DEPENDS "${_deb}")
     set(CPACK_DEBIAN_PACKAGE_RECOMMENDS "hunspell-en-us | hunspell-dictionary, qt6-image-formats-plugins, qt6-svg-plugins, qt6-translations-l10n")
     # Fedora / openSUSE
     set(CPACK_RPM_FILE_NAME RPM-DEFAULT)

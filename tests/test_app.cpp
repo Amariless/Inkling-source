@@ -1285,10 +1285,12 @@ private Q_SLOTS:
         inkApp()->applySettings();
         QCOMPARE(theme::current().id, QStringLiteral("desktop"));
         QCOMPARE(theme::current().editor, QColor(0xfd, 0xf6, 0xe3));
-        QCOMPARE(theme::current().accent, QColor(0xb5, 0x89, 0x00));
+        // A running portal's accent comes first.
+        if (!desktop::portalAccent().isValid())
+            QCOMPARE(theme::current().accent, QColor(0xb5, 0x89, 0x00));
         QTest::qWait(200);
-        writeFile(css, "@define-color theme_base_color #fdf6e3;\n@define-color theme_selected_bg_color #2aa198;\n");
-        QTRY_COMPARE_WITH_TIMEOUT(theme::current().accent, QColor(0x2a, 0xa1, 0x98), 5000);
+        writeFile(css, "@define-color theme_base_color #eee8d5;\n@define-color theme_selected_bg_color #2aa198;\n");
+        QTRY_COMPARE_WITH_TIMEOUT(theme::current().editor, QColor(0xee, 0xe8, 0xd5), 5000);
         QFile::remove(css);
         cfg() = before;
         inkApp()->applySettings();

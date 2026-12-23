@@ -53,6 +53,9 @@ bool setDefaultApp();
 // Whether the desktop asks apps for high contrast (Windows' contrast
 // themes; on Linux, what Qt 6.10+ reads from the desktop portal).
 bool highContrast();
+// The desktop asks for dark colours. Qt 6.4 (Ubuntu 24.04) has no colour
+// scheme hint: there it is read once from the palette Qt started with.
+bool systemDark();
 
 // Physical memory in bytes, or 0 when unknown.
 qint64 totalMemory();

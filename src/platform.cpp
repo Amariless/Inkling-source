@@ -8,6 +8,7 @@
 #include <QFile>
 #include <QFileInfo>
 #include <QGuiApplication>
+#include <QPalette>
 #include <QStyleHints>
 #if QT_VERSION >= QT_VERSION_CHECK(6, 10, 0)
 #include <QAccessibilityHints>
@@ -438,6 +439,21 @@ bool setDefaultApp()
     return ok;
 #else
     return false;
+#endif
+}
+
+bool systemDark()
+{
+#if QT_VERSION >= QT_VERSION_CHECK(6, 5, 0)
+    return QGuiApplication::styleHints()->colorScheme() == Qt::ColorScheme::Dark;
+#else
+    // Read before Inkling sets its own palette (the first theme applied).
+    static const bool dark = [] {
+        if (qEnvironmentVariable("GTK_THEME").contains(QLatin1String("dark"), Qt::CaseInsensitive))
+            return true;
+        return QGuiApplication::palette().color(QPalette::Window).lightnessF() < 0.5;
+    }();
+    return dark;
 #endif
 }
 

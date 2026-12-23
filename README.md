@@ -112,7 +112,7 @@ Todos se cambian en Preferencias ▸ Atajos de teclado.
 
 ### Linux
 
-Dependencias: Qt ≥ 6.5 (`qt6-base`), CMake ≥ 3.21 (3.25 con Qt 6.12) y un compilador C++20. Hunspell es opcional y sirve para la ortografía.
+Dependencias: Qt ≥ 6.4 (`qt6-base`; con 6.4 el tema automático no cambia en vivo entre claro y oscuro), CMake ≥ 3.21 (3.25 con Qt 6.12) y un compilador C++20. Hunspell es opcional y sirve para la ortografía.
 
 ```bash
 cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release
@@ -126,16 +126,10 @@ Para instalarlo en el sistema, con lanzador, icono y asociación de `.txt` y `.m
 sudo cmake --install build
 ```
 
-Para instalarlo solo para tu usuario, en `~/Documentos/Programas/Inkling` y con su lanzador (sin root):
-
-```bash
-packaging/linux/deploy-programas.sh
-```
-
 Formatos de distribución:
 - **Arch / CachyOS:** `cd packaging/linux && makepkg -si`
 - **AppImage** (casi cualquier distro; genéralo en la más antigua que quieras soportar, por ejemplo Ubuntu 22.04; `packaging/linux/container-deps.sh` prepara un contenedor `ubuntu:22.04`): `packaging/linux/build-appimage.sh`. Genera la de la arquitectura del equipo (x86_64 o aarch64). Con `VERSION=x.y.z` lleva la información de actualización para AppImageUpdate y AppImageLauncher.
-- **Debian / Ubuntu (.deb)** y **Fedora (.rpm):** compila en esa distribución y ejecuta `cd build && cpack -G DEB` (o `-G RPM`); las dependencias salen de la propia distribución. El .deb de Debian 13 sirve también para Ubuntu 25.04 o posterior (hace falta Qt ≥ 6.8).
+- **Debian / Ubuntu (.deb)** y **Fedora (.rpm):** compila en la versión más antigua que quieras cubrir y ejecuta `cd build && cpack -G DEB` (o `-G RPM`); las dependencias salen de la propia distribución. El .deb se genera en Ubuntu 24.04 (Qt 6.4) y sirve para Ubuntu 24.04, Linux Mint 22, Debian 13 y posteriores; el .rpm, en la Fedora más antigua con soporte, y sirve también para openSUSE Tumbleweed.
 - **Flatpak:** `flatpak-builder --user --install --force-clean build-flatpak packaging/flatpak/io.github.amariless.Inkling.yml`
 - **AUR (`inkling-bin`):** `packaging/aur/PKGBUILD` instala el AppImage publicado. Tras cada versión: cambia `pkgver`, ejecuta `updpkgsums` y `makepkg --printsrcinfo > .SRCINFO`, y súbelo al repositorio AUR.
 - **winget:** `packaging/winget/make-manifests.sh X.Y.Z` escribe los manifiestos de una versión publicada (con sus SHA-256) para un *pull request* a `microsoft/winget-pkgs`.

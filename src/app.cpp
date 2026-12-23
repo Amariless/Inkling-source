@@ -191,10 +191,12 @@ bool App::start(const QStringList &files, bool newWindowRequested, bool restorin
     setStyle(new QuickTipStyle(QStyleFactory::create(QStringLiteral("Fusion"))));
     setWindowIcon(icons::appIcon());
     applyTheme();
+#if QT_VERSION >= QT_VERSION_CHECK(6, 5, 0)
     connect(styleHints(), &QStyleHints::colorSchemeChanged, this, [this] {
         if (cfg().theme == u"system" || cfg().theme == u"desktop")
             applyTheme();
     });
+#endif
 #if QT_VERSION >= QT_VERSION_CHECK(6, 10, 0)
     connect(styleHints()->accessibility(), &QAccessibilityHints::contrastPreferenceChanged, this, [this] {
         if (cfg().theme == u"system")
@@ -1080,7 +1082,7 @@ void App::updateDesktopTheme()
         m_desktopWatch = new desktop::Watcher(this);
         connect(m_desktopWatch, &desktop::Watcher::changed, this, &App::desktopChanged);
     }
-    const bool dark = styleHints()->colorScheme() == Qt::ColorScheme::Dark;
+    const bool dark = platform::systemDark();
     theme::setDesktop(theme::fromDesktop(desktop::read(), theme::byId(cfg().themeLight), theme::byId(cfg().themeDark), dark));
 }
 
@@ -1108,7 +1110,7 @@ void App::desktopChangedNow()
 
 void App::applyTheme()
 {
-    const bool dark = styleHints()->colorScheme() == Qt::ColorScheme::Dark;
+    const bool dark = platform::systemDark();
     if (cfg().theme == u"desktop")
         updateDesktopTheme();
     theme::apply(theme::resolve(cfg().theme, cfg().themeLight, cfg().themeDark, cfg().accent, dark, platform::highContrast()),

@@ -334,13 +334,13 @@ QString Document::decode(const QByteArray &raw, Enc *enc, bool *bom)
         *enc = Enc::Utf16LE;
         *bom = true;
         QStringDecoder d(QStringConverter::Utf16LE);
-        return d(QByteArrayView(raw).mid(2));
+        return d(QByteArrayView(raw.constData() + 2, raw.size() - 2));
     }
     if (raw.startsWith("\xFE\xFF")) {
         *enc = Enc::Utf16BE;
         *bom = true;
         QStringDecoder d(QStringConverter::Utf16BE);
-        return d(QByteArrayView(raw).mid(2));
+        return d(QByteArrayView(raw.constData() + 2, raw.size() - 2));
     }
     QStringDecoder utf8(QStringConverter::Utf8, QStringConverter::Flag::Stateless);
     QString s = utf8(raw);

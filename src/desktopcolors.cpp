@@ -232,6 +232,9 @@ void Watcher::watchFiles()
         if (QFileInfo::exists(dir) && !m_files->directories().contains(dir))
             m_files->addPath(dir);
     }
+    // So a gtk-3.0 or gtk-4.0 folder made later is noticed too.
+    if (QFileInfo::exists(configDir()) && !m_files->directories().contains(configDir()))
+        m_files->addPath(configDir());
 #endif
 }
 
