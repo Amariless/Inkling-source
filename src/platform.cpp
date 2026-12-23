@@ -8,6 +8,10 @@
 #include <QFile>
 #include <QFileInfo>
 #include <QGuiApplication>
+#include <QStyleHints>
+#if QT_VERSION >= QT_VERSION_CHECK(6, 10, 0)
+#include <QAccessibilityHints>
+#endif
 #include <QProcess>
 #include <QSaveFile>
 #include <QStandardPaths>
@@ -26,6 +30,7 @@
 #elif defined(Q_OS_UNIX)
 #include <QDomDocument>
 #include <QMimeDatabase>
+#include <unistd.h>
 #endif
 
 namespace platform {
@@ -389,6 +394,16 @@ bool adoptData(const QString &from, const QString &to)
     return ok;
 }
 
+#if defined(Q_OS_UNIX) && !defined(Q_OS_MACOS)
+namespace {
+QString desktopId()
+{
+    const QString name = QGuiApplication::desktopFileName();
+    return (name.isEmpty() ? QStringLiteral("inkling") : name) + QStringLiteral(".desktop");
+}
+} // namespace
+#endif
+
 bool canOfferDefaultApp()
 {
 #ifdef Q_OS_WIN
@@ -397,7 +412,10 @@ bool canOfferDefaultApp()
     // Flatpak already shows up correctly in "Open with" dialogs because of
     // the MimeType list in its exported desktop file; xdg-mime inside the
     // sandbox is not reliable enough to depend on here.
-    return !inFlatpak() && !QStandardPaths::findExecutable(QStringLiteral("xdg-mime")).isEmpty();
+    // An AppImage run straight from a folder has no desktop file to point
+    // the file manager at.
+    return !inFlatpak() && !QStandardPaths::findExecutable(QStringLiteral("xdg-mime")).isEmpty()
+        && !QStandardPaths::locate(QStandardPaths::ApplicationsLocation, desktopId()).isEmpty();
 #else
     return false;
 #endif
@@ -414,12 +432,41 @@ bool setDefaultApp()
     bool ok = true;
     for (const char *mime : {"text/plain", "text/markdown", "text/x-markdown", "text/x-log"}) {
         QProcess p;
-        p.start(xdgMime, {QStringLiteral("default"), QStringLiteral("inkling.desktop"), QString::fromLatin1(mime)});
+        p.start(xdgMime, {QStringLiteral("default"), desktopId(), QString::fromLatin1(mime)});
         ok = p.waitForFinished(5000) && p.exitStatus() == QProcess::NormalExit && p.exitCode() == 0 && ok;
     }
     return ok;
 #else
     return false;
+#endif
+}
+
+bool highContrast()
+{
+#if QT_VERSION >= QT_VERSION_CHECK(6, 10, 0)
+    if (QGuiApplication::styleHints()->accessibility()->contrastPreference() == Qt::ContrastPreference::HighContrast)
+        return true;
+#endif
+#ifdef Q_OS_WIN
+    HIGHCONTRASTW hc;
+    hc.cbSize = sizeof(hc);
+    return SystemParametersInfoW(SPI_GETHIGHCONTRAST, sizeof(hc), &hc, 0) && (hc.dwFlags & HCF_HIGHCONTRASTON);
+#else
+    return qEnvironmentVariable("GTK_THEME").startsWith(u"HighContrast", Qt::CaseInsensitive);
+#endif
+}
+
+qint64 totalMemory()
+{
+#ifdef Q_OS_WIN
+    MEMORYSTATUSEX m;
+    m.dwLength = sizeof(m);
+    return GlobalMemoryStatusEx(&m) ? qint64(m.ullTotalPhys) : 0;
+#elif defined(Q_OS_UNIX)
+    const long pages = sysconf(_SC_PHYS_PAGES), size = sysconf(_SC_PAGE_SIZE);
+    return pages > 0 && size > 0 ? qint64(pages) * size : 0;
+#else
+    return 0;
 #endif
 }
 

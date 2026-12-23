@@ -115,6 +115,7 @@ const QList<ActionDef> &all()
         {"tabs.8", QT_TRANSLATE_NOOP("Inkling", "Go to tab 8"), "Alt+8"},
         {"tabs.9", QT_TRANSLATE_NOOP("Inkling", "Go to last tab"), "Alt+9"},
         // Help
+        {"help.welcome", QT_TRANSLATE_NOOP("Inkling", "Welcome…"), ""},
         {"help.shortcuts", QT_TRANSLATE_NOOP("Inkling", "Keyboard shortcuts"), ""},
         {"help.updates", QT_TRANSLATE_NOOP("Inkling", "Check for updates…"), ""},
         {"help.about", QT_TRANSLATE_NOOP("Inkling", "About Inkling"), ""},

@@ -154,16 +154,6 @@ void FramedDialog::showEvent(QShowEvent *e)
     }
 }
 
-#ifdef Q_OS_LINUX
-void FramedDialog::moveEvent(QMoveEvent *e)
-{
-    // See MainWindow::moveEvent: works around stale repaint strips left by
-    // some X11 compositors while a frameless window is being dragged.
-    QDialog::moveEvent(e);
-    update();
-}
-#endif
-
 bool FramedDialog::nativeEvent(const QByteArray &type, void *message, qintptr *result)
 {
     auto hit = [this](const QPoint &local) { return m_bar->isCaption(m_bar->mapFrom(this, local)) ? 1 : 0; };

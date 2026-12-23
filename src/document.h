@@ -80,6 +80,22 @@ public:
     static QString eolName(Eol e);
     static bool looksBinary(const QByteArray &raw);
 
+    // Large plain-text files are read on a worker thread so the window
+    // shows at once: readPlain() builds an unparented document there (error
+    // "binary" when the file looks like one) and adopt() takes it over on
+    // the GUI thread.
+    struct Loaded {
+        QTextDocument *doc = nullptr;
+        Enc enc = Enc::Utf8;
+        bool bom = false;
+        Eol eol = Eol::LF;
+        QDateTime mtime;
+        qint64 size = -1;
+        QString error;
+    };
+    static Loaded readPlain(const QString &path, Eol fallback);
+    void adopt(Loaded &loaded);
+
 Q_SIGNALS:
     void contentChanged();
     void modifiedChanged(bool modified);

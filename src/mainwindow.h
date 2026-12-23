@@ -68,9 +68,6 @@ public:
 protected:
     void closeEvent(QCloseEvent *e) override;
     void changeEvent(QEvent *e) override;
-#ifdef Q_OS_LINUX
-    void moveEvent(QMoveEvent *e) override;
-#endif
     void resizeEvent(QResizeEvent *e) override;
     void paintEvent(QPaintEvent *e) override;
     void dragEnterEvent(QDragEnterEvent *e) override;

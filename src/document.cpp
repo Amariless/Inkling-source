@@ -76,17 +76,78 @@ QString Document::suggestedFileName() const
     return base + (mode == Mode::Rich ? QStringLiteral(".md") : QStringLiteral(".txt"));
 }
 
+namespace {
+void prepare(QTextDocument *d, bool plain)
+{
+    d->setUndoRedoEnabled(false);
+    if (plain)
+        d->setDocumentLayout(new QPlainTextDocumentLayout(d));
+    d->setDocumentMargin(plain ? 16 : 22);
+    d->setIndentWidth(26);
+}
+
+// Bytes to text, with every line break as "\n".
+QString textOf(QByteArray &raw, Document::Enc *enc, bool *bom, Document::Eol *eol, Document::Eol fallback)
+{
+    QString text = Document::decode(raw, enc, bom);
+    *eol = Document::detectEol(raw, fallback);
+    raw = QByteArray(); // a big file is in memory three times otherwise
+    if (text.contains(u'\r')) {
+        text.replace(QStringLiteral("\r\n"), QStringLiteral("\n"));
+        text.replace(u'\r', u'\n');
+    }
+    return text;
+}
+} // namespace
+
 QTextDocument *Document::makeDoc(Mode m)
 {
     auto *d = new QTextDocument(this);
-    d->setUndoRedoEnabled(false);
-    if (m == Mode::Plain)
-        d->setDocumentLayout(new QPlainTextDocumentLayout(d));
-    else
+    prepare(d, m == Mode::Plain);
+    if (m == Mode::Rich)
         images::install(d, [this] { return path.isEmpty() ? QString() : QFileInfo(path).absolutePath(); });
-    d->setDocumentMargin(m == Mode::Rich ? 22 : 16);
-    d->setIndentWidth(26);
     return d;
+}
+
+Document::Loaded Document::readPlain(const QString &path, Eol fallback)
+{
+    Loaded l;
+    QFile f(path);
+    const QFileInfo fi(path);
+    l.mtime = fi.lastModified();
+    l.size = fi.size();
+    if (!f.open(QIODevice::ReadOnly)) {
+        l.error = f.errorString();
+        return l;
+    }
+    QByteArray raw = f.readAll();
+    f.close();
+    if (looksBinary(raw)) {
+        l.error = QStringLiteral("binary");
+        return l;
+    }
+    const QString text = textOf(raw, &l.enc, &l.bom, &l.eol, fallback);
+    l.doc = new QTextDocument;
+    prepare(l.doc, true);
+    l.doc->setPlainText(text);
+    return l;
+}
+
+void Document::adopt(Loaded &l)
+{
+    QTextDocument *d = l.doc;
+    l.doc = nullptr;
+    mode = Mode::Plain;
+    enc = l.enc;
+    bom = l.bom;
+    eol = l.eol;
+    d->setParent(this);
+    d->documentLayout();
+    d->setUndoRedoEnabled(true);
+    d->setModified(false);
+    install(d);
+    diskMtime = l.mtime;
+    diskSize = l.size;
 }
 
 void Document::install(QTextDocument *d)
@@ -338,23 +399,15 @@ bool Document::loadFile(const md::Style &st, QString *error, bool allowBinary)
         *error = f.errorString();
         return false;
     }
-    const QByteArray raw = f.readAll();
+    QByteArray raw = f.readAll();
     f.close();
     if (!allowBinary && looksBinary(raw)) {
         *error = QStringLiteral("binary");
         return false;
     }
-    Enc e;
-    bool b;
-    QString text = decode(raw, &e, &b);
-    enc = e;
-    bom = b;
-    eol = detectEol(raw, defaultEol());
-    if (text.contains(u'\r')) {
-        text.replace(QStringLiteral("\r\n"), QStringLiteral("\n"));
-        text.replace(u'\r', u'\n');
-    }
-    setContent(text, modeForPath(path, raw.size()), st, false);
+    const qint64 size = raw.size();
+    const QString text = textOf(raw, &enc, &bom, &eol, defaultEol());
+    setContent(text, modeForPath(path, size), st, false);
     refreshDiskStamp();
     return true;
 }

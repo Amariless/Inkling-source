@@ -5,6 +5,7 @@
 #include "i18n.h"
 #include "icons.h"
 #include "mainwindow.h"
+#include "crashlog.h"
 #include "platform.h"
 #include "preferences.h"
 #include "session.h"
@@ -14,8 +15,12 @@
 
 #include <QAbstractButton>
 #include <QCryptographicHash>
+#if QT_VERSION >= QT_VERSION_CHECK(6, 10, 0)
+#include <QAccessibilityHints>
+#endif
 #include <QRegularExpression>
 #include <QDateTime>
+#include <QDesktopServices>
 #include <QDir>
 #include <QElapsedTimer>
 #include <QFileInfo>
@@ -54,8 +59,11 @@ public:
     using QProxyStyle::QProxyStyle;
     int styleHint(StyleHint hint, const QStyleOption *opt, const QWidget *w, QStyleHintReturn *ret) const override
     {
+        // Quicker than Qt's 700 ms for the icon-only buttons, but not so
+        // quick that a pointer crossing a dialog leaves tips over the
+        // controls it passes (slow computers made that worse).
         if (hint == SH_ToolTip_WakeUpDelay)
-            return 250;
+            return 500;
         if (hint == SH_ToolTip_FallAsleepDelay)
             return 1500;
         return QProxyStyle::styleHint(hint, opt, w, ret);
@@ -175,6 +183,7 @@ bool App::start(const QStringList &files, bool newWindowRequested, bool restorin
                      qPrintable(QDir::toNativeSeparators(m_instanceLock->fileName())));
     }
 
+    crashlog::install(Settings::dataDir() + QStringLiteral("/crashes"));
     cfg().load();
     m_applied = cfg();
     i18n::install();
@@ -185,6 +194,12 @@ bool App::start(const QStringList &files, bool newWindowRequested, bool restorin
         if (cfg().theme == u"system")
             applyTheme();
     });
+#if QT_VERSION >= QT_VERSION_CHECK(6, 10, 0)
+    connect(styleHints()->accessibility(), &QAccessibilityHints::contrastPreferenceChanged, this, [this] {
+        if (cfg().theme == u"system")
+            applyTheme();
+    });
+#endif
 
     m_session = new Session(this);
     connect(m_session, &Session::storageErrorChanged, this, [this](const QString &error) {
@@ -243,8 +258,21 @@ bool App::start(const QStringList &files, bool newWindowRequested, bool restorin
         w->newTab();
         w->show();
     }
-    if (!cfg().firstRunDone && qEnvironmentVariableIsEmpty("INKLING_SKIP_WELCOME"))
+    // Not over a file the user asked to open: the welcome waits for a start
+    // without one (and it is always in the Help menu).
+    if (!cfg().firstRunDone && files.isEmpty() && qEnvironmentVariableIsEmpty("INKLING_SKIP_WELCOME"))
         QTimer::singleShot(0, this, [this] { dialogs::firstRun(lastActiveWindow()); });
+
+    if (!crashlog::fresh().isEmpty()) {
+        crashlog::acknowledge();
+        QTimer::singleShot(0, this, [this] {
+            MainWindow *w = lastActiveWindow();
+            if (DocPage *page = w ? w->currentPage() : nullptr)
+                page->showBanner(tr("Inkling closed unexpectedly last time. Everything you had written was restored, and a short "
+                                    "report (without the text of your notes) was saved on this computer."),
+                                 {{tr("Open the folder"), [] { QDesktopServices::openUrl(QUrl::fromLocalFile(crashlog::folder())); }}});
+        });
+    }
 
     startServer();
     installSignalHandlers();
@@ -293,6 +321,8 @@ bool App::start(const QStringList &files, bool newWindowRequested, bool restorin
         m_sessionEnding = true;
     });
     connect(this, &QCoreApplication::aboutToQuit, this, [this] {
+        for (QThread *t : std::as_const(m_loaders))
+            t->wait();
         for (MainWindow *w : std::as_const(m_windows))
             w->saveViewStates();
         m_session->flushNow(true);
@@ -611,6 +641,47 @@ bool App::ensureLoaded(Document *d, DocPage *page)
     d->snapshotSerial = d->serial;
     d->lastSnapshotMs = QDateTime::currentMSecsSinceEpoch();
     return d->isLoaded();
+}
+
+bool App::loadsInBackground(const Document *d) const
+{
+    if (d->isLoaded() || d->isUntitled() || d->mode != Document::Mode::Plain || m_loading.contains(d->id()))
+        return false;
+    if (m_session->hasContent(d->id()) && d->restoredModified)
+        return false;
+    const QFileInfo fi(d->path);
+    return fi.isFile() && fi.size() >= 2 * 1024 * 1024;
+}
+
+void App::loadInBackground(Document *d)
+{
+    const QString id = d->id(), path = d->path;
+    const Document::Eol fallback = Document::defaultEol();
+    m_loading.insert(id);
+    QThread *t = QThread::create([this, id, path, fallback] {
+        Document::Loaded l = Document::readPlain(path, fallback);
+        if (l.doc)
+            l.doc->moveToThread(thread());
+        QMetaObject::invokeMethod(this, [this, id, l]() mutable {
+            m_loading.remove(id);
+            Document *d = m_docs.value(id);
+            if (!d || d->isLoaded()) {
+                delete l.doc;
+            } else if (l.doc) {
+                d->adopt(l);
+                watch(d);
+                d->snapshotSerial = d->serial;
+                d->lastSnapshotMs = QDateTime::currentMSecsSinceEpoch();
+            }
+            Q_EMIT backgroundLoadDone(id);
+        }, Qt::QueuedConnection);
+    });
+    m_loaders.append(t);
+    connect(t, &QThread::finished, this, [this, t] {
+        m_loaders.removeOne(t);
+        t->deleteLater();
+    });
+    t->start(QThread::LowPriority);
 }
 
 void App::closeDocument(Document *d, bool remember)
@@ -1002,7 +1073,8 @@ EditorConfig App::editorConfig() const
 void App::applyTheme()
 {
     const bool dark = styleHints()->colorScheme() == Qt::ColorScheme::Dark;
-    theme::apply(theme::resolve(cfg().theme, cfg().themeLight, cfg().themeDark, cfg().accent, dark), cfg().uiFontSize);
+    theme::apply(theme::resolve(cfg().theme, cfg().themeLight, cfg().themeDark, cfg().accent, dark, platform::highContrast()),
+                 cfg().uiFontSize);
     icons::clearCache();
     for (MainWindow *w : std::as_const(m_windows))
         w->themeChanged();

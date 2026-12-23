@@ -86,10 +86,12 @@ add_library(inkling_app STATIC
     src/preferences.h src/preferences.cpp
     src/historydialog.h src/historydialog.cpp
     src/dialogs.h src/dialogs.cpp
+    src/welcome.h src/welcome.cpp
     src/framedialog.h src/framedialog.cpp
     src/winframe.h src/winframe.cpp
     src/updates.h src/updates.cpp
     src/platform.h src/platform.cpp
+    src/crashlog.h src/crashlog.cpp
 )
 target_link_libraries(inkling_app PUBLIC inkling_core Qt6::Widgets Qt6::Network Qt6::PrintSupport)
 target_compile_definitions(inkling_app PUBLIC INKLING_VERSION="${PROJECT_VERSION}")

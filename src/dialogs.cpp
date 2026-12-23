@@ -2,13 +2,11 @@
 #include "app.h"
 #include "framedialog.h"
 #include "icons.h"
-#include "platform.h"
 #include "settings.h"
 #include "theme.h"
 
 #include <QApplication>
 #include <QBoxLayout>
-#include <QButtonGroup>
 #include <QColorDialog>
 #include <QComboBox>
 #include <QDialogButtonBox>
@@ -17,8 +15,6 @@
 #include <QLabel>
 #include <QLineEdit>
 #include <QPushButton>
-#include <QRadioButton>
-#include <QScrollArea>
 #include <QSpinBox>
 
 #define T(x) QApplication::translate("Inkling", x)
@@ -51,16 +47,6 @@ QLabel *hint(const QString &text)
     return l;
 }
 
-// A small "i" that explains its neighbour on hover.
-QLabel *infoBadge(const QString &tip)
-{
-    auto *l = new QLabel;
-    l->setPixmap(icons::get(Icon::Info, theme::current().muted).pixmap(16, 16));
-    l->setToolTip(tip);
-    l->setCursor(Qt::WhatsThisCursor);
-    return l;
-}
-
 } // namespace
 
 int ask(QWidget *parent, const QString &title, const QString &text, const QString &info,
@@ -72,6 +58,13 @@ int ask(QWidget *parent, const QString &title, const QString &text, const QStrin
     QVBoxLayout *v = bodyLayout(d);
     auto *main = new QLabel(text);
     main->setWordWrap(true);
+    if (text.contains(QLatin1String("<a href"))) {
+        // A link someone has to follow (an installer page): it opens in the
+        // browser, from the mouse or with Tab and Enter.
+        main->setTextFormat(Qt::RichText);
+        main->setOpenExternalLinks(true);
+        main->setTextInteractionFlags(Qt::TextBrowserInteraction);
+    }
     QFont f = main->font();
     f.setPointSizeF(f.pointSizeF() * 1.08);
     f.setWeight(QFont::DemiBold);
@@ -208,7 +201,7 @@ void about(QWidget *parent)
     body->setAlignment(Qt::AlignCenter);
     body->setWordWrap(true);
     auto *credit = new QLabel(T("Free software under the MIT license. <a href=\"%1\">Source code</a>")
-                                  .arg(QStringLiteral("https://github.com/Amariless/Inkling-source"))
+                                  .arg(QStringLiteral("https://github.com/Amariless/Inkling/tree/main/source"))
                               + QStringLiteral("<br>")
                               + T("App icon by <a href=\"https://www.flaticon.com/authors/smashicons\">Smashicons</a> (Flaticon)."));
     credit->setObjectName(QStringLiteral("Hint"));
@@ -220,162 +213,6 @@ void about(QWidget *parent)
     v->addWidget(credit);
     v->addWidget(buttons(d, QDialogButtonBox::Close));
     d.exec();
-}
-
-void firstRun(QWidget *parent)
-{
-    FramedDialog d(parent, true);
-    d.setWindowTitle(T("Welcome to Inkling"));
-    d.setMinimumSize(520, 380);
-    d.resize(600, qBound(380, parent ? parent->height() - 60 : 720, 720));
-
-    auto *outer = new QVBoxLayout(d.body());
-    outer->setContentsMargins(0, 0, 0, 0);
-    outer->setSpacing(0);
-    auto *scroll = new QScrollArea(d.body());
-    scroll->setWidgetResizable(true);
-    scroll->setFrameShape(QFrame::NoFrame);
-    scroll->setHorizontalScrollBarPolicy(Qt::ScrollBarAlwaysOff);
-    outer->addWidget(scroll);
-    auto *inner = new QWidget;
-    scroll->setWidget(inner);
-    QVBoxLayout *v = new QVBoxLayout(inner);
-    v->setContentsMargins(26, 20, 26, 14);
-    v->setSpacing(12);
-
-    auto *title = new QLabel(QStringLiteral("<h3 style='margin:0'>%1</h3>").arg(T("Welcome to Inkling")));
-    v->addWidget(title);
-
-    auto *bullets = new QLabel(
-        QStringLiteral("<p style='margin:2px 0 0 0; line-height:150%'>%1</p>")
-            .arg(QStringList{
-                     T("Tabs and windows remember every note, saved or not, even after a restart or a crash."),
-                     T("Markdown formatting (headings, bold, lists, tables) appears while you type."),
-                     T("A version history keeps old text around, so nothing written is ever truly lost."),
-                     T("The command palette (Ctrl+Shift+P) reaches every action and setting by its name."),
-                 }
-                     .join(QStringLiteral("<br>&bull;&nbsp; "))
-                     .prepend(QStringLiteral("&bull;&nbsp; "))));
-    bullets->setWordWrap(true);
-    v->addWidget(bullets);
-
-    v->addWidget(hint(T("Everything below can be changed later in Preferences. Hover over an option to see what it means.")));
-
-    v->addSpacing(2);
-    v->addWidget(new QLabel(QStringLiteral("<b>%1</b>").arg(T("How should new notes be created?"))));
-
-    auto *group = new QButtonGroup(&d);
-    auto *rich = new QRadioButton(T("Formatted text (Markdown, .md)"));
-    rich->setToolTip(T("Headings, bold, lists and checkboxes are shown formatted while you type. "
-                       "It is saved as Markdown: plain text with a few symbols that any program can open."));
-    auto *plain = new QRadioButton(T("Plain text (.txt)"));
-    plain->setToolTip(T("Only text, without formatting. Best for quick notes, code or configuration files."));
-    group->addButton(rich);
-    group->addButton(plain);
-    (cfg().defaultMode == u"plain" ? plain : rich)->setChecked(true);
-    auto *formatBox = new QVBoxLayout;
-    formatBox->setSpacing(6);
-    for (QRadioButton *r : {rich, plain}) {
-        auto *row = new QHBoxLayout;
-        row->addWidget(r);
-        row->addWidget(infoBadge(r->toolTip()));
-        row->addStretch(1);
-        formatBox->addLayout(row);
-    }
-    v->addLayout(formatBox);
-
-    auto *form = new QFormLayout;
-    form->setHorizontalSpacing(14);
-    auto *enc = new QComboBox;
-    const QString encTip = T("Encoding is how letters are stored as bytes. UTF-8 is today's standard and supports every "
-                             "language and emoji; pick another one only if an old program needs it.");
-    enc->addItem(T("UTF-8 (recommended)"), QStringLiteral("UTF-8"));
-    enc->setItemData(0, encTip, Qt::ToolTipRole);
-    enc->addItem(T("UTF-8 with BOM"), QStringLiteral("UTF-8 BOM"));
-    enc->setItemData(1, T("UTF-8 plus an invisible mark at the start. Some old Windows programs (such as Excel) need it to "
-                          "detect UTF-8 correctly."), Qt::ToolTipRole);
-    enc->addItem(QStringLiteral("UTF-16 LE"), QStringLiteral("UTF-16 LE"));
-    enc->setItemData(2, T("Two bytes per character. Only for tools that require it."), Qt::ToolTipRole);
-    enc->setCurrentIndex(qMax(0, enc->findData(cfg().defaultEncoding)));
-    enc->setToolTip(encTip);
-    auto *eol = new QComboBox;
-    const QString eolTip = T("Line ending is the invisible character that marks each line break. Windows uses CRLF; Linux "
-                             "and macOS use LF. Almost every program understands both; it only matters for some developer tools.");
-    eol->addItem(T("System default (recommended)"), QStringLiteral("system"));
-    eol->addItem(QStringLiteral("LF (Linux, macOS)"), QStringLiteral("lf"));
-    eol->addItem(QStringLiteral("CRLF (Windows)"), QStringLiteral("crlf"));
-    for (int i = 0; i < eol->count(); ++i)
-        eol->setItemData(i, eolTip, Qt::ToolTipRole);
-    eol->setCurrentIndex(qMax(0, eol->findData(cfg().defaultEol)));
-    eol->setToolTip(eolTip);
-    auto labelWithInfo = [](const QString &text, const QString &tip) {
-        auto *w = new QWidget;
-        auto *h = new QHBoxLayout(w);
-        h->setContentsMargins(0, 0, 0, 0);
-        h->addWidget(new QLabel(text));
-        h->addWidget(infoBadge(tip));
-        return w;
-    };
-    form->addRow(labelWithInfo(T("Encoding"), encTip), enc);
-    form->addRow(labelWithInfo(T("Line endings"), eolTip), eol);
-    v->addSpacing(6);
-    v->addLayout(form);
-
-    v->addSpacing(6);
-    v->addWidget(new QLabel(QStringLiteral("<b>%1</b>").arg(T("Appearance"))));
-    auto *themeCombo = new QComboBox;
-    themeCombo->addItem(T("Automatic (follow system)"), QStringLiteral("system"));
-    for (const Theme &th : theme::all())
-        themeCombo->addItem(T(th.name), th.id);
-    themeCombo->setCurrentIndex(qMax(0, themeCombo->findData(cfg().theme)));
-    QObject::connect(themeCombo, &QComboBox::currentIndexChanged, &d, [themeCombo] {
-        cfg().theme = themeCombo->currentData().toString();
-        inkApp()->applySettings();
-    });
-    auto *themeRow = new QHBoxLayout;
-    themeRow->addWidget(new QLabel(T("Theme")));
-    themeRow->addWidget(themeCombo, 1);
-    v->addLayout(themeRow);
-    v->addWidget(hint(T("Shown here right away, so you can see it before deciding. More themes and an accent colour are in Preferences ▸ Appearance.")));
-
-    if (platform::canOfferDefaultApp()) {
-        v->addSpacing(6);
-        v->addWidget(new QLabel(QStringLiteral("<b>%1</b>").arg(T("Default app"))));
-        auto *defBtn = new QPushButton(
-#ifdef Q_OS_WIN
-            T("Choose default apps…")
-#else
-            T("Make Inkling my default text editor")
-#endif
-        );
-        QObject::connect(defBtn, &QPushButton::clicked, &d, [dlg = &d] {
-            if (!platform::setDefaultApp())
-                message(dlg, T("Default app"),
-                        T("Could not set this automatically. Open your file manager, right-click a text or "
-                          "Markdown file, and choose Inkling under “Open with”."));
-        });
-        auto *defRow = new QHBoxLayout;
-        defRow->addWidget(defBtn);
-        defRow->addStretch(1);
-        v->addLayout(defRow);
-    }
-
-    auto *start = new QPushButton(T("Start writing"));
-    start->setDefault(true);
-    QObject::connect(start, &QPushButton::clicked, &d, &QDialog::accept);
-    auto *row = new QHBoxLayout;
-    row->addStretch(1);
-    row->addWidget(start);
-    v->addSpacing(6);
-    v->addLayout(row);
-
-    d.exec();
-    Settings &s = cfg();
-    s.defaultMode = plain->isChecked() ? QStringLiteral("plain") : QStringLiteral("rich");
-    s.defaultEncoding = enc->currentData().toString();
-    s.defaultEol = eol->currentData().toString();
-    s.firstRunDone = true;
-    inkApp()->applySettings();
 }
 
 } // namespace dialogs

@@ -3,7 +3,7 @@
 Bloc de notas nativo, con pestañas, rápido y que **nunca pierde lo que escribes**.
 C++20 + Qt 6 Widgets, sin WebView. Funciona en Windows 10/11 y en Linux (X11 y Wayland), en PCs x86-64 y ARM64.
 
-**Software libre con licencia [MIT](LICENSE).** Descargas: [Inkling-releases](https://github.com/Amariless/Inkling/releases) · Código fuente: [Inkling-releases/source](https://github.com/Amariless/Inkling/tree/main/source) (y un `Inkling-X.Y.Z-source.tar.gz` en cada versión).
+**Software libre con licencia [MIT](LICENSE).** Descargas: [Amariless/Inkling](https://github.com/Amariless/Inkling/releases) · Código fuente: [Amariless/Inkling/source](https://github.com/Amariless/Inkling/tree/main/source) (y un `Inkling-X.Y.Z-source.tar.gz` en cada versión).
 
 - Arranque: ~25 ms hasta mostrar la ventana, binario de 1,4 MB y ~55 MB de RAM en vacío.
 - Un archivo de 23 MB (400.000 líneas) abre en ~1 s, en modo texto plano.
@@ -42,6 +42,7 @@ C++20 + Qt 6 Widgets, sin WebView. Funciona en Windows 10/11 y en Linux (X11 y W
 - Con muchas pestañas, los nombres cortos se ven enteros y los largos se reparten el espacio por igual. Cuando ya no caben, la barra se desplaza con flechas o con la rueda. Al cerrar varias seguidas, las pestañas no cambian de tamaño hasta que el ratón sale de la barra.
 - Las notas sin guardar se titulan solas con su primera línea, como en el Bloc de notas.
 - Barra de título propia: `archivo - Inkling`. En Windows conserva Aero Snap y Snap Layouts.
+- **Bienvenida** la primera vez: tema (con miniaturas que se aplican al momento), Markdown o texto plano con un ejemplo de cada uno, idioma, tamaño del texto y, en Linux y Windows, abrir los `.txt` y `.md` con Inkling. Se puede saltar con Esc y vuelve a estar en Ayuda ▸ Bienvenida. Si Inkling se abre con un archivo, la bienvenida espera al siguiente inicio sin archivo, para no taparlo.
 
 **Nunca perder nada**
 - Cada nota se escribe en disco ~400 ms después de la última tecla. La escritura es atómica y en segundo plano, aunque la nota nunca se haya guardado como archivo.
@@ -51,6 +52,7 @@ C++20 + Qt 6 Widgets, sin WebView. Funciona en Windows 10/11 y en Linux (X11 y W
 - **Historial de versiones** por nota (Ctrl+Shift+H): una copia cada 5 minutos de escritura y en cada guardado. «Mostrar qué cambió desde esta versión» marca en rojo y verde las líneas quitadas y añadidas desde entonces.
 - Detecta cambios hechos por otros programas. Recarga sola si no tienes cambios; si los tienes, te pregunta.
 - Si se va la luz justo después de crear una pestaña, su texto se recupera al volver a abrir.
+- Si Inkling se cierra por un fallo, guarda un informe breve en la carpeta de datos (`crashes`): versión, sistema y dónde falló, nunca el texto de las notas. No envía nada; al volver a abrir avisa y ofrece abrir la carpeta.
 
 **Más**
 - Buscar con resaltado y salto (Ctrl+F, F3 / Shift+F3): mayúsculas, palabra completa y expresiones regulares.
@@ -64,11 +66,12 @@ C++20 + Qt 6 Widgets, sin WebView. Funciona en Windows 10/11 y en Linux (X11 y W
 - Zoom por pestaña: Ctrl+rueda, o arrastrar hacia arriba o abajo el indicador de zoom de la barra de estado (clic = 100 %).
 - Texto centrado en una columna que crece con la ventana, o a todo el ancho desde el borde izquierdo y sin cortar las líneas (las largas se desplazan hacia los lados). Se cambia con el botón de la barra de estado junto a «Markdown» o en Ver ▸ Márgenes de lectura.
 - Flecha arriba en la primera línea lleva al inicio del documento y flecha abajo en la última, al final (con Shift, selecciona).
+- **Archivos grandes**: los de más de 2 MB se leen en segundo plano, así que la ventana aparece al momento y el texto llega después. Si un archivo necesitaría más de un tercio de la memoria del equipo (un archivo de texto ocupa unas 11 veces su tamaño una vez abierto), Inkling avisa antes de abrirlo.
 - Codificaciones UTF-8 (con o sin BOM), UTF-16, ISO-8859-1 y ANSI, y saltos de línea LF, CRLF o CR. Se detectan y se respetan al guardar.
 - Imprimir, exportar a PDF y **exportar a HTML** (una sola página con las imágenes incrustadas y estilo claro/oscuro), archivos recientes, mostrar en carpeta y copiar ruta.
 - **Exportar con Pandoc** a Word, OpenDocument, EPUB, RTF, LaTeX y HTML, si [Pandoc](https://pandoc.org) está instalado.
 - **Exportar e importar los ajustes** (Preferencias ▸ Avanzado) para llevarlos a otro equipo; no incluye los archivos recientes.
-- 8 temas (claro, oscuro, papel, solarizado, menta, nórdico, atardecer, medianoche). En automático siguen el modo claro u oscuro del sistema y aceptan cualquier color de acento, o el del sistema.
+- 10 temas (claro, oscuro, papel, solarizado, menta, nórdico, atardecer, medianoche y alto contraste claro y oscuro). En automático siguen el modo claro u oscuro del sistema, y su ajuste de alto contraste; aceptan cualquier color de acento, o el del sistema.
 - Preferencias completas: fuente, tamaño, interlineado, ancho máximo de lectura, atajos configurables, etc.
 - Interfaz en español, inglés, portugués, francés, alemán e italiano. El idioma cambia al momento, sin reiniciar.
 - Aviso discreto en la barra de título cuando sale una versión nueva (se puede desactivar en Preferencias ▸ General) y Ayuda ▸ Buscar actualizaciones. Con el instalador de Windows o el AppImage, «Actualizar ahora» descarga la versión nueva, comprueba su SHA-256 y la instala; Inkling se cierra un momento y vuelve a abrirse con las notas como estaban.
@@ -165,7 +168,7 @@ Sube el número en `CMakeLists.txt`, `packaging/windows/inkling.iss`, `inkling.r
 git tag -a v1.0.1 -m "Notas de la versión" && git push origin v1.0.1
 ```
 
-`.github/workflows/release.yml` compila el AppImage x86_64 y ARM64 (con su `.zsync`), el .deb, el .rpm, el paquete Flatpak, el instalador y el zip de Windows (x64 y ARM64), los deja en un borrador de versión de este repositorio y, si existe el secreto `RELEASES_TOKEN`, los publica en [Inkling-releases](https://github.com/Amariless/Inkling), que es donde la app busca actualizaciones.
+`.github/workflows/release.yml` compila el AppImage x86_64 y ARM64 (con su `.zsync`), el .deb, el .rpm, el paquete Flatpak, el instalador y el zip de Windows (x64 y ARM64), los deja en un borrador de versión de este repositorio y, si existe el secreto `RELEASES_TOKEN`, los publica en [Amariless/Inkling](https://github.com/Amariless/Inkling), que es donde la app busca actualizaciones.
 
 ### Pruebas
 
@@ -173,6 +176,10 @@ git tag -a v1.0.1 -m "Notas de la versión" && git push origin v1.0.1
 cmake -S . -B build -DINKLING_TESTS=ON && cmake --build build
 QT_QPA_PLATFORM=offscreen ctest --test-dir build --output-on-failure
 ```
+
+### Traducir Inkling a otro idioma
+
+No hace falta saber C++. Copia `src/i18n/TEMPLATE.inc` con el código del idioma (por ejemplo `nl.inc`), escribe cada traducción entre las comillas vacías de la derecha y añade tres líneas en `src/i18n.cpp`; las instrucciones están al principio de la plantilla. Lo que se deje vacío sale en inglés, así que una traducción a medias ya sirve. `python3 tools/check_translations.py` dice qué textos faltan.
 
 ## Dónde se guardan los datos
 

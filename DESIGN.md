@@ -109,7 +109,7 @@ components:
 
 Inkling is a notebook that gets out of the way. The page is the brightest (or, in dark themes, the deepest) surface on screen and the words on it are the only thing at full strength; everything around the page (title row, tabs, format bar, status bar) is a step quieter in tone and a step lower in contrast. Tools appear when they're called (find bar, command palette, menus) and leave no trace when dismissed. Nothing moves unless the user moved it.
 
-The look is a native desktop app, not a web page: system fonts, system accent if the user wants it, Fusion widgets restyled by one generated style sheet, flat surfaces separated by tone and hairlines rather than shadows. Personality lives in the eight themes, in generous reading margins and in small, exact details (the quote bar, the rounded inline-code chip, the slim scroll bar that widens under the pointer), never in decoration.
+The look is a native desktop app, not a web page: system fonts, system accent if the user wants it, Fusion widgets restyled by one generated style sheet, flat surfaces separated by tone and hairlines rather than shadows. Personality lives in the themes, in generous reading margins and in small, exact details (the quote bar, the rounded inline-code chip, the slim scroll bar that widens under the pointer), never in decoration.
 
 Rejected: Electron-style "web app in a frame" chrome, gradients and glass, drop shadows on everything, toolbars full of colour, animated flourishes, any element that competes with the text.
 
@@ -118,7 +118,7 @@ Rejected: Electron-style "web app in a frame" chrome, gradients and glass, drop 
 - Flat surfaces, tonal layering and 1px hairlines; no decorative shadows.
 - One accent per theme, used sparingly: the default button, focus, links, the quote bar, selection tint.
 - System fonts throughout; the user chooses the writing font, size and line spacing.
-- Every colour comes from the theme, so every rule holds in all eight themes.
+- Every colour comes from the theme, so every rule holds in every theme.
 
 ## Colors
 
@@ -135,7 +135,7 @@ Each theme is seven colours (chrome, page, surface, ink, pencil, rule, accent); 
 - **Pencil** (Light #6e6e73, Dark #9a9aa0): secondary text: status bar, hints, placeholders, group titles, disabled text.
 - **Rule** (Light #e2e2e6, Dark #36363b): hairline borders and separators.
 
-### The eight themes
+### The themes
 | Theme | Chrome | Page | Surface | Ink | Pencil | Rule | Accent |
 |---|---|---|---|---|---|---|---|
 | Light | #f3f3f5 | #ffffff | #fbfbfc | #1d1d1f | #6e6e73 | #e2e2e6 | #2f6fed |
@@ -146,6 +146,10 @@ Each theme is seven colours (chrome, page, surface, ink, pencil, rule, accent); 
 | Nord | #2a303b | #323946 | #3a4250 | #e5e9f0 | #a7b1c2 | #434c5e | #88c0d0 |
 | Dusk | #191724 | #1f1d2e | #26233a | #e0def4 | #908caa | #393552 | #c4a7e7 |
 | Midnight | #000000 | #0b0b0d | #151518 | #d6d6da | #8a8a92 | #232328 | #7aa2f7 |
+| High contrast light | #ffffff | #ffffff | #f6f6f6 | #000000 | #2b2b2b | #4a4a4a | #0039b5 |
+| High contrast dark | #000000 | #000000 | #101010 | #ffffff | #d8d8d8 | #bdbdbd | #ffd400 |
+
+The two high-contrast themes are what "Automatic" becomes when the desktop asks for high contrast. They ignore a chosen accent colour and keep secondary text at 7:1.
 
 Derived colours (never hard-coded): hover (ink-side overlay, 6% black in light themes, 8% white in dark), current line (3%/3.5%), code-block background (ink mixed 4%/7% into the page), inline-code chip (7.5%/12%), banner (accent 12% into the page), scroll handle (ink at 22%, 40% on hover). Find matches use a fixed yellow (#f5c22e at 45%/35%) and the current match orange (#ff8c1a at 75%/70%), the one place a colour is shared by all themes because users recognise it from every other app.
 
@@ -223,7 +227,7 @@ Gently rounded, never pill-shaped except for the update notice. Radii grow with 
 ## Do's and Don'ts
 
 ### Do:
-- **Do** take every colour from the active theme (or mix it from the theme's seven), so the rule holds in all eight themes.
+- **Do** take every colour from the active theme (or mix it from the theme's seven), so the rule holds in every theme.
 - **Do** check any coloured text against its background (4.5:1) and adjust lightness, not hue.
 - **Do** give every icon-only control a tooltip that names the action; it doubles as the accessible name.
 - **Do** keep keyboard focus visible on every focusable control: an accent border on buttons and fields, the selection tint behind checkboxes and radio buttons.

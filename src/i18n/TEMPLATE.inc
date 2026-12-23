@@ -17,10 +17,11 @@
     //        };
     //      and, in the kLanguages[] list a little further down:
     //        lang("nl", "Nederlands", kDutch),
-    //   4. Rebuild Inkling (or send these three files — nl.inc plus the two
-    //      small edits to i18n.cpp — as a pull request; no other file needs
-    //      to change). The new language then appears in Preferences ▸
-    //      General ▸ Interface language.
+    //   4. Rebuild Inkling (or send nl.inc and the small edit to i18n.cpp
+    //      as a pull request; no other file needs to change). The new
+    //      language then appears in Preferences ▸ General ▸ Interface
+    //      language. `python3 tools/check_translations.py` lists any text
+    //      the new file is missing.
     //
     // Notes for translators:
     //   - Keep %1, %2… in the same relative order unless your language
@@ -281,7 +282,6 @@
     {"Light theme for automatic mode", ""},
     {"Dark theme for automatic mode", ""},
     {"Choose…", ""},
-    {"Use theme colour", ""},
     {"Accent colour", ""},
     {"Layout", ""},
     {"Show the formatting bar", ""},
@@ -355,18 +355,6 @@
     {"A different “%1” appeared where the original was. It is open in a new tab; this tab keeps your text as a note: save it again or close it.", ""},
     {"App icon by <a href=\"https://www.flaticon.com/authors/smashicons\">Smashicons</a> (Flaticon).", ""},
     {"Welcome to Inkling", ""},
-    {"How should new notes be created?", ""},
-    {"You can change all of this later in Preferences ▸ Files. Hover over each option to see what it means.", ""},
-    {"Headings, bold, lists and checkboxes are shown formatted while you type. It is saved as Markdown: plain text with a few symbols that any program can open.", ""},
-    {"Only text, without formatting. Best for quick notes, code or configuration files.", ""},
-    {"Encoding is how letters are stored as bytes. UTF-8 is today's standard and supports every language and emoji; pick another one only if an old program needs it.", ""},
-    {"UTF-8 (recommended)", ""},
-    {"UTF-8 plus an invisible mark at the start. Some old Windows programs (such as Excel) need it to detect UTF-8 correctly.", ""},
-    {"Two bytes per character. Only for tools that require it.", ""},
-    {"Line ending is the invisible character that marks each line break. Windows uses CRLF; Linux and macOS use LF. Almost every program understands both; it only matters for some developer tools.", ""},
-    {"System default (recommended)", ""},
-    {"Encoding", ""},
-    {"Line endings", ""},
     {"Start writing", ""},
     {"Version history: %1", ""},
     {"Zoom. Drag up or down to change it; click to go back to 100%.", ""},
@@ -379,7 +367,6 @@
     {"Switch to plain text", ""},
     {"This note has formatting (headings, bold, lists…). In plain text it will be shown as Markdown symbols such as # and **.", ""},
     {"Reset this section", ""},
-    {"Puts every option on this page back to its default value.", ""},
     {"Keep the text in a centred column (reading margins)", ""},
     {"Maximum column width", ""},
     {"Forget", ""},
@@ -466,7 +453,6 @@
     {"Update now", ""},
     {"What's new", ""},
     {"Your notes stay as they are. Inkling closes for a moment and opens again.", ""},
-    {"Use system colour", ""},
     {"Export as HTML…", ""},
     {"Export as HTML", ""},
     {"Web page (*.html *.htm)", ""},
@@ -527,14 +513,45 @@
     {"Word document (*.docx)", ""},
     {"Free software under the MIT license. <a href=\"%1\">Source code</a>", ""},
 
-    // Welcome screen (theme preview, default-app offer)
-    {"Tabs and windows remember every note, saved or not, even after a restart or a crash.", ""},
-    {"Markdown formatting (headings, bold, lists, tables) appears while you type.", ""},
-    {"A version history keeps old text around, so nothing written is ever truly lost.", ""},
-    {"The command palette (Ctrl+Shift+P) reaches every action and setting by its name.", ""},
-    {"Everything below can be changed later in Preferences. Hover over an option to see what it means.", ""},
-    {"Shown here right away, so you can see it before deciding. More themes and an accent colour are in Preferences ▸ Appearance.", ""},
+    // Welcome screen, large files, high contrast, crash reports
     {"Default app", ""},
-    {"Choose default apps…", ""},
-    {"Make Inkling my default text editor", ""},
     {"Could not set this automatically. Open your file manager, right-click a text or Markdown file, and choose Inkling under “Open with”.", ""},
+    {"All of this, and much more, is in Preferences. This welcome is in the Help menu.", ""},
+    {"Buy bread", ""},
+    {"Call the bank", ""},
+    {"Choose Inkling in Windows Settings…", ""},
+    {"Crash reports", ""},
+    {"Custom colour…", ""},
+    {"Every note is saved as you type, even the ones you never save as a file. Pick how Inkling looks and works; each choice applies right away.", ""},
+    {"Exactly what you type, nothing more. Saved as .txt.", ""},
+    {"Formatted text", ""},
+    {"High contrast light", ""},
+    {"High contrast dark", ""},
+    {"If Inkling crashes, it saves a short report on this computer: the version, the system and where it failed, never the text of your notes. Nothing is sent. To help fix it, attach the report to an issue on GitHub.", ""},
+    {"Inkling closed unexpectedly last time. Everything you had written was restored, and a short report (without the text of your notes) was saved on this computer.", ""},
+    {"Large", ""},
+    {"Light or dark, following the desktop", ""},
+    {"Medium", ""},
+    {"Open anyway", ""},
+    {"Open it with a program made for very large files.", ""},
+    {"Open the crash reports folder", ""},
+    {"Open the folder", ""},
+    {"Open them with Inkling", ""},
+    {"Opening it takes about %1 of memory, and this computer has %2 in all. Everything may slow down while it is open.", ""},
+    {"Opening it takes about %1 of memory. Everything may slow down while it is open.", ""},
+    {"Opening “%1” (%2)…", ""},
+    {"Same as the system", ""},
+    {"Small", ""},
+    {"System colour", ""},
+    {"Text and Markdown files now open in Inkling.", ""},
+    {"Text and Markdown files you open from the file manager will open here.", ""},
+    {"Text files", ""},
+    {"Text size", ""},
+    {"The symbols turn into formatting as you type. Saved as Markdown (.md).", ""},
+    {"Theme colour", ""},
+    {"Very large", ""},
+    {"Weekend", ""},
+    {"Welcome…", ""},
+    {"Windows lets you pick the app for .txt and .md files in its Default apps page.", ""},
+    {"“%1” is a very large file (%2).", ""},
+    {"“%1” is too large for Inkling (%2).", ""},

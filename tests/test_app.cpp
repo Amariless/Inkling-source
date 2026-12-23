@@ -13,6 +13,12 @@
 #include "tabbar.h"
 #include "updates.h"
 #include "platform.h"
+#include "crashlog.h"
+#include "dialogs.h"
+#include "welcome.h"
+#include <QScrollArea>
+#include <QTimer>
+#include <QScopeGuard>
 
 #include <QFile>
 #include <QDir>
@@ -193,6 +199,37 @@ private Q_SLOTS:
         // Opening the same file again only focuses it.
         inkApp()->openFiles({path}, w);
         QCOMPARE(w->tabCount(), before);
+    }
+
+    void bigFilesOpenInTheBackground()
+    {
+        // Over 2 MB: the tab shows at once and the text follows.
+        QByteArray data;
+        for (int i = 0; i < 70000; ++i)
+            data += "una línea de texto bastante larga, número " + QByteArray::number(i) + "\r\n";
+        const QString path = dir + QStringLiteral("/grande.log");
+        writeFile(path, data);
+        MainWindow *w = win();
+        inkApp()->openFiles({path}, w);
+        Document *d = w->currentDoc();
+        QCOMPARE(d->path, path);
+        QVERIFY(!d->isLoaded());
+        QVERIFY(!w->currentEditor());
+        QTRY_VERIFY_WITH_TIMEOUT(w->currentEditor(), 10000);
+        QVERIFY(d->isLoaded());
+        QVERIFY(!d->isModified());
+        QCOMPARE(d->mode, Document::Mode::Plain);
+        QCOMPARE(d->eol, Document::Eol::CRLF);
+        QCOMPARE(d->text()->blockCount(), 70001);
+        QCOMPARE(d->text()->firstBlock().text(), QStringLiteral("una línea de texto bastante larga, número 0"));
+        QVERIFY(!d->diskChangedSinceStamp());
+        QVERIFY(d->text()->isUndoRedoEnabled());
+        // Closing a tab while its file is still being read is harmless.
+        writeFile(dir + QStringLiteral("/grande2.log"), data);
+        inkApp()->openFiles({dir + QStringLiteral("/grande2.log")}, w);
+        QVERIFY(w->closeTab(w->currentIndex()));
+        QTest::qWait(300);
+        QVERIFY(w->closeTab(w->tabCount() - 1));
     }
 
     void encodingRoundTrip()
@@ -1076,6 +1113,89 @@ private Q_SLOTS:
         cfg().theme = before;
         cfg().accent = accentBefore;
         inkApp()->applyTheme();
+    }
+
+    void highContrast()
+    {
+        // "Automatic" follows the desktop's request for high contrast, and a
+        // chosen accent does not water it down.
+        QCOMPARE(theme::resolve(QStringLiteral("system"), QStringLiteral("paper"), QStringLiteral("dusk"), {}, false, true).id,
+                 QStringLiteral("contrast-light"));
+        QCOMPARE(theme::resolve(QStringLiteral("system"), QStringLiteral("paper"), QStringLiteral("dusk"), {}, true, true).id,
+                 QStringLiteral("contrast-dark"));
+        QCOMPARE(theme::resolve(QStringLiteral("system"), QStringLiteral("paper"), QStringLiteral("dusk"), {}, true, false).id,
+                 QStringLiteral("dusk"));
+        const Theme hc = theme::resolve(QStringLiteral("contrast-dark"), {}, {}, QStringLiteral("#202020"), true);
+        QCOMPARE(hc.accent, theme::byId(QStringLiteral("contrast-dark")).accent);
+        for (const char *id : {"contrast-light", "contrast-dark"}) {
+            const Theme &t = theme::byId(QLatin1String(id));
+            QVERIFY(theme::contrast(t.text, t.editor) >= 15);
+            QVERIFY(theme::contrast(t.muted, t.editor) >= 7);
+            QVERIFY(theme::contrast(t.muted, t.surface) >= 7);
+            QVERIFY(theme::contrast(t.text, t.pressed()) >= 7);
+        }
+    }
+
+    void welcome()
+    {
+        const Settings before = cfg();
+        cfg().theme = QStringLiteral("light");
+        inkApp()->applySettings();
+        QTimer::singleShot(0, this, [this, before] {
+            auto *d = qobject_cast<WelcomeDialog *>(QApplication::activeModalWidget());
+            QVERIFY(d);
+            const auto close = qScopeGuard([d] { d->reject(); }); // never left open by a failed check
+            d->activateWindow();
+            QVERIFY(QTest::qWaitForWindowActive(d));
+            // It fits a 1366x768 screen (less a panel) without scrolling.
+            QVERIFY2(d->width() <= 1366 && d->height() <= 728, qPrintable(QStringLiteral("%1x%2").arg(d->width()).arg(d->height())));
+            auto *scroll = d->findChild<QScrollArea *>();
+            QVERIFY(scroll);
+            QVERIFY(scroll->widget()->minimumSizeHint().height() <= scroll->viewport()->height());
+            // Themes are buttons: clicking (or Space on) one applies it at once.
+            QAbstractButton *dark = nullptr;
+            QAbstractButton *plain = nullptr;
+            for (QAbstractButton *b : d->findChildren<QAbstractButton *>()) {
+                if (b->text() == QStringLiteral("Dark"))
+                    dark = b;
+                if (b->text() == QStringLiteral("Plain text"))
+                    plain = b;
+            }
+            QVERIFY(dark && plain);
+            dark->setFocus();
+            QTest::keyClick(dark, Qt::Key_Space);
+            QCOMPARE(cfg().theme, QStringLiteral("dark"));
+            QCOMPARE(theme::current().id, QStringLiteral("dark"));
+            // Arrow keys move along the themes and pick them, like radio buttons.
+            QTest::keyClick(dark, Qt::Key_Right);
+            QCOMPARE(cfg().theme, QStringLiteral("paper"));
+            QTest::keyClick(QApplication::focusWidget(), Qt::Key_Left);
+            QCOMPARE(cfg().theme, QStringLiteral("dark"));
+            QTest::keyClick(plain, Qt::Key_Space);
+            QCOMPARE(cfg().defaultMode, QStringLiteral("plain"));
+            // Escape skips it, keeping what was chosen.
+            QTest::keyClick(d, Qt::Key_Escape);
+            QVERIFY(!d->isVisible());
+            Q_UNUSED(before);
+        });
+        dialogs::firstRun(win());
+        QVERIFY(cfg().firstRunDone);
+        QCOMPARE(cfg().theme, QStringLiteral("dark"));
+        cfg() = before;
+        cfg().firstRunDone = true;
+        inkApp()->applySettings();
+    }
+
+    void crashReports()
+    {
+        const QString folder = crashlog::folder();
+        QVERIFY(!folder.isEmpty());
+        QVERIFY(crashlog::fresh().isEmpty());
+        writeFile(folder + QStringLiteral("/crash-123.txt"), "Inkling\nSignal: SIGSEGV\n");
+        QCOMPARE(crashlog::fresh().size(), 1);
+        crashlog::acknowledge();
+        QVERIFY(crashlog::fresh().isEmpty());
+        QVERIFY(QFileInfo::exists(folder + QStringLiteral("/crash-123-seen.txt")));
     }
 
     void findInAllTabs()

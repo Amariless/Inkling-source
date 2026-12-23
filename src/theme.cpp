@@ -67,6 +67,13 @@ const QList<Theme> &all()
          QColor(QRgb(0x191724)), QColor(QRgb(0x1f1d2e)), QColor(QRgb(0x26233a)), QColor(QRgb(0xe0def4)), QColor(QRgb(0x908caa)), QColor(QRgb(0x393552)), QColor(QRgb(0xc4a7e7))},
         {QStringLiteral("midnight"), QT_TRANSLATE_NOOP("Inkling", "Midnight"), true,
          QColor(QRgb(0x000000)), QColor(QRgb(0x0b0b0d)), QColor(QRgb(0x151518)), QColor(QRgb(0xd6d6da)), QColor(QRgb(0x8a8a92)), QColor(QRgb(0x232328)), QColor(QRgb(0x7aa2f7))},
+        // For low vision, and what "Automatic" becomes when the desktop asks
+        // for high contrast: pure black and white, strong rules, every
+        // secondary text at 7:1 or more.
+        {QStringLiteral("contrast-light"), QT_TRANSLATE_NOOP("Inkling", "High contrast light"), false,
+         QColor(QRgb(0xffffff)), QColor(QRgb(0xffffff)), QColor(QRgb(0xf6f6f6)), QColor(QRgb(0x000000)), QColor(QRgb(0x2b2b2b)), QColor(QRgb(0x4a4a4a)), QColor(QRgb(0x0039b5))},
+        {QStringLiteral("contrast-dark"), QT_TRANSLATE_NOOP("Inkling", "High contrast dark"), true,
+         QColor(QRgb(0x000000)), QColor(QRgb(0x000000)), QColor(QRgb(0x101010)), QColor(QRgb(0xffffff)), QColor(QRgb(0xd8d8d8)), QColor(QRgb(0xbdbdbd)), QColor(QRgb(0xffd400))},
     };
     return t;
 }
@@ -101,11 +108,15 @@ QColor systemAccent()
     return c;
 }
 
-Theme resolve(const QString &id, const QString &light, const QString &dark, const QString &accent, bool systemDark)
+Theme resolve(const QString &id, const QString &light, const QString &dark, const QString &accent, bool systemDark,
+              bool systemHighContrast)
 {
-    Theme t = id == u"system" ? byId(systemDark ? dark : light) : byId(id);
+    Theme t = id != u"system"      ? byId(id)
+            : systemHighContrast ? byId(systemDark ? QStringLiteral("contrast-dark") : QStringLiteral("contrast-light"))
+                                 : byId(systemDark ? dark : light);
+    // A chosen accent would undo what the high-contrast themes are for.
     const QColor a = accent == u"system" ? systemAccent() : QColor(accent);
-    if (!accent.isEmpty() && a.isValid())
+    if (!accent.isEmpty() && a.isValid() && !t.id.startsWith(u"contrast"))
         t.accent = a;
     return t;
 }
@@ -188,14 +199,14 @@ QSpinBox::up-button, QSpinBox::down-button, QDoubleSpinBox::up-button, QDoubleSp
 QComboBox QAbstractItemView { background: %surface; color: %text; border: 1px solid %border; selection-background-color: %hover; selection-color: %text; outline: 0; }
 QPushButton { background: %surface; color: %text; border: 1px solid %border; border-radius: 6px; padding: 5px 14px; min-height: 18px; }
 QPushButton:hover { background: %hover; }
-QPushButton:pressed { background: %border; }
+QPushButton:pressed { background: %pressed; }
 QPushButton:default { background: %accentFill; color: %accentText; border: 1px solid %accentFill; }
 QPushButton:focus { border: 1px solid %accent; }
 QPushButton:default:focus { border: 1px solid %text; }
 QPushButton:disabled { color: %muted; }
 QToolButton { background: transparent; color: %text; border: none; border-radius: 6px; padding: 4px; }
 QToolButton:hover { background: %hover; }
-QToolButton:pressed, QToolButton:checked { background: %border; }
+QToolButton:pressed, QToolButton:checked { background: %pressed; }
 QToolButton:focus { border: 1px solid %accent; }
 QToolButton::menu-indicator { image: none; width: 0; }
 QListWidget, QTreeWidget, QTableWidget, QListView, QTreeView {
@@ -235,11 +246,14 @@ QTabBar QToolButton { background: %chrome; border-radius: 4px; }
     QColor hoverSoft = t.hover();
     hoverSoft.setAlphaF(hoverSoft.alphaF() * 0.6);
     QColor banner = mix(t.editor, t.accent, 0.12);
+    if (t.id.startsWith(u"contrast")) // a shade of grey alone is not enough here
+        s += QStringLiteral("QToolButton:checked { border: 1px solid %text; }\n");
     s.replace(QStringLiteral("%surface"), surface)
         .replace(QStringLiteral("%selection"), css(sel))
         .replace(QStringLiteral("%text"), text)
         .replace(QStringLiteral("%muted"), muted)
         .replace(QStringLiteral("%border"), border)
+        .replace(QStringLiteral("%pressed"), css(t.pressed()))
         .replace(QStringLiteral("%accentText"), css(t.accentText()))
         .replace(QStringLiteral("%accentFill"), css(t.accentFill()))
         .replace(QStringLiteral("%link"), css(t.link()))
@@ -287,6 +301,12 @@ QColor Theme::matchCurrent() const
     QColor c(0xff, 0x8c, 0x1a);
     c.setAlphaF(dark ? 0.7 : 0.75);
     return c;
+}
+
+QColor Theme::pressed() const
+{
+    // The high-contrast themes' rules are too close to the text to sit under it.
+    return id.startsWith(u"contrast") ? theme::mix(surface, text, 0.25) : border;
 }
 
 QColor Theme::accentText() const

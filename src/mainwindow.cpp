@@ -106,7 +106,7 @@ QHash<QString, Icon> actionIcons()
         {"view.wordWrap", Icon::Wrap}, {"view.lineNumbers", Icon::LineNumbers}, {"view.readingWidth", Icon::Indent}, {"view.outline", Icon::Outline},
         {"view.fullscreen", Icon::Fullscreen}, {"view.focus", Icon::Focus}, {"view.onTop", Icon::Pin},
         {"view.palette", Icon::Terminal}, {"tabs.next", Icon::TabNext}, {"tabs.prev", Icon::TabPrev},
-        {"tabs.pin", Icon::Pin}, {"help.shortcuts", Icon::Keyboard}, {"help.about", Icon::Info}, {"help.updates", Icon::Update},
+        {"tabs.pin", Icon::Pin}, {"help.shortcuts", Icon::Keyboard}, {"help.about", Icon::Info}, {"help.welcome", Icon::Theme}, {"help.updates", Icon::Update},
     };
     QHash<QString, Icon> out;
     for (const auto &p : list)
@@ -498,7 +498,7 @@ void MainWindow::buildMenus()
                "view.outline", "view.split", "", "view.fullscreen", "view.focus", "view.dimSentence", "view.dimParagraph", "view.typewriter", "view.onTop", "", "view.palette"});
 
     QMenu *help = mb->addMenu(tr("&Help"));
-    add(help, {"view.palette", "help.shortcuts", "", "help.updates", "help.about"});
+    add(help, {"view.palette", "help.shortcuts", "help.welcome", "", "help.updates", "help.about"});
 }
 
 void MainWindow::buildRecentMenu()
@@ -717,6 +717,7 @@ void MainWindow::onAction(const QString &id)
     else if (id == u"help.shortcuts") inkApp()->showPreferences(this, 5);
     else if (id == u"help.updates") inkApp()->updates()->checkNow(this);
     else if (id == u"help.about") dialogs::about(this);
+    else if (id == u"help.welcome") dialogs::firstRun(this);
 }
 
 // --- tabs and documents ---------------------------------------------------------
@@ -835,6 +836,10 @@ void MainWindow::addDocument(Document *d, int index, bool activate, DocPage *pag
         page->setParent(m_stack);
     m_stack->addWidget(page);
     connect(page, &DocPage::editorCreated, this, [this, page](Editor *e) { onEditorCreated(page, e); });
+    connect(page, &DocPage::closeRequested, this, [this, page] {
+        if (page->doc())
+            closeTab(m_tabs->indexOf(page->doc()));
+    }, Qt::QueuedConnection);
     watchDocument(d);
     int i;
     {
@@ -1141,12 +1146,16 @@ void MainWindow::updatePosition()
 
 void MainWindow::scheduleCounts()
 {
-    // Small notes update on every keystroke; huge ones at most every 300 ms.
+    // Small notes update on every keystroke, big ones at most every 300 ms
+    // and huge ones (a log of millions of characters) once typing pauses.
     Editor *e = currentEditor();
-    if (e && e->document()->characterCount() < 300000)
+    const int chars = e ? e->document()->characterCount() : 0;
+    if (e && chars < 300000)
         updateCounts();
+    else if (chars > 5000000)
+        m_countTimer.start(1500);
     else if (!m_countTimer.isActive())
-        m_countTimer.start();
+        m_countTimer.start(300);
 }
 
 void MainWindow::updateCounts()
@@ -1168,17 +1177,31 @@ void MainWindow::updateCounts()
         const QString s = c.selectedText();
         m_status->counts()->setText(tr("Selection: %1").arg(words(countWords(s))) + QStringLiteral(" · ") + chars(s));
     } else {
-        const QString s = e->document()->toPlainText();
-        const int n = countWords(s);
-        m_status->counts()->setText(words(n) + QStringLiteral(" · ") + chars(s));
+        // Line by line: a copy of a big file's whole text would be a second
+        // copy of it in memory, every time the counts change.
+        int n = 0, all = 0, noSpaces = 0;
+        const QTextDocument *doc = e->document();
+        for (QTextBlock b = doc->firstBlock(); b.isValid(); b = b.next()) {
+            const QString s = b.text();
+            n += countWords(s);
+            for (QChar ch : s) {
+                if (ch == QChar::ObjectReplacementCharacter)
+                    continue;
+                ++all;
+                if (!ch.isSpace())
+                    ++noSpaces;
+            }
+        }
+        const int paragraphs = doc->blockCount();
+        all += paragraphs - 1; // the line breaks
+        m_status->counts()->setText(words(n) + QStringLiteral(" · ")
+                                    + (all == 1 ? tr("1 character") : tr("%1 characters").arg(loc.toString(all))));
         // The details: what was written since Inkling started, and how long it reads.
         Document *d = currentDoc();
         if (d && d->wordsAtStart < 0)
             d->wordsAtStart = n;
         const int written = d ? n - d->wordsAtStart : 0;
         const int minutes = qMax(1, int(std::lround(n / 230.0)));
-        const int paragraphs = int(std::count_if(s.cbegin(), s.cend(), [](QChar ch) { return ch == u'\n'; })) + 1;
-        const int noSpaces = int(std::count_if(s.cbegin(), s.cend(), [](QChar ch) { return !ch.isSpace() && ch != QChar::ObjectReplacementCharacter; }));
         QStringList tip;
         tip << tr("This session: %1").arg((written > 0 ? QStringLiteral("+") : QString()) + words(written))
             << tr("Reading time: about %1 min").arg(loc.toString(minutes))
@@ -1774,8 +1797,8 @@ bool MainWindow::exportPandoc(Document *d, QString target)
     if (pandoc.isEmpty()) {
         dialogs::message(this, tr("Export with Pandoc"),
                          tr("Pandoc is not installed. It is a free program that turns notes into Word, OpenDocument, EPUB, "
-                            "LaTeX and many other formats; once installed, Inkling uses it from here.")
-                             + QStringLiteral("\n\nhttps://pandoc.org/installing.html"));
+                            "LaTeX and many other formats; once installed, Inkling uses it from here.").toHtmlEscaped()
+                             + QStringLiteral("<br><br><a href=\"https://pandoc.org/installing.html\">pandoc.org/installing.html</a>"));
         return false;
     }
     if (target.isEmpty()) {
@@ -2250,22 +2273,6 @@ void MainWindow::changeEvent(QEvent *e)
     }
     QWidget::changeEvent(e);
 }
-
-#ifdef Q_OS_LINUX
-void MainWindow::moveEvent(QMoveEvent *e)
-{
-    QWidget::moveEvent(e);
-    // Some X11 compositors (seen on this app's target hardware: AMD
-    // integrated graphics) occasionally fail to repaint the strip the window
-    // used to cover while it is being dragged with startSystemMove(),
-    // leaving a stale smear until the window is minimized and restored.
-    // Queuing a full repaint on every reported position keeps our own
-    // content correct even when the compositor's damage tracking misses a
-    // frame; it only runs while a window is actually being moved, so it has
-    // no effect on idle CPU use.
-    update();
-}
-#endif
 
 void MainWindow::resizeEvent(QResizeEvent *e)
 {

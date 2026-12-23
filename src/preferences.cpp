@@ -25,6 +25,7 @@
 #include <QListWidget>
 #include "dialogs.h"
 #include <QPushButton>
+#include <QScreen>
 #include <QScrollArea>
 #include <QSpinBox>
 #include <QStackedWidget>
@@ -108,11 +109,14 @@ QWidget *page(QFormLayout **form)
     (*form)->setVerticalSpacing(10);
     (*form)->setFieldGrowthPolicy(QFormLayout::AllNonFixedFieldsGrow);
     (*form)->setLabelAlignment(Qt::AlignLeft);
+    // Long labels (German, French, big text) put their control on the next
+    // line instead of pushing the column past the window's edge.
+    (*form)->setRowWrapPolicy(QFormLayout::WrapLongRows);
     auto *scroll = new QScrollArea;
     scroll->setWidget(inner);
     scroll->setWidgetResizable(true);
     scroll->setFrameShape(QFrame::NoFrame);
-    scroll->setHorizontalScrollBarPolicy(Qt::ScrollBarAlwaysOff);
+    scroll->setHorizontalScrollBarPolicy(Qt::ScrollBarAsNeeded);
     return scroll;
 }
 
@@ -132,7 +136,12 @@ PreferencesDialog::PreferencesDialog(QWidget *parent)
     : FramedDialog(parent, true)
 {
     setWindowTitle(tr("Preferences"));
-    setMinimumSize(820, 560);
+    // Fits a 1366x768 screen at 150% scaling; bigger when there is room.
+    setMinimumSize(520, 340);
+    QRect avail(0, 0, 1366, 728);
+    if (const QScreen *sc = parent ? parent->screen() : QGuiApplication::primaryScreen())
+        avail = sc->availableGeometry();
+    resize(qMin(820, avail.width() - 24), qMin(600, avail.height() - 24));
     if (!cfg().prefsGeometry.isEmpty())
         restoreGeometry(cfg().prefsGeometry);
 
@@ -154,16 +163,7 @@ PreferencesDialog::PreferencesDialog(QWidget *parent)
         m_nav->addItem(p.first);
         m_pages->addWidget(p.second);
     }
-    connect(m_nav, &QListWidget::currentRowChanged, this, [this](int row) {
-        m_pages->setCurrentIndex(row);
-        // Some Linux graphics drivers do not fully invalidate the area of a
-        // QStackedWidget page that was hidden and is shown again, leaving a
-        // ghost of the previous page's controls behind until something else
-        // forces a repaint (moving the mouse over it, or minimizing and
-        // restoring the window). Asking for a full repaint right away avoids
-        // that overlap.
-        m_pages->currentWidget()->update();
-    });
+    connect(m_nav, &QListWidget::currentRowChanged, m_pages, &QStackedWidget::setCurrentIndex);
     m_nav->setCurrentRow(0);
 
     auto *h = new QHBoxLayout(body());
@@ -233,7 +233,6 @@ void PreferencesDialog::addReset(QFormLayout *form, int page)
     auto *row = new QHBoxLayout;
     row->addStretch(1);
     auto *b = new QPushButton(tr("Reset this section"));
-    b->setToolTip(tr("Puts every option on this page back to its default value."));
     connect(b, &QPushButton::clicked, this, [this, page] { resetSection(page); });
     row->addWidget(b);
     form->addItem(new QSpacerItem(0, 18));
@@ -392,40 +391,36 @@ QWidget *PreferencesDialog::buildAppearance()
     b.combo(tr("Light theme for automatic mode"), themeItems(false), s.themeLight);
     b.combo(tr("Dark theme for automatic mode"), themeItems(false), s.themeDark);
 
+    // The theme's own colour, the desktop's, or one picked here.
     auto *accentRow = new QWidget;
     auto *ah = new QHBoxLayout(accentRow);
     ah->setContentsMargins(0, 0, 0, 0);
-    auto *pick = new QPushButton(tr("Choose…"));
-    auto *reset = new QPushButton(tr("Use theme colour"));
-    auto *system = new QPushButton(tr("Use system colour"));
     auto *swatch = new QLabel;
     swatch->setFixedSize(22, 22);
-    auto updateSwatch = [swatch] {
+    auto *accent = new QComboBox;
+    accent->addItem(tr("Theme colour"), QString());
+    accent->addItem(tr("System colour"), QStringLiteral("system"));
+    accent->addItem(tr("Custom colour…"), QStringLiteral("custom"));
+    auto sync = [swatch, accent] {
         swatch->setStyleSheet(QStringLiteral("background:%1; border-radius:11px;").arg(theme::current().accent.name()));
+        const QSignalBlocker block(accent);
+        const QString &a = cfg().accent;
+        accent->setCurrentIndex(a.isEmpty() ? 0 : a == u"system" ? 1 : 2);
     };
-    updateSwatch();
+    sync();
     ah->addWidget(swatch);
-    ah->addWidget(pick);
-    ah->addWidget(reset);
-    ah->addWidget(system);
-    ah->addStretch(1);
-    connect(pick, &QPushButton::clicked, this, [this, updateSwatch] {
-        const QColor c = dialogs::getColor(this, theme::current().accent, tr("Accent colour"));
-        if (c.isValid()) {
-            cfg().accent = c.name();
-            changed();
-            updateSwatch();
+    ah->addWidget(accent, 1);
+    connect(accent, &QComboBox::activated, this, [this, accent, sync](int i) {
+        const QString what = accent->itemData(i).toString();
+        if (what == u"custom") {
+            const QColor c = dialogs::getColor(this, theme::current().accent, tr("Accent colour"));
+            if (c.isValid())
+                cfg().accent = c.name();
+        } else {
+            cfg().accent = what;
         }
-    });
-    connect(reset, &QPushButton::clicked, this, [this, updateSwatch] {
-        cfg().accent.clear();
         changed();
-        updateSwatch();
-    });
-    connect(system, &QPushButton::clicked, this, [this, updateSwatch] {
-        cfg().accent = QStringLiteral("system");
-        changed();
-        updateSwatch();
+        sync();
     });
     f->addRow(tr("Accent colour"), accentRow);
 
@@ -730,6 +725,19 @@ QWidget *PreferencesDialog::buildAdvanced()
     f->addRow(open);
     if (Settings::portable())
         b.hint(tr("Portable mode is active (a “portable” file sits next to the program)."));
+    b.section(tr("Crash reports"));
+    b.hint(tr("If Inkling crashes, it saves a short report on this computer: the version, the system and where it failed, "
+              "never the text of your notes. Nothing is sent. To help fix it, attach the report to an issue on GitHub."));
+    auto *crashes = new QPushButton(tr("Open the crash reports folder"));
+    connect(crashes, &QPushButton::clicked, this, [] {
+        const QString dir = Settings::dataDir() + QStringLiteral("/crashes");
+        QDir().mkpath(dir);
+        QDesktopServices::openUrl(QUrl::fromLocalFile(dir));
+    });
+    auto *crashRow = new QHBoxLayout;
+    crashRow->addWidget(crashes);
+    crashRow->addStretch(1);
+    f->addRow(crashRow);
     b.section(tr("Settings file"));
     b.hint(tr("Take your preferences and shortcuts to another computer, or keep a copy."));
     auto *exportBtn = new QPushButton(tr("Export settings…"));

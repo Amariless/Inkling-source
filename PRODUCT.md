@@ -43,7 +43,7 @@ What a neighbouring app can't honestly claim all at once:
 
 - **Editing:** rich Markdown editor and plain-text editor; tabs that tear off into windows; split view; find and replace; command palette; outline; several cursors; tables; code blocks with highlighting for 28 languages; images; spell checking.
 - **Safety net:** autosave, session restore, reopen closed tabs, version history with a line diff, external change detection.
-- **Appearance:** eight colour themes (Light, Dark, Paper, Solarized, Mint, Nord, Dusk, Midnight), following the system or fixed, with an optional accent colour; focus mode, focused writing (dimming, typewriter scrolling).
+- **Appearance:** ten colour themes (Light, Dark, Paper, Solarized, Mint, Nord, Dusk, Midnight, and High contrast light and dark), following the system (including its high-contrast setting) or fixed, with an optional accent colour; focus mode, focused writing (dimming, typewriter scrolling).
 - **Constraints:**
   - Speed comes first. No animation, effect or feature may slow startup or typing.
   - Native widgets: Qt Widgets with a generated style sheet over Fusion. No web technology.
@@ -75,6 +75,6 @@ What a neighbouring app can't honestly claim all at once:
 
 - Full keyboard use: every action has a menu entry or shortcut, and shortcuts can be changed.
 - Screen readers: every control, including icon-only buttons, has an accessible name.
-- Readable in every theme: text and controls must keep contrast in all eight themes, light and dark.
+- Readable in every theme: text and controls must keep contrast in all ten themes, light and dark; the two high-contrast themes keep secondary text at 7:1 and follow the desktop's high-contrast setting.
 - Interface font size is adjustable; the editor font, size and line spacing are the user's choice.
 - Right-to-left text is supported in the editor.

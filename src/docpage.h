@@ -31,10 +31,17 @@ public:
 
 Q_SIGNALS:
     void editorCreated(Editor *e);
+    void closeRequested();
 
 private:
     void createEditor();
     void restoreViewState();
+    void startBackgroundLoad();
+    void showWaiting(const QString &text, const QList<Action> &actions);
+
+    QWidget *m_waiting = nullptr;   // "Opening…" or the very-large-file question
+    bool m_hugeAccepted = false;
+    bool m_backgroundTried = false;
 
     QPointer<Document> m_doc;
     Editor *m_editor = nullptr;

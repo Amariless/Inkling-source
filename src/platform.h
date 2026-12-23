@@ -50,4 +50,11 @@ bool canOfferDefaultApp();
 // even be attempted; a Linux failure usually means xdg-mime is missing.
 bool setDefaultApp();
 
+// Whether the desktop asks apps for high contrast (Windows' contrast
+// themes; on Linux, what Qt 6.10+ reads from the desktop portal).
+bool highContrast();
+
+// Physical memory in bytes, or 0 when unknown.
+qint64 totalMemory();
+
 } // namespace platform

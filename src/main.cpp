@@ -1,6 +1,7 @@
 #include "app.h"
 #include "updates.h"
 #include "platform.h"
+#include "preferences.h"
 
 #include <QElapsedTimer>
 #include <QAction>
@@ -83,6 +84,8 @@ int main(int argc, char *argv[])
             for (QWidget *t : QApplication::topLevelWidgets())
                 if (t->isVisible() && (t->inherits("QDialog") || (!w && t->inherits("MainWindow"))))
                     w = t;
+            if (auto *prefs = qobject_cast<PreferencesDialog *>(w); prefs && qEnvironmentVariableIsSet("INKLING_SCREENSHOT_PAGE"))
+                prefs->showPage(qEnvironmentVariableIntValue("INKLING_SCREENSHOT_PAGE"));
             if (w)
                 w->grab().save(shot);
             QCoreApplication::exit(0);

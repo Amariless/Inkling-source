@@ -25,6 +25,7 @@ struct Theme {
     QColor currentLine() const;
     QColor match() const;
     QColor matchCurrent() const;
+    QColor pressed() const; // under a pressed or checked button, readable under text
     QColor accentText() const;
     QColor accentFill() const; // the default button's fill, readable under accentText()
     // Coloured inks for text, each readable on what it is drawn on (4.5:1).
@@ -43,7 +44,9 @@ const Theme &current();
 QColor systemAccent();
 // Resolves "system" against the OS colour scheme and applies the accent
 // (a colour, "system" for the desktop's, or empty for the theme's).
-Theme resolve(const QString &id, const QString &light, const QString &dark, const QString &accent, bool systemDark);
+// With systemHighContrast, "system" picks one of the high-contrast themes.
+Theme resolve(const QString &id, const QString &light, const QString &dark, const QString &accent, bool systemDark,
+              bool systemHighContrast = false);
 void apply(const Theme &t, int uiFontSize);
 QString css(const QColor &c);
 // WCAG contrast ratio between two colours (1 to 21).

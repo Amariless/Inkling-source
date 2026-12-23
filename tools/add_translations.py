@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Appends translations to src/i18n/<lang>.inc.
+"""Appends translations to src/i18n/<lang>.inc (and the empty lines to TEMPLATE.inc).
 
 Input file: blocks of "@ English text" followed by one "<lang> text" line per
 language (es, pt, fr, de, it), C-escaped. Placeholders (%1…), line breaks,
@@ -44,4 +44,11 @@ for lang in LANGS:
             print('exists', lang, en); continue
         text += f'    {{"{en}", "{tr[lang]}"}},\n'
     open(path, 'w', encoding='utf-8').write(text)
+# The template for new languages gets every new text too, left empty.
+path = 'src/i18n/TEMPLATE.inc'
+text = open(path, encoding='utf-8').read()
+for en, tr in entries:
+    if f'{{"{en}",' not in text:
+        text += f'    {{"{en}", ""}},\n'
+open(path, 'w', encoding='utf-8').write(text)
 print('added', len(entries))

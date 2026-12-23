@@ -18,6 +18,7 @@ class PreferencesDialog;
 class QFileSystemWatcher;
 class QLocalServer;
 class QLockFile;
+class QThread;
 class Updates;
 class Session;
 
@@ -47,6 +48,10 @@ public:
     Document *findByPath(const QString &path) const;
     void openFiles(const QStringList &paths, MainWindow *target);
     bool ensureLoaded(Document *d, DocPage *page);
+    // Large plain-text files are read off the GUI thread: the tab shows at
+    // once and its editor arrives with backgroundLoadDone().
+    bool loadsInBackground(const Document *d) const;
+    void loadInBackground(Document *d);
     void closeDocument(Document *d, bool remember = true);
     void moveDocument(Document *d, MainWindow *to, int index);
     void detachToNewWindow(Document *d, MainWindow *from, const QPoint &globalPos);
@@ -81,6 +86,7 @@ public:
 
 Q_SIGNALS:
     void closedTabsChanged();
+    void backgroundLoadDone(const QString &id);
 
 protected:
     bool eventFilter(QObject *o, QEvent *e) override;
@@ -113,6 +119,8 @@ private:
     bool m_wayland = false;
     QSet<QString> m_reloading;
     QSet<QString> m_missing;   // documents whose file disappeared
+    QSet<QString> m_loading;   // documents being read in the background
+    QList<QThread *> m_loaders;
 };
 
 inline App *inkApp() { return static_cast<App *>(QCoreApplication::instance()); }
