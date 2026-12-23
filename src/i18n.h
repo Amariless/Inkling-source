@@ -15,4 +15,6 @@ void install();
 QString current();
 // Every interface language: code and its name written in that language.
 QList<QPair<QString, QString>> languages();
+// Native name of the language the "system" choice resolves to.
+QString automaticName();
 } // namespace i18n

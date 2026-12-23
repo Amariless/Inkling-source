@@ -384,7 +384,7 @@ void WelcomeDialog::build()
     langCol->addWidget(langLabel);
     auto *lang = new QComboBox;
     lang->setObjectName(QStringLiteral("WelcomeLanguage"));
-    lang->addItem(T("Same as the system"), QStringLiteral("system"));
+    lang->addItem(T("Automatic (%1)").arg(i18n::automaticName()), QStringLiteral("system"));
     for (const auto &l : i18n::languages())
         lang->addItem(l.second, l.first);
     lang->setCurrentIndex(qMax(0, lang->findData(cfg().language)));

@@ -540,7 +540,6 @@
     {"Opening it takes about %1 of memory, and this computer has %2 in all. Everything may slow down while it is open.", ""},
     {"Opening it takes about %1 of memory. Everything may slow down while it is open.", ""},
     {"Opening “%1” (%2)…", ""},
-    {"Same as the system", ""},
     {"Small", ""},
     {"System colour", ""},
     {"Text and Markdown files now open in Inkling.", ""},
@@ -555,3 +554,4 @@
     {"Windows lets you pick the app for .txt and .md files in its Default apps page.", ""},
     {"“%1” is a very large file (%2).", ""},
     {"“%1” is too large for Inkling (%2).", ""},
+    {"Automatic (%1)", ""},

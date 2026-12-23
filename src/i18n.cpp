@@ -98,6 +98,13 @@ QString current()
     return findLanguage(lang) ? lang : QStringLiteral("en");
 }
 
+QString automaticName()
+{
+    QString lang = QLocale::system().name().left(2);
+    const Language *l = findLanguage(lang);
+    return l ? QString::fromUtf8(l->name) : QStringLiteral("English");
+}
+
 QList<QPair<QString, QString>> languages()
 {
     QList<QPair<QString, QString>> out;

@@ -338,7 +338,7 @@ QWidget *PreferencesDialog::buildGeneral()
     Builder b{this, f, [this] { changed(); }};
     Settings &s = cfg();
     b.section(tr("Language"));
-    QList<QPair<QString, QString>> langs{{tr("Automatic"), QStringLiteral("system")}};
+    QList<QPair<QString, QString>> langs{{tr("Automatic (%1)").arg(i18n::automaticName()), QStringLiteral("system")}};
     for (const auto &[code, name] : i18n::languages())
         langs.append({name, code});
     b.combo(tr("Interface language"), langs, s.language);

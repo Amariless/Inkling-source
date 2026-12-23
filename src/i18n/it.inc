@@ -491,7 +491,6 @@
     {"Opening it takes about %1 of memory, and this computer has %2 in all. Everything may slow down while it is open.", "Aprirlo occupa circa %1 di memoria, e questo computer ne ha %2 in tutto. Tutto può rallentare finché resta aperto."},
     {"Opening it takes about %1 of memory. Everything may slow down while it is open.", "Aprirlo occupa circa %1 di memoria. Tutto può rallentare finché resta aperto."},
     {"Opening “%1” (%2)…", "Apertura di “%1” (%2)…"},
-    {"Same as the system", "Come il sistema"},
     {"Small", "Piccolo"},
     {"System colour", "Colore di sistema"},
     {"Text and Markdown files now open in Inkling.", "I file di testo e Markdown ora si aprono in Inkling."},
@@ -506,3 +505,4 @@
     {"Windows lets you pick the app for .txt and .md files in its Default apps page.", "Windows ti permette di scegliere l'app per i file .txt e .md nella pagina App predefinite."},
     {"“%1” is a very large file (%2).", "“%1” è un file molto grande (%2)."},
     {"“%1” is too large for Inkling (%2).", "“%1” è troppo grande per Inkling (%2)."},
+    {"Automatic (%1)", "Automatico (%1)"},
