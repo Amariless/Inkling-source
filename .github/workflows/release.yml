@@ -1,26 +1,18 @@
 name: Release
 
 # Builds Inkling for Linux (AppImage, .deb, .rpm, Flatpak) and Windows (installer + portable zip)
-# and publishes them in the PUBLIC repo Amariless/Inkling; the source
-# stays here, private. Runs when a v* tag is pushed:
-#   git tag -a v1.2.6 -m "Notes for this version" && git push origin v1.2.6
+# and publishes them as a release of the repository this runs in, with the
+# workflow's own token (no token for another repository). Runs when a v* tag
+# is pushed:
+#   git tag -a v1.4.0 -m "Notes for this version" && git push origin v1.4.0
 # The tag message becomes the release notes. It can also be run by hand from
 # the Actions tab (that only builds, it publishes nothing).
 #
-# Each build is attached to a draft release of the same tag in this private
-# repo (release files do not use the Actions artifact quota); the publish job
-# copies them from there and then deletes the draft, so nothing piles up here.
-# Without the token below, publish by hand the same way:
-#   gh release download vX --repo Amariless/Inkling -D out
-#   (cd out && sha256sum * > SHA256SUMS.txt)
-#   gh release create vX out/* --repo Amariless/Inkling --notes-file notes.md
-#   gh release delete vX --repo Amariless/Inkling --yes
-#
-# Secret (Settings → Secrets and variables → Actions):
-#   RELEASES_TOKEN  fine-grained PAT with "Contents: read & write" on
-#                   Amariless/Inkling. The normal GITHUB_TOKEN cannot
-#                   write to another repo. Without it the builds stay as
-#                   artifacts of the run.
+# Each build is attached to a draft release of the tag (release files do not
+# use the Actions artifact quota); the publish job adds SHA256SUMS.txt and
+# the notes, then makes the draft public. To publish by hand instead:
+#   gh release download vX -D out && (cd out && sha256sum * > SHA256SUMS.txt)
+#   gh release upload vX out/SHA256SUMS.txt && gh release edit vX --draft=false
 
 on:
   push:
@@ -366,41 +358,19 @@ jobs:
     needs: [linux, windows, packages, flatpak, linux-arm64, windows-arm64]
     if: startsWith(github.ref, 'refs/tags/v')
     runs-on: ubuntu-latest
-    env:
-      RELEASES_TOKEN: ${{ secrets.RELEASES_TOKEN }}
     steps:
-      - name: Warn when the publishing token is missing
-        if: env.RELEASES_TOKEN == ''
-        run: |
-          echo "::warning::RELEASES_TOKEN is missing: the builds are attached to the draft release in this repo but were NOT published."
-
       - uses: actions/checkout@v4
-        if: env.RELEASES_TOKEN != ''
         with:
           fetch-depth: 0
 
-      - name: Fetch the builds
-        if: env.RELEASES_TOKEN != ''
+      - name: Checksums, notes, and out of draft
         env:
           GH_TOKEN: ${{ github.token }}
           TAG: ${{ github.ref_name }}
         run: |
+          git fetch --force origin "refs/tags/$TAG:refs/tags/$TAG"
           gh release download "$TAG" --repo "$GITHUB_REPOSITORY" -D out
           (cd out && rm -f SHA256SUMS.txt && sha256sum * > SHA256SUMS.txt)
-
-      - name: Publish in the public repo
-        if: env.RELEASES_TOKEN != ''
-        env:
-          GH_TOKEN: ${{ secrets.RELEASES_TOKEN }}
-          TAG: ${{ github.ref_name }}
-        run: |
+          gh release upload "$TAG" out/SHA256SUMS.txt --repo "$GITHUB_REPOSITORY" --clobber
           git tag -l --format='%(contents)' "$TAG" > notes.md
-          gh release create "$TAG" out/* --repo Amariless/Inkling \
-            --title "Inkling ${TAG#v}" --notes-file notes.md
-
-      - name: Delete the draft (the files now live in the public release)
-        if: env.RELEASES_TOKEN != ''
-        env:
-          GH_TOKEN: ${{ github.token }}
-          TAG: ${{ github.ref_name }}
-        run: gh release delete "$TAG" --repo "$GITHUB_REPOSITORY" --yes
+          gh release edit "$TAG" --repo "$GITHUB_REPOSITORY" --title "Inkling ${TAG#v}" --notes-file notes.md --draft=false --latest

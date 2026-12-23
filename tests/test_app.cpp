@@ -267,7 +267,11 @@ private Q_SLOTS:
         MainWindow *w = win();
         inkApp()->openFiles({path}, w);
         Document *d = w->currentDoc();
+#ifdef Q_OS_WIN
+        QCOMPARE(d->enc, Document::Enc::System); // the Windows code page (1252 here)
+#else
         QCOMPARE(d->enc, Document::Enc::Latin1);
+#endif
         QCOMPARE(d->text()->toPlainText(), QStringLiteral("mañana café"));
         QString err;
         QVERIFY(d->saveToFile(path, &err));
@@ -669,6 +673,9 @@ private Q_SLOTS:
 
     void warnsWhenNotesCannotBeWritten()
     {
+#ifdef Q_OS_WIN
+        QSKIP("Uses Unix folder permissions");
+#endif
 #ifdef Q_OS_UNIX
         if (::geteuid() == 0)
             QSKIP("root writes into read-only folders");
@@ -1175,7 +1182,7 @@ private Q_SLOTS:
         w->activateWindow();
         QVERIFY(QTest::qWaitForWindowActive(w));
         w->showWelcome();
-        WelcomePage *page = w->welcome();
+        QPointer<WelcomePage> page = w->welcome();
         QVERIFY(page);
         const auto cleanup = qScopeGuard([page] { if (page) page->finish(); }); // never left open by a failed check
         QTRY_VERIFY(page->isVisible());
@@ -1266,6 +1273,7 @@ private Q_SLOTS:
             QVERIFY(theme::contrast(fixed.text, g) >= 4.5);
             QVERIFY(theme::contrast(fixed.muted, g) >= 4.5);
         }
+#ifndef Q_OS_WIN
         // Chosen: it follows gtk.css as it changes, without polling.
         const QByteArray desktopEnv = qgetenv("XDG_CURRENT_DESKTOP");
         qputenv("XDG_CURRENT_DESKTOP", "GNOME");
@@ -1285,6 +1293,7 @@ private Q_SLOTS:
         cfg() = before;
         inkApp()->applySettings();
         qputenv("XDG_CURRENT_DESKTOP", desktopEnv);
+#endif
     }
 
     void crashReports()

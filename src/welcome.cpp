@@ -368,7 +368,11 @@ void WelcomePage::changeEvent(QEvent *e)
 
 void WelcomePage::build()
 {
-    delete m_scroll->takeWidget();
+    // Later: this often runs from a click on one of the buttons being replaced.
+    if (QWidget *old = m_scroll->takeWidget()) {
+        old->hide();
+        old->deleteLater();
+    }
     auto *content = new QWidget;
     content->setAutoFillBackground(false);
     auto *page = new QVBoxLayout(content);

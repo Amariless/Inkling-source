@@ -25,6 +25,7 @@ namespace {
 
 QColor g_portalAccent;
 
+#ifndef Q_OS_WIN
 QString configDir()
 {
     const QString x = qEnvironmentVariable("XDG_CONFIG_HOME");
@@ -48,6 +49,8 @@ QByteArray readSmall(const QString &path)
         return {};
     return f.readAll();
 }
+
+#endif
 
 // "239,240,241" (KDE) or "rgb(…)", "#rrggbb", a colour name (CSS).
 QColor parseColor(QString v)
@@ -140,6 +143,7 @@ Colors fromGtkCss(const QByteArray &css)
 Colors read()
 {
     Colors c;
+#ifndef Q_OS_WIN
     if (onKde())
         c = fromKdeGlobals(readSmall(configDir() + QStringLiteral("/kdeglobals")));
     if (c.source.isEmpty()) {
@@ -153,7 +157,7 @@ Colors read()
         c.accent = g_portalAccent;
         c.source += c.source.isEmpty() ? QStringLiteral("portal") : QStringLiteral("+portal");
     }
-#ifdef Q_OS_WIN
+#else
     // AccentColor is 0xAABBGGRR.
     const QSettings dwm(QStringLiteral("HKEY_CURRENT_USER\\Software\\Microsoft\\Windows\\DWM"), QSettings::NativeFormat);
     bool ok = false;
@@ -216,6 +220,7 @@ Watcher::Watcher(QObject *parent)
 
 void Watcher::watchFiles()
 {
+#ifndef Q_OS_WIN // Windows tells through Qt's theme change event
     QStringList want;
     if (onKde())
         want << configDir() + QStringLiteral("/kdeglobals");
@@ -227,6 +232,7 @@ void Watcher::watchFiles()
         if (QFileInfo::exists(dir) && !m_files->directories().contains(dir))
             m_files->addPath(dir);
     }
+#endif
 }
 
 #ifdef INKLING_DBUS
