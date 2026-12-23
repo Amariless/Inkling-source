@@ -49,9 +49,11 @@ fi
 mkdir -p AppDir/usr/plugins/tls
 cp "$QT_PLUGINS/tls/libqopensslbackend.so" AppDir/usr/plugins/tls/
 SSL=()
-for lib in libssl.so.3 libcrypto.so.3; do
+# libcom_err comes in through printing (CUPS > Kerberos) and is on the
+# linuxdeploy exclude list, but minimal installs (openSUSE) may lack it.
+for lib in libssl.so.3 libcrypto.so.3 libcom_err.so.2; do
     path="$(ldconfig -p | awk -v l="$lib" -v a="$([ "$ARCH" = aarch64 ] && echo AArch64 || echo x86-64)" '$1 == l && index($0, a) {print $NF; exit}')"
-    [ -n "$path" ] || { echo "$lib not found (install OpenSSL 3)" >&2; exit 1; }
+    [ -n "$path" ] || { echo "$lib not found (install OpenSSL 3 and libcom-err2)" >&2; exit 1; }
     SSL+=(--library "$path")
 done
 "./linuxdeploy-$ARCH.AppImage" --appdir AppDir \
