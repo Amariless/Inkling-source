@@ -21,6 +21,7 @@ Outline::Outline(QWidget *parent)
 
 void Outline::rebuild(QTextDocument *doc)
 {
+    m_doc = doc;
     clear();
     if (!doc)
         return;

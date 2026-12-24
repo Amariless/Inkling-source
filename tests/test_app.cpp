@@ -1322,6 +1322,58 @@ private Q_SLOTS:
 #endif
     }
 
+    void outlineFollowsTheTab()
+    {
+        const Settings before = cfg();
+        cfg().showOutline = true;
+        inkApp()->applySettings();
+        MainWindow *w = win();
+        auto noteWith = [](const QString &heading) {
+            Document *d = inkApp()->createDocument(Document::Mode::Rich);
+            d->setContent(QStringLiteral("# ") + heading + QStringLiteral("\n\ntext\n"), Document::Mode::Rich, inkApp()->style(), false);
+            return d;
+        };
+        Document *a = noteWith(QStringLiteral("Alpha"));
+        Document *b = noteWith(QStringLiteral("Beta"));
+        w->addDocument(a);
+        w->addDocument(b);
+        auto *outline = w->findChild<QListWidget *>(QStringLiteral("Outline"));
+        QVERIFY(outline);
+        auto shown = [outline] {
+            QStringList t;
+            for (int i = 0; i < outline->count(); ++i)
+                t << outline->item(i)->text().trimmed();
+            return t;
+        };
+        QTRY_VERIFY(outline->isVisible());
+        QCOMPARE(shown(), QStringList{QStringLiteral("Beta")});
+        // Switching tabs shows the headings of the tab now in front.
+        w->setCurrentIndex(w->tabCount() - 2);
+        QCOMPARE(w->currentDoc(), a);
+        QCOMPARE(shown(), QStringList{QStringLiteral("Alpha")});
+        w->setCurrentIndex(w->tabCount() - 1);
+        QCOMPARE(shown(), QStringList{QStringLiteral("Beta")});
+        // Closing the front tab: the one that takes its place.
+        QVERIFY(w->closeTab(w->tabCount() - 1));
+        QCOMPARE(w->currentDoc(), a);
+        QCOMPARE(shown(), QStringList{QStringLiteral("Alpha")});
+        // Moved to another window: each window shows its own front tab.
+        Document *c = noteWith(QStringLiteral("Gamma"));
+        w->addDocument(c);
+        QCOMPARE(shown(), QStringList{QStringLiteral("Gamma")});
+        MainWindow *other = inkApp()->newWindow();
+        inkApp()->moveDocument(c, other, 0);
+        QCOMPARE(w->currentDoc(), a);
+        QCOMPARE(shown(), QStringList{QStringLiteral("Alpha")});
+        auto *otherOutline = other->findChild<QListWidget *>(QStringLiteral("Outline"));
+        QTRY_VERIFY(otherOutline->isVisible());
+        QCOMPARE(otherOutline->item(0)->text().trimmed(), QStringLiteral("Gamma"));
+        other->close();
+        QVERIFY(w->closeTab(w->currentIndex()));
+        cfg() = before;
+        inkApp()->applySettings();
+    }
+
     void crashReports()
     {
         const QString folder = crashlog::folder();

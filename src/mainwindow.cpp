@@ -1338,11 +1338,12 @@ void MainWindow::updateChrome()
     m_status->setVisible(cfg().showStatusBar && !m_focusMode && !welcome);
     m_body->setVisible(!welcome);
     const bool outline = cfg().showOutline && richDoc && !m_focusMode;
-    if (outline != m_outline->isVisible()) {
+    if (outline != !m_outline->isHidden())
         m_outline->setVisible(outline);
-        if (outline)
-            m_outline->rebuild(e->document());
-    }
+    // Shown or not before, it lists the headings of the note in front: after
+    // a tab switch, a close, a tab moved away or the text reloaded.
+    if (outline && m_outline->document() != e->document())
+        m_outline->rebuild(e->document());
     m_header->setTabsVisible(!m_focusMode && !welcome);
     for (auto it = m_act.cbegin(); it != m_act.cend(); ++it)
         if (it.key().startsWith(u"format.") && it.key() != u"format.richMode")
