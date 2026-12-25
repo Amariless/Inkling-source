@@ -88,7 +88,8 @@ public:
     void rememberFileMode(const QString &path, Document::Mode mode);
 
     // --- lifecycle ---
-    void quitApp();
+    // ask: whether to stop and say so when some note could not be written.
+    void quitApp(bool ask = true);
     bool isQuitting() const { return m_quitting; }
     bool isWayland() const { return m_wayland; }
 
@@ -110,6 +111,7 @@ private:
     void startServer();
     void handleMessage(const QByteArray &data);
     void handleExternalChange(Document *d);
+    void warnChangedMeanwhile(Document *d, DocPage *page);
     void checkMissingFiles();
     void installSignalHandlers();
     void applyLineHeight();

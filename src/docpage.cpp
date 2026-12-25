@@ -129,6 +129,18 @@ void DocPage::startBackgroundLoad()
     inkApp()->loadInBackground(m_doc);
 }
 
+void DocPage::askAboutBinary()
+{
+    showWaiting(QStringLiteral("<b>%1</b>").arg(T("“%1” looks like a binary file. Open it anyway?").arg(m_doc->fileName().toHtmlEscaped())),
+                {{T("Open"), [this] {
+                      m_doc->allowBinary = true;
+                      delete m_waiting;
+                      m_waiting = nullptr;
+                      ensureEditor();
+                  }},
+                 {T("Close tab"), [this] { Q_EMIT closeRequested(); }}});
+}
+
 void DocPage::showWaiting(const QString &text, const QList<Action> &actions)
 {
     delete m_waiting;

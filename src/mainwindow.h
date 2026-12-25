@@ -49,6 +49,7 @@ public:
     void findInAllTabs();
     // Writes the note as a web page; asks where when target is empty.
     bool exportHtml(Document *d, QString target);
+    bool exportPdf(const QString &target);
     // Word, OpenDocument, EPUB, LaTeX… through Pandoc, when it is installed.
     bool exportPandoc(Document *d, QString target);
     void newTab();

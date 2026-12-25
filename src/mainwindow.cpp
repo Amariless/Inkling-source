@@ -52,6 +52,7 @@
 #include <QPrinter>
 #include <QProcess>
 #include <QPushButton>
+#include <QTemporaryDir>
 #include <QRegularExpression>
 #include <QScreen>
 #include <QShortcut>
@@ -286,27 +287,11 @@ MainWindow::MainWindow()
                 return;
             if (d->isModified() && !dialogs::confirm(this, tr("Reopen"), tr("Discard your changes and reopen the file?"), tr("Reopen")))
                 return;
-            QFile f(d->path);
-            if (!f.open(QIODevice::ReadOnly))
-                return;
-            QString text;
-            const QByteArray raw = f.readAll();
-            QStringConverter::Encoding qe = QStringConverter::Utf8;
-            switch (e.first) {
-            case Document::Enc::Utf8: qe = QStringConverter::Utf8; break;
-            case Document::Enc::Utf16LE: qe = QStringConverter::Utf16LE; break;
-            case Document::Enc::Utf16BE: qe = QStringConverter::Utf16BE; break;
-            case Document::Enc::Latin1: qe = QStringConverter::Latin1; break;
-            case Document::Enc::System: qe = QStringConverter::System; break;
-            }
-            QStringDecoder dec(qe);
-            text = dec(raw);
-            text.replace(QStringLiteral("\r\n"), QStringLiteral("\n"));
-            d->enc = e.first;
-            d->bom = e.second;
-            d->setContent(text, d->mode, inkApp()->style(), false);
-            d->refreshDiskStamp();
-            updateStatusFile();
+            QString err;
+            if (d->reopenAs(e.first, e.second, inkApp()->style(), &err))
+                updateStatusFile();
+            else
+                dialogs::message(this, tr("Reopen"), tr("Could not read “%1”: %2").arg(d->fileName(), err));
         });
     }
     m_status->encoding()->setMenu(encMenu);
@@ -986,6 +971,24 @@ bool MainWindow::saveDocument(Document *d, bool saveAs)
         if (QFileInfo(path).suffix().isEmpty() && selected != all)
             path += selected == md ? QStringLiteral(".md") : QStringLiteral(".txt");
     }
+    const bool sameFile = !d->isUntitled() && !saveAs;
+    if (sameFile && QFileInfo::exists(d->path) && (d->unreadable || d->fileChanged())) {
+        const int r = dialogs::ask(this, tr("Save"),
+                                   d->unreadable ? tr("“%1” could not be read, so its text is not in this tab.").arg(d->fileName())
+                                                 : tr("“%1” was changed by another program.").arg(d->fileName()),
+                                   d->unreadable ? tr("Saving now replaces all of it with what you see here.")
+                                                 : tr("Saving now replaces that version with yours. A copy of it stays in the version history."),
+                                   {tr("Save anyway"), tr("Save as…"), tr("Cancel")}, 0);
+        if (r == 1)
+            return saveDocument(d, true);
+        if (r != 0)
+            return false;
+        Document theirs(QString(), nullptr);
+        theirs.path = d->path;
+        QString ignored;
+        if (!d->unreadable && theirs.loadFile(inkApp()->style(), &ignored))
+            inkApp()->session()->snapshot(d, theirs.fileText());
+    }
     if (!Document::canEncode(d->contentText(), d->enc)) {
         const QString enc = Document::encName(d->enc, d->bom);
         const int r = dialogs::ask(this, tr("Save"), tr("“%1” has characters that %2 cannot store.").arg(d->displayName(), enc),
@@ -1001,15 +1004,20 @@ bool MainWindow::saveDocument(Document *d, bool saveAs)
     QString err;
     inkApp()->unwatch(d);
     if (!d->isUntitled() && !saveAs) {
-        // A .txt switched to Markdown is saved as .md, and the reverse.
-        const QString wanted = Document::pathForMode(d->path, d->mode);
+        // A .txt switched to Markdown is saved as .md, and the reverse. Not
+        // one that opened as plain text only for its size.
+        const bool tooBig = d->mode == Document::Mode::Plain && QFileInfo(d->path).size() > qint64(cfg().largeFileMB) * 1024 * 1024;
+        const QString wanted = tooBig ? d->path : Document::pathForMode(d->path, d->mode);
         if (wanted != d->path && !QFileInfo::exists(wanted) && QFile::rename(d->path, wanted)) {
             cfg().fileModes.remove(QFileInfo(d->path).absoluteFilePath());
             cfg().recentFiles.removeAll(QFileInfo(d->path).absoluteFilePath());
             path = wanted;
         }
     }
+    const bool renamed = sameFile && path != d->path;
     const bool ok = d->saveToFile(path, &err);
+    if (!ok && renamed)
+        QFile::rename(path, d->path); // as if nothing had happened
     inkApp()->watch(d);
     if (!ok) {
         // A read-only file or folder, a full disk, a missing drive: offer another place.
@@ -1017,7 +1025,7 @@ bool MainWindow::saveDocument(Document *d, bool saveAs)
                                    tr("Your text is still here and safe. You can save it somewhere else."), {tr("Save as…"), tr("Cancel")});
         return r == 0 && saveDocument(d, true);
     }
-    if (Document::modeForPath(path, 0) != d->mode)
+    if (Document::modeForPath(path, QFileInfo(path).size()) != d->mode)
         inkApp()->rememberFileMode(path, d->mode);
     Session *s = inkApp()->session();
     if (cfg().historyEnabled && d->serial != d->snapshotSerial)
@@ -1818,34 +1826,60 @@ void MainWindow::showHistory()
     dlg.exec();
 }
 
+static void printTo(QPrinter *printer, const QTextDocument *doc)
+{
+    std::unique_ptr<QTextDocument> copy(doc->clone());
+    copy->setDefaultFont(inkApp()->editorConfig().font);
+    copy->print(printer);
+}
+
 void MainWindow::printDocument(bool pdf)
 {
     Document *d = currentDoc();
     Editor *e = currentEditor();
     if (!d || !e)
         return;
-    QPrinter printer(QPrinter::HighResolution);
-    printer.setPageMargins(QMarginsF(18, 16, 18, 16), QPageLayout::Millimeter);
     if (pdf) {
         QString base = d->isUntitled() ? d->suggestedFileName() : d->path;
         base = QFileInfo(base).completeBaseName();
         const QString dir = d->isUntitled() ? QStandardPaths::writableLocation(QStandardPaths::DocumentsLocation) : QFileInfo(d->path).absolutePath();
         const QString path = QFileDialog::getSaveFileName(this, tr("Export as PDF"), dir + u'/' + base + QStringLiteral(".pdf"), tr("PDF (*.pdf)"));
-        if (path.isEmpty())
-            return;
-        printer.setOutputFormat(QPrinter::PdfFormat);
-        printer.setOutputFileName(path);
-        printer.setDocName(d->displayName());
-    } else {
-        QPrintDialog dlg(&printer, this);
-        dlg.setWindowTitle(tr("Print"));
-        if (dlg.exec() != QDialog::Accepted)
-            return;
+        if (!path.isEmpty())
+            exportPdf(path);
+        return;
     }
-    std::unique_ptr<QTextDocument> copy(e->document()->clone());
-    QFont f = inkApp()->editorConfig().font;
-    copy->setDefaultFont(f);
-    copy->print(&printer);
+    QPrinter printer(QPrinter::HighResolution);
+    printer.setPageMargins(QMarginsF(18, 16, 18, 16), QPageLayout::Millimeter);
+    QPrintDialog dlg(&printer, this);
+    dlg.setWindowTitle(tr("Print"));
+    if (dlg.exec() == QDialog::Accepted)
+        printTo(&printer, e->document());
+}
+
+bool MainWindow::exportPdf(const QString &target)
+{
+    Document *d = currentDoc();
+    Editor *e = currentEditor();
+    if (!d || !e)
+        return false;
+    QPrinter printer(QPrinter::HighResolution);
+    printer.setPageMargins(QMarginsF(18, 16, 18, 16), QPageLayout::Millimeter);
+    printer.setOutputFormat(QPrinter::PdfFormat);
+    // Printing says nothing when a file cannot be written or does not fit:
+    // made apart first, and put in its place only if it is complete.
+    QTemporaryDir tmp;
+    const QString made = tmp.filePath(QStringLiteral("note.pdf"));
+    printer.setOutputFileName(made);
+    printer.setDocName(d->displayName());
+    printTo(&printer, e->document());
+    QFile f(made);
+    const QByteArray data = f.open(QIODevice::ReadOnly) ? f.readAll() : QByteArray();
+    QString err;
+    if (data.trimmed().endsWith("%%EOF") && Document::writeFile(target, data, &err))
+        return true;
+    dialogs::message(this, tr("Export as PDF"), tr("Could not write %1.").arg(QDir::toNativeSeparators(target))
+                                                    + (err.isEmpty() ? QString() : u"\n\n" + err));
+    return false;
 }
 
 bool MainWindow::exportPandoc(Document *d, QString target)

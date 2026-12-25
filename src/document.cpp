@@ -1,8 +1,11 @@
 #include "document.h"
 #include "images.h"
 #include "settings.h"
+#include "textops.h"
 
 #include <QCoreApplication>
+#include <QCryptographicHash>
+#include <QRegularExpression>
 #include <QFile>
 #include <QDir>
 #include <QFileInfo>
@@ -14,6 +17,11 @@
 #include <QTextBlock>
 #include <QElapsedTimer>
 #include <QTimer>
+
+#ifdef Q_OS_UNIX
+#include <sys/stat.h>
+#include <unistd.h>
+#endif
 
 Document::Document(const QString &id, QObject *parent)
     : QObject(parent)
@@ -88,17 +96,122 @@ void prepare(QTextDocument *d, bool plain)
     d->setIndentWidth(26);
 }
 
-// Bytes to text, with every line break as "\n".
-QString textOf(QByteArray &raw, Document::Enc *enc, bool *bom, Document::Eol *eol, Document::Eol fallback)
+QByteArray hashOf(const QByteArray &raw)
 {
-    QString text = Document::decode(raw, enc, bom);
-    *eol = Document::detectEol(raw, fallback);
-    raw = QByteArray(); // a big file is in memory three times otherwise
+    return QCryptographicHash::hash(raw, QCryptographicHash::Sha1);
+}
+
+// A line of a file and the break that ends it: "", "\n", "\r\n", "\r" or
+// U+2029, which Qt's documents cannot hold inside a line either.
+struct SourceLine
+{
+    QString text;
+    QString brk;
+};
+
+QList<SourceLine> sourceLines(const QString &s)
+{
+    QList<SourceLine> out;
+    qsizetype from = 0;
+    for (qsizetype i = 0; i < s.size(); ++i) {
+        const QChar c = s[i];
+        if (c != u'\n' && c != u'\r' && c != QChar::ParagraphSeparator)
+            continue;
+        const qsizetype len = c == u'\r' && i + 1 < s.size() && s[i + 1] == u'\n' ? 2 : 1;
+        out.append({s.mid(from, i - from), s.mid(i, len)});
+        i += len - 1;
+        from = i + 1;
+    }
+    out.append({s.mid(from), QString()});
+    return out;
+}
+
+QString breakOf(Document::Eol e)
+{
+    return e == Document::Eol::CRLF ? QStringLiteral("\r\n") : e == Document::Eol::CR ? QStringLiteral("\r") : QStringLiteral("\n");
+}
+
+bool hasOtherBreaks(const QString &s, Document::Eol eol)
+{
+    for (qsizetype i = 0; i < s.size(); ++i) {
+        const QChar c = s[i];
+        if (c == u'\r') {
+            const bool pair = i + 1 < s.size() && s[i + 1] == u'\n';
+            if (eol != (pair ? Document::Eol::CRLF : Document::Eol::CR))
+                return true;
+            i += pair;
+        } else if (c == QChar::ParagraphSeparator || (c == u'\n' && eol != Document::Eol::LF)) {
+            return true;
+        }
+    }
+    return false;
+}
+} // namespace
+
+// Every line break as "\n", which is how the text is handled inside.
+QString Document::normalized(QString text)
+{
     if (text.contains(u'\r')) {
         text.replace(QStringLiteral("\r\n"), QStringLiteral("\n"));
         text.replace(u'\r', u'\n');
     }
+    text.replace(QChar::ParagraphSeparator, u'\n');
     return text;
+}
+
+namespace {
+// Everything in the file, or an error: a file cut short by a network drive
+// that went away must never pass for the whole of it.
+bool readWhole(const QString &path, QByteArray *raw, QString *error)
+{
+    const QFileInfo fi(path);
+    if (fi.exists() && !fi.isFile()) {
+        // A pipe or a device: reading it could wait or go on forever.
+        *error = QCoreApplication::translate("Inkling", "it is not a regular file");
+        return false;
+    }
+    QFile f(path);
+    if (!f.open(QIODevice::ReadOnly)) {
+        *error = f.errorString();
+        return false;
+    }
+    *raw = f.readAll();
+    if (f.error() != QFileDevice::NoError) {
+        *error = f.errorString();
+        return false;
+    }
+    return true;
+}
+
+// Over the file itself, for when no other can take its place. If it does not
+// fit, what was there is put back.
+bool writeOver(const QString &path, const QByteArray &data, QString *error)
+{
+    QByteArray old;
+    QFile f(path);
+    if (!f.open(QIODevice::ReadWrite)) {
+        *error = f.errorString();
+        return false;
+    }
+    old = f.readAll();
+    auto put = [&f](const QByteArray &bytes) {
+        return f.seek(0) && f.write(bytes) == bytes.size() && f.flush() && f.resize(bytes.size());
+    };
+    if (f.error() == QFileDevice::NoError && put(data)) {
+#ifdef Q_OS_UNIX
+        ::fsync(f.handle());
+#endif
+        return true;
+    }
+    *error = f.errorString();
+    f.unsetError();
+    if (f.size() != old.size() || (f.seek(0) && f.readAll() != old)) {
+        // Opened again: this one may still hold what could not be written.
+        f.close();
+        if (f.open(QIODevice::ReadWrite | QIODevice::Unbuffered))
+            put(old);
+    }
+    return false;
 }
 } // namespace
 
@@ -114,21 +227,23 @@ QTextDocument *Document::makeDoc(Mode m)
 Document::Loaded Document::readPlain(const QString &path, Eol fallback)
 {
     Loaded l;
-    QFile f(path);
     const QFileInfo fi(path);
     l.mtime = fi.lastModified();
     l.size = fi.size();
-    if (!f.open(QIODevice::ReadOnly)) {
-        l.error = f.errorString();
+    QByteArray raw;
+    if (!readWhole(path, &raw, &l.error))
         return l;
-    }
-    QByteArray raw = f.readAll();
-    f.close();
     if (looksBinary(raw)) {
         l.error = QStringLiteral("binary");
         return l;
     }
-    QString text = textOf(raw, &l.enc, &l.bom, &l.eol, fallback);
+    l.hash = hashOf(raw);
+    QString text = decode(raw, &l.enc, &l.bom);
+    raw = QByteArray(); // a big file is in memory three times otherwise
+    l.eol = detectEol(text, fallback);
+    if (hasOtherBreaks(text, l.eol))
+        l.source = text;
+    text = normalized(std::move(text));
     l.doc = new QTextDocument;
     prepare(l.doc, true);
     // The first screens are built here; the rest is appended in slices on
@@ -159,6 +274,11 @@ void Document::adopt(Loaded &l)
     d->documentLayout();
     d->setModified(false);
     install(d);
+    m_source = l.source;
+    m_sourceEol = l.eol;
+    m_base = QString();
+    m_diskHash = l.hash;
+    unreadable = false;
     diskMtime = l.mtime;
     diskSize = l.size;
     if (l.restPos > 0 && l.restPos < l.rest.size()) {
@@ -266,6 +386,7 @@ void Document::install(QTextDocument *d)
 void Document::setContent(const QString &text, Mode m, const md::Style &st, bool modified)
 {
     mode = m;
+    m_source = m_base = QString();
     QTextDocument *d = makeDoc(m);
     if (m == Mode::Rich)
         md::load(d, text, st);
@@ -307,9 +428,12 @@ QString Document::contentText() const
     // A big file still being appended: what is shown plus what is to come,
     // so nothing that reads the text (saving, the session, history) ever
     // gets it cut short.
+    // Not toPlainText(), which turns no-break spaces into ordinary ones.
+    QString text = m_doc->toRawText();
+    text.replace(QChar::ParagraphSeparator, u'\n');
     if (isFilling())
-        return m_doc->toPlainText() + QStringView(m_rest).mid(m_restPos);
-    return m_doc->toPlainText();
+        text += QStringView(m_rest).mid(m_restPos);
+    return text;
 }
 
 void Document::setModified(bool m)
@@ -331,9 +455,13 @@ QString Document::decode(const QByteArray &raw, Enc *enc, bool *bom)
 {
     *bom = false;
     if (raw.startsWith("\xEF\xBB\xBF")) {
-        *enc = Enc::Utf8;
-        *bom = true;
-        return QString::fromUtf8(raw.constData() + 3, raw.size() - 3);
+        QStringDecoder d(QStringConverter::Utf8, QStringConverter::Flag::Stateless);
+        const QString s = d(QByteArrayView(raw).sliced(3));
+        if (!d.hasError()) {
+            *enc = Enc::Utf8;
+            *bom = true;
+            return s;
+        }
     }
     if (raw.startsWith("\xFF\xFE")) {
         *enc = Enc::Utf16LE;
@@ -363,17 +491,21 @@ QString Document::decode(const QByteArray &raw, Enc *enc, bool *bom)
 #endif
 }
 
+static QStringConverter::Encoding converter(Document::Enc enc)
+{
+    switch (enc) {
+    case Document::Enc::Utf8: break;
+    case Document::Enc::Utf16LE: return QStringConverter::Utf16LE;
+    case Document::Enc::Utf16BE: return QStringConverter::Utf16BE;
+    case Document::Enc::Latin1: return QStringConverter::Latin1;
+    case Document::Enc::System: return QStringConverter::System;
+    }
+    return QStringConverter::Utf8;
+}
+
 QByteArray Document::encode(const QString &text, Enc enc, bool bom)
 {
-    QStringConverter::Encoding e = QStringConverter::Utf8;
-    switch (enc) {
-    case Enc::Utf8: e = QStringConverter::Utf8; break;
-    case Enc::Utf16LE: e = QStringConverter::Utf16LE; break;
-    case Enc::Utf16BE: e = QStringConverter::Utf16BE; break;
-    case Enc::Latin1: e = QStringConverter::Latin1; break;
-    case Enc::System: e = QStringConverter::System; break;
-    }
-    QStringEncoder encoder(e, bom ? QStringConverter::Flag::WriteBom : QStringConverter::Flag::Default);
+    QStringEncoder encoder(converter(enc), bom ? QStringConverter::Flag::WriteBom : QStringConverter::Flag::Default);
     return encoder(text);
 }
 
@@ -388,19 +520,19 @@ bool Document::canEncode(const QString &text, Enc enc)
     return QString(sys(data)) == text;
 }
 
-Document::Eol Document::detectEol(const QByteArray &raw, Eol fallback)
+Document::Eol Document::detectEol(const QString &raw, Eol fallback)
 {
-    const qsizetype n = qMin<qsizetype>(raw.size(), 1 << 16);
+    const qsizetype n = raw.size();
     int crlf = 0, lf = 0, cr = 0;
     for (qsizetype i = 0; i < n; ++i) {
-        if (raw[i] == '\r') {
-            if (i + 1 < raw.size() && raw[i + 1] == '\n') {
+        if (raw[i] == u'\r') {
+            if (i + 1 < raw.size() && raw[i + 1] == u'\n') {
                 ++crlf;
                 ++i;
             } else {
                 ++cr;
             }
-        } else if (raw[i] == '\n') {
+        } else if (raw[i] == u'\n') {
             ++lf;
         }
     }
@@ -484,40 +616,194 @@ QString Document::eolName(Eol e)
 
 bool Document::loadFile(const md::Style &st, QString *error, bool allowBinary)
 {
-    QFile f(path);
-    if (!f.open(QIODevice::ReadOnly)) {
-        *error = f.errorString();
+    QByteArray raw;
+    if (!readWhole(path, &raw, error))
         return false;
-    }
-    QByteArray raw = f.readAll();
-    f.close();
     if (!allowBinary && looksBinary(raw)) {
         *error = QStringLiteral("binary");
         return false;
     }
-    const qint64 size = raw.size();
-    const QString text = textOf(raw, &enc, &bom, &eol, defaultEol());
-    setContent(text, modeForPath(path, size), st, false);
-    refreshDiskStamp();
+    const QString source = decode(raw, &enc, &bom);
+    take(raw, source, modeForPath(path, raw.size()), st);
     return true;
+}
+
+// The same file read as another encoding.
+bool Document::reopenAs(Enc e, bool withBom, const md::Style &st, QString *error)
+{
+    QByteArray raw;
+    if (!readWhole(path, &raw, error))
+        return false;
+    QStringDecoder d(converter(e));
+    const QString source = d(raw);
+    enc = e;
+    bom = withBom;
+    take(raw, source, mode, st);
+    return true;
+}
+
+void Document::take(const QByteArray &raw, const QString &source, Mode m, const md::Style &st)
+{
+    eol = detectEol(source, defaultEol());
+    setContent(normalized(source), m, st, false);
+    setSource(source, eol);
+    m_diskHash = hashOf(raw);
+    unreadable = false;
+    refreshDiskStamp();
+}
+
+// All of it or nothing: a new file takes the place of the old one in a single
+// step, with its owner and permissions. A file with several names (hard
+// links), one whose owner cannot be given to the new one or one in a folder
+// that takes no new files is written over itself.
+bool Document::writeFile(const QString &target, const QByteArray &data, QString *error)
+{
+    const QFileInfo fi(target);
+    const bool canGoOver = fi.isFile() && fi.isWritable();
+#ifdef Q_OS_UNIX
+    struct stat st = {};
+    const bool known = canGoOver && ::stat(QFile::encodeName(target).constData(), &st) == 0;
+    if (known && st.st_nlink > 1)
+        return writeOver(target, data, error);
+#endif
+    QSaveFile f(target);
+    if (!f.open(QIODevice::WriteOnly)) {
+        *error = f.errorString();
+        return canGoOver && writeOver(target, data, error);
+    }
+#ifdef Q_OS_UNIX
+    struct stat now = {};
+    if (known && ::fstat(f.handle(), &now) == 0) {
+        if ((now.st_uid != st.st_uid || now.st_gid != st.st_gid) && ::fchown(f.handle(), st.st_uid, st.st_gid) != 0) {
+            f.cancelWriting();
+            f.commit();
+            return writeOver(target, data, error);
+        }
+        [[maybe_unused]] const int r = ::fchmod(f.handle(), st.st_mode & 07777);
+    }
+#endif
+    if (f.write(data) != data.size() || !f.commit()) {
+        *error = f.errorString();
+        return false;
+    }
+    return true;
+}
+
+// The text as it goes into the file. Markdown can be written in several ways
+// ("*" or "-" for a list) and a file can mix line breaks: the lines nobody
+// touched stay exactly as they were, and only the others are written our way.
+QString Document::fileText(QString *breaks) const
+{
+    const QString now = contentText();
+    const QString brk = breakOf(eol);
+    const auto plainWay = [&] {
+        if (breaks)
+            *breaks = eol == Eol::LF ? now : QString(now).replace(u'\n', brk);
+        return now;
+    };
+    if (m_source.isNull())
+        return plainWay();
+
+    const auto asSaved = [this](const QString &text) {
+        if (mode == Mode::Plain)
+            return text;
+        QTextDocument d;
+        d.setUndoRedoEnabled(false);
+        md::load(&d, text, md::Style());
+        return md::save(&d);
+    };
+    if (m_base.isNull())
+        m_base = asSaved(normalized(m_source));
+    if (now == m_base && eol == m_sourceEol) {
+        if (breaks)
+            *breaks = m_source;
+        return normalized(m_source);
+    }
+    const QList<SourceLine> src = sourceLines(m_source);
+    const QStringList base = m_base.split(u'\n');
+    if (src.size() != base.size())
+        return plainWay();
+
+    // New list items get the marker the file already uses.
+    static const QRegularExpression ours(QStringLiteral("^((?:> )*\\s*)-(?= |$)")), theirs(QStringLiteral("^[>\\s]*([*+])(?= |$)"));
+    QString marker;
+    if (mode == Mode::Rich)
+        for (qsizetype i = 0; i < src.size() && marker.isEmpty(); ++i)
+            if (src[i].text != base[i] && ours.match(base[i]).hasMatch())
+                marker = theirs.match(src[i].text).captured(1);
+
+    const bool keepBreaks = eol == m_sourceEol;
+    const QList<ops::DiffLine> diff = ops::diffLines(base, now.split(u'\n'));
+    QStringList lines, ends;
+    qsizetype i = 0;
+    for (const ops::DiffLine &d : diff) {
+        if (d.kind == ops::DiffLine::Removed) {
+            ++i;
+            continue;
+        }
+        if (d.kind == ops::DiffLine::Same) {
+            lines << src[i].text;
+            ends << (keepBreaks && !src[i].brk.isEmpty() ? src[i].brk : brk);
+            ++i;
+        } else {
+            QString t = d.text;
+            if (!marker.isEmpty())
+                t.replace(ours, QStringLiteral("\\1") + marker);
+            lines << t;
+            ends << brk;
+        }
+    }
+    const QString text = lines.join(u'\n');
+    // Out of its place a line may mean something else: then all of it our way.
+    if (mode == Mode::Rich && asSaved(text) != now)
+        return plainWay();
+    if (breaks) {
+        breaks->clear();
+        for (qsizetype k = 0; k < lines.size(); ++k) {
+            *breaks += lines[k];
+            if (k + 1 < lines.size())
+                *breaks += ends[k];
+        }
+    }
+    return text;
+}
+
+void Document::setSource(const QString &text, Eol sourceEol)
+{
+    const bool needed = mode == Mode::Rich || hasOtherBreaks(text, sourceEol);
+    m_source = needed ? (text.isNull() ? QStringLiteral("") : text) : QString();
+    m_sourceEol = sourceEol;
+    m_base = QString();
+}
+
+// For a note brought back with unsaved changes: how its file writes the rest.
+void Document::readSource()
+{
+    QByteArray raw;
+    QString error;
+    if (path.isEmpty() || diskChangedSinceStamp() || !readWhole(path, &raw, &error))
+        return;
+    m_diskHash = hashOf(raw);
+    Enc e;
+    bool b;
+    const QString text = decode(raw, &e, &b);
+    setSource(text, detectEol(text, eol));
 }
 
 bool Document::saveToFile(const QString &target, QString *error)
 {
     // Never a file cut short: whatever path leads here, all of it first.
     finishFilling();
-    QString text = contentText();
-    if (eol == Eol::CRLF)
-        text.replace(u'\n', QStringLiteral("\r\n"));
-    else if (eol == Eol::CR)
-        text.replace(u'\n', u'\r');
+    QString text;
+    fileText(&text);
     const QByteArray data = encode(text, enc, bom);
-    QSaveFile f(target);
-    f.setDirectWriteFallback(true);
-    if (!f.open(QIODevice::WriteOnly) || f.write(data) != data.size() || !f.commit()) {
-        *error = f.errorString();
+    if (!writeFile(target, data, error))
         return false;
-    }
+    setSource(text, eol);
+    if (!m_source.isNull())
+        m_base = contentText();
+    m_diskHash = hashOf(data);
+    unreadable = false;
     const bool renamed = path != target;
     path = target;
     customTitle.clear();
@@ -533,9 +819,11 @@ void Document::switchMode(Mode m, const md::Style &st)
 {
     if (m == mode || !m_doc)
         return;
-    const QString text = contentText();
+    QString breaks;
+    const QString text = fileText(&breaks);
     const bool mod = m_doc->isModified();
     setContent(text, m, st, mod);
+    setSource(breaks, eol);
     ++serial;
     Q_EMIT metaChanged();
 }
@@ -555,4 +843,17 @@ bool Document::diskChangedSinceStamp() const
     if (!fi.exists())
         return diskSize >= 0;
     return fi.lastModified() != diskMtime || fi.size() != diskSize;
+}
+
+// Really different, not just touched or given another date by the server.
+bool Document::fileChanged()
+{
+    if (!diskChangedSinceStamp())
+        return false;
+    QByteArray raw;
+    QString error;
+    if (m_diskHash.isEmpty() || QFileInfo(path).size() != diskSize || !readWhole(path, &raw, &error) || hashOf(raw) != m_diskHash)
+        return true;
+    refreshDiskStamp();
+    return false;
 }

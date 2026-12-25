@@ -172,7 +172,13 @@ bool App::start(const QStringList &files, bool newWindowRequested, bool restorin
             return false;
         QElapsedTimer waited;
         waited.start();
-        bool mine = false;
+        // Left by a crash and with our own number: every copy in a sandbox
+        // (Flatpak) gets the same one, so its owner looks alive.
+        qint64 pid = 0;
+        QString host, name;
+        if (m_instanceLock->getLockInfo(&pid, &host, &name) && pid == applicationPid())
+            m_instanceLock->removeStaleLockFile();
+        bool mine = m_instanceLock->tryLock(0);
         while (!mine && waited.elapsed() < 10000) {
             QThread::msleep(100);
             if (forwardToRunningInstance(files, newWindowRequested))
@@ -464,7 +470,7 @@ void App::installSignalHandlers()
         const auto n = ::read(g_sigFd[1], &c, 1);
         if (n == 1 && c == 1 && cfg().reopenAfterRestart && !m_windows.isEmpty())
             platform::rememberForNextLogin();
-        quitApp();
+        quitApp(false); // the system is ending: there may be nobody to answer
     });
     struct sigaction sa = {};
     sa.sa_handler = onSignal;
@@ -617,25 +623,23 @@ bool App::ensureLoaded(Document *d, DocPage *page)
     QString err;
     if (m_session->hasContent(d->id()) && (d->isUntitled() || d->restoredModified)) {
         d->setContent(m_session->readContent(d->id()), d->mode, st, !d->isUntitled() && d->restoredModified);
-        if (!d->isUntitled() && d->diskChangedSinceStamp() && page) {
-            QPointer<Document> doc(d);
-            page->showBanner(tr("“%1” was changed by another program while you had unsaved changes here.").arg(d->fileName()),
-                             {{tr("Load the disk version"), [this, doc] { if (doc) reloadFromDisk(doc, false, nullptr); }},
-                              {tr("Keep my version"), [doc] { if (doc) doc->refreshDiskStamp(); }}});
-        }
+        d->readSource();
+        warnChangedMeanwhile(d, page);
     } else if (!d->isUntitled()) {
         if (!QFileInfo::exists(d->path)) {
             d->setContent(QString(), d->mode, st, false);
             if (page)
                 page->showBanner(tr("“%1” no longer exists. You can save this tab again with Save as.").arg(QDir::toNativeSeparators(d->path)), {});
-        } else if (!d->loadFile(st, &err)) {
+        } else if (!d->loadFile(st, &err, d->allowBinary)) {
             if (err == u"binary") {
-                const bool open = dialogs::confirm(page ? page->window() : nullptr, tr("Open file"),
-                    tr("“%1” looks like a binary file. Open it anyway?").arg(d->fileName()), tr("Open"));
-                if (!open || !d->loadFile(st, &err, true))
-                    d->setContent(QString(), Document::Mode::Plain, st, false);
+                // Asked in the tab itself, which stays without text (or a way
+                // to write over the file) until the answer.
+                if (page)
+                    page->askAboutBinary();
+                return false;
             } else {
                 d->setContent(QString(), d->mode, st, false);
+                d->unreadable = true;
                 if (page)
                     page->showBanner(tr("Could not open “%1”: %2").arg(d->fileName(), err), {});
             }
@@ -647,6 +651,16 @@ bool App::ensureLoaded(Document *d, DocPage *page)
     d->snapshotSerial = d->serial;
     d->lastSnapshotMs = QDateTime::currentMSecsSinceEpoch();
     return d->isLoaded();
+}
+
+void App::warnChangedMeanwhile(Document *d, DocPage *page)
+{
+    if (d->isUntitled() || !d->diskChangedSinceStamp() || !page)
+        return;
+    QPointer<Document> doc(d);
+    page->showBanner(tr("“%1” was changed by another program while you had unsaved changes here.").arg(d->fileName()),
+                     {{tr("Load the disk version"), [this, doc] { if (doc) reloadFromDisk(doc, false, nullptr); }},
+                      {tr("Keep my version"), [doc] { if (doc) doc->refreshDiskStamp(); }}});
 }
 
 bool App::loadsInBackground(const Document *d) const
@@ -737,15 +751,19 @@ void App::reopenClosed(MainWindow *w, int index)
     QString content;
     if (!m_session->takeClosed(index, &c, &content))
         return;
-    if (!c.path.isEmpty()) {
-        if (Document *existing = findByPath(c.path)) {
-            if (MainWindow *ew = windowOf(existing))
-                ew->activateDocument(existing);
-            return;
-        }
+    Document *existing = c.path.isEmpty() ? nullptr : findByPath(c.path);
+    if (existing && !(c.modified && c.hasContent)) {
+        if (MainWindow *ew = windowOf(existing))
+            ew->activateDocument(existing);
+        m_session->closedTaken(c, nullptr);
+        Q_EMIT closedTabsChanged();
+        return;
     }
     auto *d = new Document(m_docs.contains(c.id) ? newId() : c.id, this);
-    d->path = c.path;
+    if (existing) // open again meanwhile: what was not saved comes back as a note
+        d->customTitle = QFileInfo(c.path).fileName();
+    else
+        d->path = c.path;
     d->mode = c.mode == u"plain" ? Document::Mode::Plain : Document::Mode::Rich;
     d->enc = Document::Enc(c.enc);
     d->bom = c.bom;
@@ -753,8 +771,14 @@ void App::reopenClosed(MainWindow *w, int index)
     d->cursorPos = d->anchorPos = c.cursor;
     if (c.hasContent && (d->isUntitled() || c.modified || !QFileInfo::exists(c.path))) {
         d->setContent(content, d->mode, style(), !d->isUntitled());
-        if (!d->isUntitled())
+        if (!d->isUntitled()) {
             d->refreshDiskStamp();
+            if (c.modified && c.mtime > 0 && d->diskSize >= 0) {
+                d->diskMtime = QDateTime::fromMSecsSinceEpoch(c.mtime);
+                d->diskSize = c.size;
+            }
+            d->readSource();
+        }
         watch(d);
     }
     d->lastSnapshotMs = QDateTime::currentMSecsSinceEpoch();
@@ -762,7 +786,9 @@ void App::reopenClosed(MainWindow *w, int index)
     if (!w)
         w = lastActiveWindow();
     w->addDocument(d, w->currentIndex() + 1, true);
-    m_session->touch(d);
+    if (d->isModified())
+        warnChangedMeanwhile(d, pageOf(d));
+    m_session->closedTaken(c, d);
     Q_EMIT closedTabsChanged();
 }
 
@@ -772,6 +798,7 @@ void App::clearClosedTabs()
         Session::Closed c;
         QString content;
         m_session->takeClosed(0, &c, &content);
+        m_session->closedTaken(c, nullptr);
         m_session->forget(c.id, false);
     }
     Q_EMIT closedTabsChanged();
@@ -796,6 +823,9 @@ void App::reloadFromDisk(Document *d, bool askIfModified, QWidget *parent)
 
 void App::watch(Document *d)
 {
+    // Saved again after its file had gone: that one is ours.
+    if (!d->isUntitled() && QFileInfo::exists(d->path) && !d->diskChangedSinceStamp())
+        m_missing.remove(d->id());
     if (!cfg().watchFiles || d->isUntitled() || !QFileInfo::exists(d->path))
         return;
     if (!m_watcher->files().contains(d->path))
@@ -818,7 +848,7 @@ void App::checkExternalChanges(MainWindow *w)
         return;
     checkMissingFiles();
     for (Document *d : w->documents())
-        if (d->isLoaded() && d->diskChangedSinceStamp())
+        if (d->isLoaded() && (d->unreadable || d->diskChangedSinceStamp()))
             handleExternalChange(d);
 }
 
@@ -840,11 +870,9 @@ void App::checkMissingFiles()
         const QByteArray raw = f.readAll();
         Document::Enc enc;
         bool bom;
-        QString text = Document::decode(raw, &enc, &bom);
-        text.replace(QStringLiteral("\r\n"), QStringLiteral("\n"));
-        text.replace(u'\r', u'\n');
+        const QString text = Document::normalized(Document::decode(raw, &enc, &bom));
         DocPage *page = pageOf(d);
-        if (text == d->contentText()) {
+        if (text == d->fileText()) {
             // The same file is back (moved back, restored from the trash...).
             d->refreshDiskStamp();
             d->setModified(false);
@@ -874,7 +902,21 @@ void App::handleExternalChange(Document *d)
         checkMissingFiles();
         return;
     }
-    if (!d->diskChangedSinceStamp() || m_reloading.contains(d->id()))
+    if (m_reloading.contains(d->id()))
+        return;
+    if (d->unreadable) {
+        // Quietly tried again: the drive may be back.
+        Document probe(QString(), nullptr);
+        probe.path = d->path;
+        QString err;
+        if (d->isModified() || !QFileInfo::exists(d->path) || !probe.loadFile(style(), &err))
+            return;
+        reloadFromDisk(d, false, nullptr);
+        if (DocPage *p = pageOf(d))
+            p->hideBanner();
+        return;
+    }
+    if (!d->fileChanged())
         return;
     DocPage *page = pageOf(d);
     QPointer<Document> doc(d);
@@ -1243,12 +1285,28 @@ void App::updateJumpList()
 
 // --- lifecycle -----------------------------------------------------------------------------
 
-void App::quitApp()
+void App::quitApp(bool ask)
 {
     if (m_quitting && m_windows.isEmpty()) {
         quit();
         return;
     }
+    if (ask && !m_quitting) {
+        // A full disk: what is only in memory would go with the window.
+        for (MainWindow *w : std::as_const(m_windows))
+            w->saveViewStates();
+        m_session->flushNow(true);
+        if (!m_session->allWritten()
+            && dialogs::ask(lastActiveWindow(), tr("Quit"),
+                            tr("Some notes could not be written to the disk."),
+                            tr("If you quit now, what you wrote in them last is lost. Free some space or save them as files somewhere else."),
+                            {tr("Cancel"), tr("Quit anyway")}, 1) != 1)
+            return;
+    }
+    // From here on another launch has to wait for this one to end, not hand
+    // its files over to it.
+    if (m_server)
+        m_server->close();
     m_quitting = true;
     for (MainWindow *w : std::as_const(m_windows))
         w->saveViewStates();

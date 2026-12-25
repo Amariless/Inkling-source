@@ -39,6 +39,8 @@ public:
     int wordsAtStart = -1;           // words when first shown since Inkling started
     QDateTime diskMtime;
     qint64 diskSize = -1;
+    bool allowBinary = false;        // opened knowing that it does not look like text
+    bool unreadable = false;         // the file is there but could not be read: what shows is not its text
 
     // --- change tracking for the session writer ---
     quint64 serial = 1;
@@ -59,18 +61,28 @@ public:
     // --- content ---
     void setContent(const QString &text, Mode m, const md::Style &st, bool modified);
     bool loadFile(const md::Style &st, QString *error, bool allowBinary = false);
+    // Reads the file again as another encoding.
+    bool reopenAs(Enc e, bool withBom, const md::Style &st, QString *error);
     QString contentText() const;
+    // What saving writes: like contentText(), with the lines nobody edited
+    // as they are in the file. breaks: the same with its line breaks.
+    QString fileText(QString *breaks = nullptr) const;
+    void readSource();
     bool saveToFile(const QString &target, QString *error);
     void switchMode(Mode m, const md::Style &st);
     void setModified(bool m);
     void refreshDiskStamp();
     bool diskChangedSinceStamp() const;
+    // The same, but a file whose content did not change does not count.
+    bool fileChanged();
+    static bool writeFile(const QString &target, const QByteArray &data, QString *error);
 
     static QString decode(const QByteArray &raw, Enc *enc, bool *bom);
     static QByteArray encode(const QString &text, Enc enc, bool bom);
     // False when some character would be lost (turned into "?") in this encoding.
     static bool canEncode(const QString &text, Enc enc);
-    static Eol detectEol(const QByteArray &raw, Eol fallback);
+    static Eol detectEol(const QString &text, Eol fallback);
+    static QString normalized(QString text);
     static Eol defaultEol();
     // The same path with the extension that matches the mode: notes.txt in
     // Markdown becomes notes.md and the reverse. Other extensions stay.
@@ -92,6 +104,8 @@ public:
         QDateTime mtime;
         qint64 size = -1;
         QString error;
+        QString source;   // only when its line breaks are mixed
+        QByteArray hash;
         // The text past what doc holds: adopt() appends it a slice at a
         // time, so the start shows (and scrolls) at once.
         QString rest;
@@ -118,10 +132,16 @@ private:
     QTextDocument *makeDoc(Mode m);
     void install(QTextDocument *d);
     void updateAutoTitle();
+    void take(const QByteArray &raw, const QString &source, Mode m, const md::Style &st);
+    void setSource(const QString &text, Eol sourceEol);
 
     QString m_id;
     QTextDocument *m_doc = nullptr;
     int m_lastUndoSteps = -1;
+    QString m_source;          // the file as it was read or written, when saving needs it
+    mutable QString m_base;    // m_source as contentText() gives it
+    Eol m_sourceEol = Eol::LF;
+    QByteArray m_diskHash;
     QString m_rest;
     qsizetype m_restPos = 0;
     bool m_appending = false;

@@ -27,6 +27,8 @@ public:
     using Action = QPair<QString, std::function<void()>>;
     void showBanner(const QString &text, const QList<Action> &actions);
     void hideBanner();
+    // The file does not look like text: open it anyway?
+    void askAboutBinary();
     bool bannerVisible() const;
 
 Q_SIGNALS:

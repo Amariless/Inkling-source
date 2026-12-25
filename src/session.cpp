@@ -8,7 +8,6 @@
 #include <QFileInfo>
 #include <QJsonArray>
 #include <QJsonDocument>
-#include <QSaveFile>
 
 namespace {
 qint64 nowMs() { return QDateTime::currentMSecsSinceEpoch(); }
@@ -17,6 +16,14 @@ QByteArray readAll(const QString &path)
 {
     QFile f(path);
     return f.open(QIODevice::ReadOnly) ? f.readAll() : QByteArray();
+}
+
+// Saved versions are named after their moment; 0 for any other file.
+qint64 snapshotTime(const QString &file)
+{
+    bool ok = false;
+    const qint64 ms = QFileInfo(file).completeBaseName().toLongLong(&ok);
+    return ok ? ms : 0;
 }
 } // namespace
 
@@ -60,7 +67,7 @@ void AsyncWriter::push(Job j)
 }
 
 void AsyncWriter::write(const QString &path, QByteArray data) { push({Job::Write, path, std::move(data)}); }
-void AsyncWriter::remove(const QString &path) { push({Job::Remove, path, {}}); }
+void AsyncWriter::remove(const QString &path, const QString &unlessFailed) { push({Job::Remove, path, {}, 0, unlessFailed}); }
 void AsyncWriter::removeTree(const QString &dir) { push({Job::RemoveTree, dir, {}}); }
 void AsyncWriter::prune(const QString &dir, int keep) { push({Job::Prune, dir, {}, keep}); }
 
@@ -68,6 +75,12 @@ void AsyncWriter::setResultHandler(ResultHandler f)
 {
     std::lock_guard<std::mutex> lk(m_mutex);
     m_onResult = std::move(f);
+}
+
+bool AsyncWriter::allWritten(const QString &folder)
+{
+    std::lock_guard<std::mutex> lk(m_mutex);
+    return std::none_of(m_unwritten.cbegin(), m_unwritten.cend(), [&](const QString &p) { return p.startsWith(folder); });
 }
 
 void AsyncWriter::flush()
@@ -92,20 +105,26 @@ void AsyncWriter::run()
         switch (job.kind) {
         case Job::Write: {
             QDir().mkpath(QFileInfo(job.path).absolutePath());
-            QSaveFile f(job.path);
-            f.setDirectWriteFallback(true);
-            const bool ok = f.open(QIODevice::WriteOnly) && f.write(job.data) == job.data.size() && f.commit();
+            QString error;
+            const bool ok = Document::writeFile(job.path, job.data, &error);
+            if (ok)
+                m_unwritten.remove(job.path);
+            else
+                m_unwritten.insert(job.path);
             ResultHandler report;
             {
                 std::lock_guard<std::mutex> lk(m_mutex);
                 report = m_onResult;
             }
             if (report)
-                report(job.path, ok, ok ? QString() : f.errorString());
+                report(job.path, ok, error);
             break;
         }
         case Job::Remove: {
-            QFile::remove(job.path);
+            // The only copy left stays when the one replacing it was not written.
+            if (job.unlessFailed.isEmpty() || !m_unwritten.contains(job.unlessFailed))
+                QFile::remove(job.path);
+            m_unwritten.remove(job.path);
             ResultHandler report;
             {
                 std::lock_guard<std::mutex> lk(m_mutex);
@@ -120,9 +139,10 @@ void AsyncWriter::run()
             break;
         case Job::Prune: {
             QDir d(job.path);
-            const QStringList files = d.entryList(QDir::Files, QDir::Name | QDir::Reversed);
-            for (int i = job.keep; i < files.size(); ++i)
-                d.remove(files[i]);
+            int n = 0;
+            for (const QString &f : d.entryList(QDir::Files, QDir::Name | QDir::Reversed))
+                if (snapshotTime(f) > 0 && ++n > job.keep)
+                    d.remove(f);
             break;
         }
         }
@@ -145,10 +165,14 @@ Session::Session(QObject *parent)
     QDir().mkpath(m_root + QStringLiteral("/session/docs"));
     m_writer.setResultHandler([this](const QString &path, bool ok, const QString &error) {
         QMetaObject::invokeMethod(this, [this, path, ok, error] {
-            // Only the session (notes and their index) counts; the warning
-            // stays until every file that failed has been written.
-            if (!path.startsWith(m_root + QStringLiteral("/session/")))
+            // Only the session (notes and their index) and the closed notes
+            // count; the warning stays until every file that failed has been
+            // written.
+            const bool closed = path.startsWith(m_root + QStringLiteral("/closed/"));
+            if (!closed && !path.startsWith(m_root + QStringLiteral("/session/")))
                 return;
+            if (closed && ok)
+                m_closedText.remove(QFileInfo(path).completeBaseName());
             if (ok)
                 m_failing.remove(path);
             else
@@ -169,6 +193,12 @@ Session::Session(QObject *parent)
         for (const QString &path : std::as_const(m_failing))
             if (Document *d = m_written.value(path))
                 m_pending.insert(d, d);
+        for (auto it = m_closedText.cbegin(); it != m_closedText.cend(); ++it) {
+            m_writer.write(closedPath(it.key()), it.value().toUtf8());
+            m_writer.remove(contentPath(it.key()), closedPath(it.key()));
+        }
+        if (m_failing.contains(m_root + QStringLiteral("/closed/closed.json")))
+            writeClosed();
         flushDocs(); // also rewrites the index
     });
     m_docTimer.setSingleShot(true);
@@ -186,6 +216,11 @@ Session::~Session()
 QString Session::contentPath(const QString &id) const
 {
     return m_root + QStringLiteral("/session/docs/") + id + QStringLiteral(".txt");
+}
+
+QString Session::closedPath(const QString &id) const
+{
+    return m_root + QStringLiteral("/closed/") + id + QStringLiteral(".txt");
 }
 
 bool Session::hasContent(const QString &id) const
@@ -220,9 +255,32 @@ QJsonObject Session::load()
         c.hasContent = o.value(QStringLiteral("hasContent")).toBool();
         c.closedAt = qint64(o.value(QStringLiteral("closedAt")).toDouble());
         c.cursor = o.value(QStringLiteral("cursor")).toInt();
+        c.mtime = qint64(o.value(QStringLiteral("mtime")).toDouble());
+        c.size = qint64(o.value(QStringLiteral("size")).toDouble(-1));
         if (!c.id.isEmpty())
             m_closed.append(c);
     }
+    // Text that is there without being on the list (a crash in between, a
+    // damaged list): back on it as notes.
+    QSet<QString> listed;
+    for (const Closed &c : std::as_const(m_closed))
+        listed.insert(c.id);
+    const QDir closedDir(m_root + QStringLiteral("/closed"));
+    for (const QFileInfo &fi : closedDir.entryInfoList({QStringLiteral("*.txt")}, QDir::Files)) {
+        const QString id = fi.completeBaseName();
+        if (listed.contains(id) || docs.contains(id) || fi.size() == 0)
+            continue;
+        Closed c;
+        c.id = id;
+        const QString text = QString::fromUtf8(readAll(fi.filePath())).trimmed();
+        c.title = text.left(text.indexOf(u'\n')).simplified().left(40);
+        c.mode = QStringLiteral("rich");
+        c.eol = int(Document::defaultEol());
+        c.hasContent = true;
+        c.closedAt = fi.lastModified().toMSecsSinceEpoch();
+        m_closed.append(c);
+    }
+    std::stable_sort(m_closed.begin(), m_closed.end(), [](const Closed &a, const Closed &b) { return a.closedAt > b.closedAt; });
     return root;
 }
 
@@ -322,7 +380,13 @@ void Session::flushNow(bool wait)
         m_writer.flush();
 }
 
-void Session::forget(const QString &id, bool keepHistory)
+bool Session::allWritten()
+{
+    m_writer.flush();
+    return m_writer.allWritten(m_root + QStringLiteral("/session/docs/")) && m_writer.allWritten(m_root + QStringLiteral("/closed/"));
+}
+
+void Session::forget(const QString &id, bool keepHistory, const QString &unlessFailed)
 {
     for (auto it = m_pending.begin(); it != m_pending.end();) {
         if (!it.value() || it.value()->id() == id)
@@ -330,7 +394,7 @@ void Session::forget(const QString &id, bool keepHistory)
         else
             ++it;
     }
-    m_writer.remove(contentPath(id));
+    m_writer.remove(contentPath(id), unlessFailed);
     m_written.remove(contentPath(id));
     m_stored.remove(id);
     if (!keepHistory)
@@ -364,17 +428,41 @@ void Session::pushClosed(Document *d)
     c.hasContent = !content.isNull();
     c.closedAt = nowMs();
     c.cursor = d->cursorPos;
-    if (c.hasContent)
-        m_writer.write(m_root + QStringLiteral("/closed/") + c.id + QStringLiteral(".txt"), content.toUtf8());
+    c.mtime = d->diskMtime.isValid() ? d->diskMtime.toMSecsSinceEpoch() : 0;
+    c.size = d->diskSize;
+    if (c.hasContent) {
+        m_closedText.insert(c.id, content); // until it is known to be on the disk
+        m_writer.write(closedPath(c.id), content.toUtf8());
+    }
     m_closed.removeIf([&](const Closed &x) { return x.id == c.id; });
     m_closed.prepend(c);
-    while (m_closed.size() > cfg().closedMax) {
-        const Closed old = m_closed.takeLast();
-        m_writer.remove(m_root + QStringLiteral("/closed/") + old.id + QStringLiteral(".txt"));
-        m_writer.removeTree(m_root + QStringLiteral("/history/") + old.id);
-    }
-    forget(d->id(), true);
+    trimClosed();
+    forget(d->id(), true, c.hasContent ? closedPath(c.id) : QString());
     writeClosed();
+}
+
+void Session::dropClosed(const QString &id, const QString &unlessFailed)
+{
+    m_closedText.remove(id);
+    m_writer.remove(closedPath(id), unlessFailed);
+}
+
+// Past the limit the oldest go first. Notes that were never saved as a file
+// stay at least a day, however many were closed at once.
+bool Session::trimClosed()
+{
+    const qint64 today = nowMs() - 24LL * 3600 * 1000;
+    bool changed = false;
+    for (int i = int(m_closed.size()) - 1; i >= 0 && m_closed.size() > cfg().closedMax; --i) {
+        const Closed c = m_closed[i];
+        if (cfg().closedMax > 0 && c.hasContent && (c.path.isEmpty() || c.modified) && c.closedAt > today)
+            continue;
+        dropClosed(c.id);
+        m_writer.removeTree(m_root + QStringLiteral("/history/") + c.id);
+        m_closed.removeAt(i);
+        changed = true;
+    }
+    return changed;
 }
 
 bool Session::takeClosed(int index, Closed *out, QString *content)
@@ -383,11 +471,20 @@ bool Session::takeClosed(int index, Closed *out, QString *content)
         return false;
     m_writer.flush();
     *out = m_closed.takeAt(index);
-    const QString file = m_root + QStringLiteral("/closed/") + out->id + QStringLiteral(".txt");
-    *content = out->hasContent ? QString::fromUtf8(readAll(file)) : QString();
-    m_writer.remove(file);
-    writeClosed();
+    *content = !out->hasContent ? QString()
+        : m_closedText.contains(out->id) ? m_closedText.value(out->id) : QString::fromUtf8(readAll(closedPath(out->id)));
     return true;
+}
+
+void Session::closedTaken(const Closed &c, Document *d)
+{
+    // The closed copy goes once the note is in the session again.
+    if (d) {
+        m_pending.insert(d, d);
+        flushDocs();
+    }
+    dropClosed(c.id, d ? contentPath(d->id()) : QString());
+    writeClosed();
 }
 
 void Session::purgeClosed()
@@ -395,14 +492,14 @@ void Session::purgeClosed()
     const qint64 limit = nowMs() - qint64(cfg().closedDays) * 24 * 3600 * 1000;
     bool changed = false;
     for (int i = int(m_closed.size()) - 1; i >= 0; --i) {
-        if (m_closed[i].closedAt < limit || i >= cfg().closedMax) {
-            m_writer.remove(m_root + QStringLiteral("/closed/") + m_closed[i].id + QStringLiteral(".txt"));
+        if (m_closed[i].closedAt < limit) {
+            dropClosed(m_closed[i].id);
             m_writer.removeTree(m_root + QStringLiteral("/history/") + m_closed[i].id);
             m_closed.removeAt(i);
             changed = true;
         }
     }
-    if (changed)
+    if (trimClosed() || changed)
         writeClosed();
 }
 
@@ -422,6 +519,8 @@ void Session::writeClosed()
         o.insert(QStringLiteral("hasContent"), c.hasContent);
         o.insert(QStringLiteral("closedAt"), double(c.closedAt));
         o.insert(QStringLiteral("cursor"), c.cursor);
+        o.insert(QStringLiteral("mtime"), double(c.mtime));
+        o.insert(QStringLiteral("size"), double(c.size));
         arr.append(o);
     }
     m_writer.write(m_root + QStringLiteral("/closed/closed.json"), QJsonDocument(arr).toJson(QJsonDocument::Compact));
@@ -429,7 +528,7 @@ void Session::writeClosed()
 
 void Session::snapshot(Document *d, const QString &text)
 {
-    const qint64 now = nowMs();
+    const qint64 now = qMax(nowMs(), d->lastSnapshotMs + 1); // never over the one before
     const QString dir = m_root + QStringLiteral("/history/") + d->id();
     const QString ext = d->mode == Document::Mode::Rich ? QStringLiteral(".md") : QStringLiteral(".txt");
     m_writer.write(dir + u'/' + QString::number(now) + ext, text.toUtf8());
@@ -443,7 +542,8 @@ QList<Session::Snapshot> Session::history(const QString &id) const
     QList<Snapshot> out;
     const QDir d(m_root + QStringLiteral("/history/") + id);
     for (const QFileInfo &fi : d.entryInfoList(QDir::Files, QDir::Name | QDir::Reversed))
-        out.append({fi.completeBaseName().toLongLong(), fi.fileName(), fi.size()});
+        if (const qint64 ms = snapshotTime(fi.fileName()); ms > 0)
+            out.append({ms, fi.fileName(), fi.size()});
     return out;
 }
 
