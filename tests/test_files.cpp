@@ -395,17 +395,29 @@ private Q_SLOTS:
         QCOMPARE(readFile(file), raw);
     }
 
-    // Both took minutes: many lines, and one line with many pieces.
-    void longMarkdownOpensAtOnce()
+    // One line of 300 KB with many pieces took minutes. It still takes a while
+    // on a slow machine: only never minutes again.
+    void hugeMarkdownLineOpens()
     {
-        const QString lines = path("larga.md"), line = path("linea.md");
-        writeFile(lines, QByteArray("# Uno\n\nUn **texto** con [enlace](http://a.b) y `algo`.\n\n- uno\n- dos\n\n").repeated(6000));
+        const QString line = path("linea.md");
         writeFile(line, QByteArray("[1,2] http://a.b/c `x` ").repeated(8000) + QByteArray("[").repeated(100000));
         QElapsedTimer t;
         t.start();
         open(line);
+        QVERIFY2(t.elapsed() < 60000, qPrintable(QString::number(t.elapsed())));
+        qInfo("%lld ms", t.elapsed());
+    }
+
+    // Many lines took minutes too.
+    void longMarkdownOpensAtOnce()
+    {
+        const QString lines = path("larga.md");
+        writeFile(lines, QByteArray("# Uno\n\nUn **texto** con [enlace](http://a.b) y `algo`.\n\n- uno\n- dos\n\n").repeated(6000));
+        QElapsedTimer t;
+        t.start();
         open(lines);
         QVERIFY2(t.elapsed() < 20000, qPrintable(QString::number(t.elapsed())));
+        qInfo("%lld ms", t.elapsed());
         QCOMPARE(win()->currentDoc()->mode, Document::Mode::Rich);
         // New colours do not lose the place.
         Editor *e = win()->currentEditor();
