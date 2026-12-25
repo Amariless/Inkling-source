@@ -745,6 +745,7 @@ private Q_SLOTS:
 int main(int argc, char **argv)
 {
     QTemporaryDir tmp;
+    qputenv("TMPDIR", tmp.path().toUtf8()); // its socket apart from any other Inkling
     qputenv("XDG_DATA_HOME", (tmp.path() + QStringLiteral("/data")).toUtf8());
     qputenv("XDG_CONFIG_HOME", (tmp.path() + QStringLiteral("/config")).toUtf8());
     qputenv("INKLING_SKIP_WELCOME", "1");

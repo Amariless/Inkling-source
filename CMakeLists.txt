@@ -1,6 +1,6 @@
 cmake_minimum_required(VERSION 3.21)
 
-project(Inkling VERSION 1.4.2 DESCRIPTION "Fast, tabbed notepad" LANGUAGES CXX)
+project(Inkling VERSION 1.4.3 DESCRIPTION "Fast, tabbed notepad" LANGUAGES CXX)
 
 set(CMAKE_CXX_STANDARD 20)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
