@@ -17,6 +17,7 @@
 #include <QListWidget>
 #include <QLocale>
 #include <QPushButton>
+#include <QScreen>
 #include <QSplitter>
 #include <QTextEdit>
 
@@ -26,7 +27,10 @@ HistoryDialog::HistoryDialog(Session *session, Document *doc, QWidget *parent)
     , m_doc(doc)
 {
     setWindowTitle(tr("Version history: %1").arg(doc->displayName()));
-    resize(860, 560);
+    QRect avail(0, 0, 860, 560);
+    if (const QScreen *s = parent ? parent->screen() : QGuiApplication::primaryScreen())
+        avail = s->availableGeometry();
+    resize(qMin(860, avail.width() - 24), qMin(560, avail.height() - 24));
 
     m_list = new QListWidget(body());
     m_list->setMinimumWidth(220);
