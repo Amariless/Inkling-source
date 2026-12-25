@@ -32,7 +32,9 @@
   <replaces><id>dev.inkling.Inkling</id></replaces>
   <provides><binary>inkling</binary></provides>
   <categories><category>Utility</category><category>TextEditor</category></categories>
-  <releases><release version="1.4.1" date="2026-12-23"><description><ul>
+  <releases><release version="1.4.2" date="2026-12-25"><description><ul>
+    <li>The version history window fits on small screens.</li>
+  </ul></description></release><release version="1.4.1" date="2026-12-23"><description><ul>
     <li>The outline panel always shows the headings of the tab in front.</li>
   </ul></description></release><release version="1.4.0" date="2026-12-23"><description><ul>
     <li>A new welcome inside the window: language, theme, text size and kind of notes in three short steps.</li>

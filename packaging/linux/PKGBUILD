@@ -3,7 +3,7 @@
 pkgname=inkling
 # The numbering restarted at 1.0.0 with the first stable release.
 epoch=1
-pkgver=1.4.1
+pkgver=1.4.2
 pkgrel=1
 pkgdesc="Fast, tabbed notepad that never loses what you write"
 arch=('x86_64' 'aarch64')
