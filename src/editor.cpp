@@ -697,13 +697,24 @@ void Editor::attachHighlighter()
     }
     if (!m_hl)
         m_hl = new Highlighter(document());
-    m_hl->setOptions(spell, m_cfg.syntax);
+    keepingScroll([&] { m_hl->setOptions(spell, m_cfg.syntax); });
+}
+
+// Highlighting a long note lays it out from the start again.
+void Editor::keepingScroll(const std::function<void()> &fn)
+{
+    const int v = scrollValue();
+    fn();
+    if (v > 0 && scrollValue() != v) {
+        document()->documentLayout()->blockBoundingRect(document()->lastBlock());
+        setScrollValue(v);
+    }
 }
 
 void Editor::refreshSpelling()
 {
     if (m_hl && m_hl->spellEnabled())
-        m_hl->rehighlight();
+        keepingScroll([this] { m_hl->highlightAll(); });
 }
 
 int Editor::scrollValue() const
@@ -2790,7 +2801,7 @@ void PlainEditor::insertFromMimeData(const QMimeData *source)
         return;
     }
     if (source->hasText()) {
-        c.insertText(dropTrailingBreak(source->text(), c));
+        c.insertText(dropTrailingBreak(source->text().replace(QChar::LineSeparator, u'\n'), c));
         ensureCursorVisible();
         return;
     }

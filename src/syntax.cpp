@@ -4,6 +4,7 @@
 #include "textops.h"
 
 #include <QSet>
+#include <QPlainTextDocumentLayout>
 #include <QTextBlock>
 
 namespace syntax {
@@ -1239,7 +1240,23 @@ void Highlighter::setOptions(bool spell, const syntax::Palette &palette)
             f.setFontItalic(true);
         m_formats[k] = f;
     }
+    highlightAll();
+}
+
+void Highlighter::highlightAll()
+{
+    // Qt lays a formatted document out again after every line it highlights,
+    // and a note of a few thousand lines took minutes to open. Without a page
+    // it lays out nothing: once at the end, then.
+    QTextDocument *doc = document();
+    const QSizeF page = doc->pageSize();
+    const bool apart = doc->blockCount() > 500 && !page.isNull()
+        && !qobject_cast<QPlainTextDocumentLayout *>(doc->documentLayout());
+    if (apart)
+        doc->setPageSize(QSizeF(0, 0));
     rehighlight();
+    if (apart)
+        doc->setPageSize(page);
 }
 
 void Highlighter::highlightBlock(const QString &text)

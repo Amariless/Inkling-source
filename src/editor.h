@@ -7,6 +7,7 @@
 #include "mdcodec.h"
 #include "syntax.h"
 
+#include <functional>
 #include <QElapsedTimer>
 #include <QPlainTextEdit>
 #include <QPointer>
@@ -122,6 +123,7 @@ protected:
     void refreshWrapWidth();
     void applyFont();
     void attachHighlighter();
+    void keepingScroll(const std::function<void()> &fn);
     bool typingStartsGroup(QChar ch);
     bool edgeArrow(QKeyEvent *e);
     void trimLineSelection();

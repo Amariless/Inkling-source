@@ -1157,12 +1157,20 @@ static QList<Run> parseInlineImpl(QStringView s, bool images)
         }
     };
     const int n = int(s.size());
+    // Past the last "]" or ")" no "[" can start anything: looking each time
+    // up to the end takes minutes with thousands of them.
+    const int lastBracket = int(s.lastIndexOf(u']')), lastLink = qMin(lastBracket, int(s.lastIndexOf(u')')));
     int i = 0;
     while (i < n) {
         const QChar c = s[i];
         if (c == u'\\' && i + 1 < n && isAsciiPunct(s[i + 1])) {
             buf += s[i + 1];
             i += 2;
+            continue;
+        }
+        if ((c == u'[' || c == u'!') && i > lastBracket) {
+            buf += c;
+            ++i;
             continue;
         }
         if (c == u'[' || c == u'$' || c == u'!') {
@@ -1202,7 +1210,7 @@ static QList<Run> parseInlineImpl(QStringView s, bool images)
             int ts, te;
             QString h;
             bool titled = false;
-            const int end = parseLink(s, i + 1, &ts, &te, &h, &titled);
+            const int end = i < lastLink ? parseLink(s, i + 1, &ts, &te, &h, &titled) : -1;
             // A title has nowhere to go, so a titled image stays as typed.
             if (end > 0 && images && !h.isEmpty() && !titled) {
                 flush();
@@ -1237,7 +1245,7 @@ static QList<Run> parseInlineImpl(QStringView s, bool images)
             int ts, te;
             QString h;
             bool titled = false;
-            const int end = parseLink(s, i, &ts, &te, &h, &titled);
+            const int end = i < lastLink ? parseLink(s, i, &ts, &te, &h, &titled) : -1;
             if (end > 0 && titled) { // kept as typed, title included
                 flush();
                 Node nd;
@@ -2500,7 +2508,11 @@ void load(QTextDocument *doc, QStringView markdown, const Style &style)
     QList<Block> blocks = parse(markdown);
     if (blocks.isEmpty())
         blocks.append(Block());
+    // As one edit: otherwise Qt measures the whole line again for every piece
+    // of it, which hangs on a long line with many of them.
+    c.beginEditBlock();
     build(c, blocks, style, true);
+    c.endEditBlock();
     doc->setUndoRedoEnabled(undo);
     doc->setModified(false);
 }

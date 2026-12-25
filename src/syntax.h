@@ -59,6 +59,7 @@ public:
 
     void setOptions(bool spell, const syntax::Palette &palette);
     bool spellEnabled() const { return m_spell; }
+    void highlightAll();
 
 protected:
     void highlightBlock(const QString &text) override;
