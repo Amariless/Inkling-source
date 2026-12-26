@@ -794,14 +794,17 @@ void MainWindow::showBeside(Document *d)
         setCurrentIndex(m_tabs->indexOf(other));
     }
     m_stack->removeWidget(page);
-    m_side->layout()->addWidget(page);
-    m_sidePage = page;
-    page->show();
-    page->ensureEditor();
+    // The side takes its width first: a long note would be laid out in the
+    // few pixels it starts with.
     const bool wasHidden = m_side->isHidden();
     m_side->show();
     if (wasHidden)
         m_split->setSizes({m_split->width() / 2, m_split->width() - m_split->width() / 2});
+    m_side->layout()->addWidget(page);
+    m_side->layout()->activate();
+    m_sidePage = page;
+    page->show();
+    page->ensureEditor();
     if (DocPage *cur = currentPage(); cur && cur != m_sidePage)
         m_stack->setCurrentWidget(cur);
     act("view.split")->setChecked(true);

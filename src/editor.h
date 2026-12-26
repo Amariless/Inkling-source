@@ -93,6 +93,8 @@ public:
     int scrollValue() const;
     void setScrollValue(int v);
     void refreshSpelling();
+    // Lays out a note whose layout was held back while the editor was set up.
+    void layOut();
 
     // More than one cursor: Alt+click adds one, Alt+drag selects a column,
     // and typing, deleting and moving act on all of them.

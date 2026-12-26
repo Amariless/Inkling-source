@@ -337,6 +337,21 @@ void Editor::refreshWrapWidth()
     QCoreApplication::sendEvent(vp, &ev);
 }
 
+void Editor::layOut()
+{
+    if (document()->isLayoutEnabled())
+        return;
+    // A long note needs its scroll bar: there from the start, the text is not
+    // laid out first in the width it would have without it.
+    QAbstractScrollArea *a = area();
+    const Qt::ScrollBarPolicy policy = a->verticalScrollBarPolicy();
+    if (document()->characterCount() > 20000)
+        a->setVerticalScrollBarPolicy(Qt::ScrollBarAlwaysOn);
+    refreshWrapWidth();
+    document()->setLayoutEnabled(true);
+    a->setVerticalScrollBarPolicy(policy);
+}
+
 void Editor::updateCurrentLine()
 {
     m_lineSel.clear();

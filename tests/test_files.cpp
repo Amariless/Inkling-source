@@ -22,6 +22,7 @@
 #include <QListWidget>
 #include <QPushButton>
 #include <QScopeGuard>
+#include <QScrollBar>
 #include <QTemporaryDir>
 #include <QTest>
 #include <QTextBlock>
@@ -406,6 +407,56 @@ private Q_SLOTS:
         open(line);
         QVERIFY2(t.elapsed() < 60000, qPrintable(QString::number(t.elapsed())));
         qInfo("%lld ms", t.elapsed());
+    }
+
+    // The same line was laid out again for the font, the tabs, the colours,
+    // the scroll bar and the margins, each time from the first letter. Compared
+    // with one layout on this machine, so that a slow one makes no difference.
+    void hugeLineIsLaidOutOnce()
+    {
+        const QByteArray raw = QByteArray("[1,2] http://a.b/c `x` ").repeated(4000) + QByteArray("[").repeated(50000);
+        const QString file = path("parrafo.md");
+        writeFile(file, raw);
+        QElapsedTimer t;
+        t.start();
+        Document *d = open(file);
+        const qint64 opening = t.restart();
+        QCOMPARE(d->mode, Document::Mode::Rich);
+        auto *e = qobject_cast<QTextEdit *>(win()->currentEditor()->widget());
+        QVERIFY(e);
+        QTextDocument *td = e->document();
+        // It is laid out, in the width it is shown in, and later changes too.
+        QVERIFY(td->isLayoutEnabled());
+        const int width = e->viewport()->width();
+        const int length = e->verticalScrollBar()->maximum();
+        QTest::qWait(300);
+        t.restart();
+        td->setPageSize(td->pageSize());
+        const qint64 once = qMax<qint64>(1, t.elapsed());
+        qInfo("%lld ms, one layout %lld ms", opening, once);
+        QVERIFY2(opening < once * 9 + 500, qPrintable(QStringLiteral("%1 %2").arg(opening).arg(once)));
+        QCOMPARE(e->viewport()->width(), width);
+        QCOMPARE(int(td->pageSize().width()), width);
+        QCOMPARE(e->verticalScrollBar()->maximum(), length);
+        QVERIFY(length > 1000);
+        QCOMPARE(e->verticalScrollBarPolicy(), Qt::ScrollBarAsNeeded);
+        const QFont font = e->font();
+        // Side by side it is not laid out in the few pixels the side starts with.
+        t.restart();
+        win()->showBeside(d);
+        QTest::qWait(1);
+        const qint64 beside = t.elapsed();
+        qInfo("beside %lld ms", beside);
+        QCOMPARE(win()->besideDoc(), d);
+        QVERIFY2(beside < once * 25 + 1000, qPrintable(QStringLiteral("%1 %2").arg(beside).arg(once)));
+        QVERIFY(e->width() > win()->width() / 3);
+        QCOMPARE(e->font(), font);
+        win()->closeSplit();
+        win()->activateDocument(d);
+        // And nothing is lost.
+        append(QStringLiteral("fin"));
+        QVERIFY(win()->saveDocument(d, false));
+        QCOMPARE(readFile(file).trimmed().replace("\\", ""), raw + "fin"); // an edited [ is escaped
     }
 
     // Many lines took minutes too.

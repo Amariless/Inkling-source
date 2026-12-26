@@ -182,12 +182,22 @@ void DocPage::createEditor()
     QTextDocument *td = m_doc->text();
     if (!td)
         return;
-    Editor *e = m_doc->mode == Document::Mode::Rich ? static_cast<Editor *>(new RichEditor(td, this))
-                                                     : static_cast<Editor *>(new PlainEditor(td, this));
+    // Font, tabs, colours and margins would each lay the whole note out again,
+    // seconds every time when it is one huge paragraph: once, when all is set
+    // and the editor is in its place. (Shown before it has its font, Qt would
+    // give it back the window's when it moves to the side.)
+    const bool rich = m_doc->mode == Document::Mode::Rich;
+    td->setLayoutEnabled(!rich); // plain text is laid out line by line as needed
+    Editor *e = rich ? static_cast<Editor *>(new RichEditor(td, this)) : static_cast<Editor *>(new PlainEditor(td, this));
     m_editor = e;
     e->applyConfig(inkApp()->editorConfig());
     e->setZoom(m_doc->zoom);
     m_layout->addWidget(e->widget(), 1);
+    if (rich && isVisible()) {
+        m_layout->activate();
+        e->widget()->show();
+    }
+    e->layOut();
     restoreViewState();
     if (m_doc->isFilling())
         followFilling();
