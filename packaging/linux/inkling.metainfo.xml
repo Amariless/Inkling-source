@@ -32,7 +32,9 @@
   <replaces><id>dev.inkling.Inkling</id></replaces>
   <provides><binary>inkling</binary></provides>
   <categories><category>Utility</category><category>TextEditor</category></categories>
-  <releases><release version="1.4.3" date="2026-12-25"><description><ul>
+  <releases><release version="1.4.4" date="2026-12-26"><description><ul>
+    <li>A Markdown note with one huge paragraph opens several times faster, also side by side.</li>
+  </ul></description></release><release version="1.4.3" date="2026-12-25"><description><ul>
     <li>Nothing you write is lost with a full disk, when you close many notes at once or when the closed notes list is damaged.</li>
     <li>Saving a Markdown file only changes the lines you edited, and keeps its encoding and line breaks.</li>
     <li>Inkling asks before saving over a file that another program changed or that could not be read.</li>
