@@ -837,6 +837,8 @@ int main(int argc, char **argv)
     qputenv("INKLING_SKIP_WELCOME", "1");
     if (qEnvironmentVariableIsEmpty("QT_QPA_PLATFORM"))
         qputenv("QT_QPA_PLATFORM", "offscreen");
+    // The system's own have no fields that a test can fill in.
+    QCoreApplication::setAttribute(Qt::AA_DontUseNativeDialogs);
     App app(argc, argv);
     // What a crash or a damaged disk may leave: closed notes without their list.
     const QString closed = Settings::dataDir() + QStringLiteral("/closed");

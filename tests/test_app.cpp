@@ -1089,7 +1089,11 @@ private Q_SLOTS:
         QTimer::singleShot(300, w, [js] {
             auto *dlg = qobject_cast<QFileDialog *>(QApplication::activeModalWidget());
             QVERIFY(dlg);
-            dlg->findChild<QLineEdit *>()->setText(js);
+            auto *name = dlg->findChild<QLineEdit *>();
+            if (!name)
+                dlg->reject(); // or the test would wait for it for ever
+            QVERIFY(name);
+            name->setText(js);
             QMetaObject::invokeMethod(dlg, "accept");
         });
         QVERIFY(w->saveDocument(d, true));
@@ -1558,6 +1562,8 @@ int main(int argc, char **argv)
     qputenv("INKLING_SKIP_WELCOME", "1");
     if (qEnvironmentVariableIsEmpty("QT_QPA_PLATFORM"))
         qputenv("QT_QPA_PLATFORM", "offscreen");
+    // The system's own have no fields that a test can fill in.
+    QCoreApplication::setAttribute(Qt::AA_DontUseNativeDialogs);
     App app(argc, argv);
     if (!app.start({}, false))
         return 1;

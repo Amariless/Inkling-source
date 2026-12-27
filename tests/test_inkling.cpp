@@ -847,14 +847,18 @@ private Q_SLOTS:
         auto *d = newDoc(QStringLiteral("texto"));
         EditorConfig c = cfg;
         c.maxWidth = 600;
-        auto *e = new RichEditor(d);
+        // Inside another widget: a window cannot be wider than the screen allows.
+        QWidget host;
+        host.resize(800, 400);
+        auto *e = new RichEditor(d, &host);
         e->applyConfig(c);
         e->resize(800, 400);
-        e->show();
+        host.show();
         QTest::qWait(20);
         const int small = e->viewport()->width();
         e->resize(1600, 400);
         QTest::qWait(20);
+        QCOMPARE(e->width(), 1600);
         // Wider window: wider column (side margins capped at 20%), still centred.
         QVERIFY(e->viewport()->width() > small);
         QVERIFY(qAbs(e->viewport()->x() - (1600 - e->viewport()->width()) / 2) < 20);
