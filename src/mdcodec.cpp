@@ -1207,7 +1207,7 @@ static QList<Run> parseInlineImpl(QStringView s, bool images)
             continue;
         }
         if (c == u'!' && i + 1 < n && s[i + 1] == u'[') {
-            int ts, te;
+            int ts = 0, te = 0;
             QString h;
             bool titled = false;
             const int end = i < lastLink ? parseLink(s, i + 1, &ts, &te, &h, &titled) : -1;
@@ -1242,7 +1242,7 @@ static QList<Run> parseInlineImpl(QStringView s, bool images)
             continue;
         }
         if (c == u'[') {
-            int ts, te;
+            int ts = 0, te = 0;
             QString h;
             bool titled = false;
             const int end = i < lastLink ? parseLink(s, i, &ts, &te, &h, &titled) : -1;
