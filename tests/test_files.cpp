@@ -142,6 +142,8 @@ private:
 private Q_SLOTS:
     void initTestCase()
     {
+        // In the folder of this run and not in the one of an installed Inkling.
+        QVERIFY(QFileInfo::exists(dir + QStringLiteral("/data/Inkling/instance.lock")));
         cfg().confirmClose = false;
         cfg().historyEnabled = true;
         QVERIFY(win());
@@ -831,6 +833,7 @@ int main(int argc, char **argv)
     qputenv("TMPDIR", tmp.path().toUtf8()); // its socket apart from any other Inkling
     qputenv("XDG_DATA_HOME", (tmp.path() + QStringLiteral("/data")).toUtf8());
     qputenv("XDG_CONFIG_HOME", (tmp.path() + QStringLiteral("/config")).toUtf8());
+    Settings::setFolder(tmp.path()); // Windows does not look at those variables
     qputenv("INKLING_SKIP_WELCOME", "1");
     if (qEnvironmentVariableIsEmpty("QT_QPA_PLATFORM"))
         qputenv("QT_QPA_PLATFORM", "offscreen");

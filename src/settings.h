@@ -91,6 +91,9 @@ struct Settings {
 
     static Settings &instance();
     static bool portable();
+    // Another place for both folders. Only the tests use it: Windows has no
+    // variable that moves them, and a test must not see the user's notes.
+    static void setFolder(const QString &dir);
     static QString configDir();
     static QString dataDir();
 };

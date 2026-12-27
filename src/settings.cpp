@@ -21,6 +21,13 @@ static QString programDir()
     return appImage.isEmpty() ? QCoreApplication::applicationDirPath() : QFileInfo(appImage).absolutePath();
 }
 
+static QString s_folder; // see setFolder()
+
+void Settings::setFolder(const QString &dir)
+{
+    s_folder = dir;
+}
+
 bool Settings::portable()
 {
     static const bool p = [] {
@@ -32,6 +39,8 @@ bool Settings::portable()
 
 QString Settings::configDir()
 {
+    if (!s_folder.isEmpty())
+        return s_folder + QStringLiteral("/config/Inkling");
     if (portable())
         return programDir() + QStringLiteral("/data");
     return QStandardPaths::writableLocation(QStandardPaths::AppConfigLocation);
@@ -39,6 +48,8 @@ QString Settings::configDir()
 
 QString Settings::dataDir()
 {
+    if (!s_folder.isEmpty())
+        return s_folder + QStringLiteral("/data/Inkling");
     if (portable())
         return programDir() + QStringLiteral("/data");
     return QStandardPaths::writableLocation(QStandardPaths::AppDataLocation);

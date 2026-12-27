@@ -88,6 +88,8 @@ private:
 private Q_SLOTS:
     void initTestCase()
     {
+        // In the folder of this run and not in the one of an installed Inkling.
+        QVERIFY(QFileInfo::exists(dir + QStringLiteral("/data/Inkling/instance.lock")));
         cfg().confirmClose = false;
         QVERIFY(win());
     }
@@ -1552,6 +1554,7 @@ int main(int argc, char **argv)
     const QString base = qEnvironmentVariableIsSet("INKLING_TEST_DIR") ? qEnvironmentVariable("INKLING_TEST_DIR") : tmp.path();
     qputenv("XDG_DATA_HOME", (base + QStringLiteral("/data")).toUtf8());
     qputenv("XDG_CONFIG_HOME", (base + QStringLiteral("/config")).toUtf8());
+    Settings::setFolder(base); // Windows does not look at those variables
     qputenv("INKLING_SKIP_WELCOME", "1");
     if (qEnvironmentVariableIsEmpty("QT_QPA_PLATFORM"))
         qputenv("QT_QPA_PLATFORM", "offscreen");
