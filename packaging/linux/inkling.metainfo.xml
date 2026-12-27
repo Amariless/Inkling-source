@@ -32,7 +32,12 @@
   <replaces><id>dev.inkling.Inkling</id></replaces>
   <provides><binary>inkling</binary></provides>
   <categories><category>Utility</category><category>TextEditor</category></categories>
-  <releases><release version="1.4.4" date="2026-12-26"><description><ul>
+  <releases><release version="1.5.0" date="2026-12-27"><description><ul>
+    <li>Files of code open with their colours, line numbers and indentation, in more than 170 languages and at any size.</li>
+    <li>Suggestions while you type: the words of the language, the names in the file and, after a dot, methods and fields.</li>
+    <li>Brackets and quotes close by themselves, and Ctrl+/ comments lines.</li>
+    <li>Preferences: dimming the rest of the text shows its choices and keeps them.</li>
+  </ul></description></release><release version="1.4.4" date="2026-12-26"><description><ul>
     <li>A Markdown note with one huge paragraph opens several times faster, also side by side.</li>
   </ul></description></release><release version="1.4.3" date="2026-12-25"><description><ul>
     <li>Nothing you write is lost with a full disk, when you close many notes at once or when the closed notes list is damaged.</li>
