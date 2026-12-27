@@ -11,7 +11,7 @@
   <img src="https://img.shields.io/badge/CMake-3.21+-3d444d" alt="CMake">
 </p>
 
-Inkling is a native notepad with tabs and Markdown formatting as you type. It is written in C++20 with Qt 6 Widgets, with no WebView, and runs on Windows 10/11 and Linux (X11 and Wayland), on x86-64 and ARM64.
+Inkling is a native notepad with tabs and Markdown formatting as you type. Files of code open with their colours, line numbers, indentation and suggestions. It is written in C++20 with Qt 6 Widgets, with no WebView, and runs on Windows 10/11 and Linux (X11 and Wayland), on x86-64 and ARM64.
 
 ## How it works
 
