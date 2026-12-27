@@ -3,6 +3,7 @@
 #include "textops.h"
 #include "spell.h"
 #include "syntax.h"
+#include "codeedit.h"
 
 #include <QTemporaryDir>
 #include <QFile>
@@ -24,6 +25,8 @@
 #include <QElapsedTimer>
 #include <QTextTable>
 #include <QFile>
+
+using namespace Qt::StringLiterals;
 
 class TestInkling : public QObject
 {
@@ -1507,6 +1510,201 @@ private Q_SLOTS:
         qInfo() << "1.5 MB of code: opens in" << open << "ms, 7 letters in" << typing << "ms";
         QVERIFY(open < 8000);
         QVERIFY(typing < 2000);
+        delete e;
+    }
+
+    // Only what is on screen has colours in a large file, and they are the same.
+    void codeLargeFile()
+    {
+        const QStringList kinds = {QStringLiteral("    if (valor_%1 > 0x1F && nombre == \"hola\") { salir(%1); } // nota\n"),
+                                   QStringLiteral("/* abre %1\n"), QStringLiteral("   dentro \"de\" todo %1\n"), QStringLiteral("cierra */ int x_%1 = 3;\n")};
+        QString text;
+        for (int i = 0; text.size() < 3 * 1024 * 1024; ++i)
+            text += kinds[i % 40 < 36 ? 0 : i % 40 - 36].arg(i);
+        auto *d = new QTextDocument(this);
+        d->setDocumentLayout(new QPlainTextDocumentLayout(d));
+        d->setPlainText(text);
+        auto *e = new PlainEditor(d);
+        EditorConfig c = cfg;
+        const int lang = c.language = syntax::findLanguage(u"cpp");
+        e->applyConfig(c);
+        e->resize(700, 500);
+        e->show();
+        auto *large = d->findChild<LargeHighlighter *>(QString(), Qt::FindDirectChildrenOnly);
+        QVERIFY(large && !d->findChild<Highlighter *>());
+        auto wrong = [&]() -> int { // the first line that is not as it should
+            int state = syntax::startState(lang), n = 0, coloured = 0;
+            const int first = e->cursorForPosition(QPoint(0, 0)).blockNumber();
+            for (QTextBlock b = d->begin(); b.isValid(); b = b.next(), ++n) {
+                QList<syntax::Span> spans;
+                state = syntax::highlightLine(lang, b.text(), state, &spans);
+                const auto formats = b.layout()->formats();
+                coloured += !formats.isEmpty();
+                if (b.userState() != state)
+                    return n;
+                if (n < first || n > first + 15)
+                    continue;
+                if (formats.size() != spans.size())
+                    return n;
+                for (qsizetype i = 0; i < spans.size(); ++i) {
+                    if (formats[i].start != spans[i].start || formats[i].length != spans[i].length
+                        || formats[i].format.intProperty(syntax::KindProp) != spans[i].kind)
+                        return n;
+                }
+            }
+            return coloured < 4000 ? -1 : coloured;
+        };
+        QTRY_VERIFY(large->done());
+        QCOMPARE(wrong(), -1);
+        QScrollBar *bar = e->verticalScrollBar();
+        for (const int part : {2, 1, 3}) {
+            bar->setValue(bar->maximum() / part);
+            QCOMPARE(wrong(), -1);
+        }
+        // A comment opened at the top reaches the first that closes, and back.
+        QTextCursor cur(d);
+        cur.insertText(QStringLiteral("/* x\n"));
+        QTRY_VERIFY(large->done());
+        QCOMPARE(wrong(), -1);
+        bar->setValue(0);
+        QCOMPARE(code::kindAt(d->findBlockByNumber(2), 6), syntax::Comment);
+        d->undo();
+        QTRY_VERIFY(large->done());
+        QCOMPARE(wrong(), -1);
+        // What reads the colours works where there are none.
+        const QTextBlock far = d->findBlockByNumber(30000);
+        QVERIFY(far.layout()->formats().isEmpty());
+        QCOMPARE(code::kindAt(far, 5), syntax::Keyword);
+        const int open = far.position() + int(far.text().indexOf(u'('));
+        QCOMPARE(code::matchingBracket(d, open), far.position() + int(far.text().indexOf(u')')));
+        // Small again: as any other.
+        cur.select(QTextCursor::Document);
+        cur.insertText(QStringLiteral("int x = 3;\n"));
+        e->applyConfig(c);
+        QVERIFY(d->findChild<Highlighter *>() && !d->findChild<LargeHighlighter *>());
+        QCOMPARE(code::kindAt(d->begin(), 0), syntax::Type);
+        delete e;
+    }
+
+    // What goes after a dot: tests/members_cases.inc
+    void codeMembers_data()
+    {
+        static const struct { const char *lang, *text, *has, *lacks; } cases[] = {
+#include "members_cases.inc"
+        };
+        QTest::addColumn<QString>("lang");
+        QTest::addColumn<QString>("text");
+        QTest::addColumn<QString>("has");
+        QTest::addColumn<QString>("lacks");
+        int n = 0;
+        for (const auto &c : cases)
+            QTest::addRow("%s %d", c.lang, ++n) << QString::fromUtf8(c.lang) << QString::fromUtf8(c.text) << QString::fromUtf8(c.has) << QString::fromUtf8(c.lacks);
+    }
+    void codeMembers()
+    {
+        QFETCH(QString, lang);
+        QFETCH(QString, text);
+        QFETCH(QString, has);
+        QFETCH(QString, lacks);
+        const int at = int(text.lastIndexOf(u'|'));
+        text.remove(at, 1);
+        QTextDocument d;
+        d.setPlainText(text);
+        QTextCursor c(&d);
+        c.setPosition(at);
+        const int id = syntax::findLanguage(lang);
+        Highlighter colours(&d);
+        colours.setOptions(false, syntax::palette(false), id);
+        QStringList all;
+        for (const syntax::Word &w : code::suggestions(c, id, 0).words)
+            all.append(w.text);
+        for (const QString &w : has.split(u' ', Qt::SkipEmptyParts))
+            QVERIFY2(all.contains(w), qPrintable(w + u" is not in: "_s + all.join(u' ')));
+        for (const QString &w : lacks.split(u' ', Qt::SkipEmptyParts))
+            QVERIFY2(!all.contains(w), qPrintable(w + u" is in: "_s + all.join(u' ')));
+    }
+
+    // The classes of the files it imports.
+    void codeMembersOfOtherFiles()
+    {
+        QTemporaryDir dir;
+        auto write = [&](const QString &name, const char *text) {
+            QDir().mkpath(QFileInfo(dir.filePath(name)).absolutePath());
+            QFile f(dir.filePath(name));
+            QVERIFY(f.open(QIODevice::WriteOnly));
+            f.write(text);
+        };
+        write(u"modelos.py"_s, "class Coche:\n    ruedas = 4\n    def arrancar(self): pass\n\ndef crear():\n    return Coche()\n");
+        write(u"lib/util.ts"_s, "export class Reloj {\n  hora = 1;\n  parar(): void {}\n}\nexport function nuevo(): Reloj { return new Reloj(); }\n");
+        write(u"coche.h"_s, "#pragma once\nclass Coche {\npublic:\n    void arrancar();\n    int ruedas = 4;\n};\n");
+        write(u"Rueda.java"_s, "public class Rueda {\n    int radio;\n    void girar() {}\n}\n");
+        auto offered = [&](const QString &name, const QString &text) {
+            QTextDocument d;
+            d.setPlainText(text);
+            QTextCursor c(&d);
+            c.movePosition(QTextCursor::End);
+            QStringList all;
+            for (const syntax::Word &w : code::suggestions(c, syntax::languageForName(name), 0, dir.filePath(name)).words)
+                all.append(w.text);
+            return all.join(u' ');
+        };
+        QCOMPARE(offered(u"a.py"_s, u"from modelos import Coche\nc = Coche()\nc."_s), u"arrancar ruedas"_s);
+        QCOMPARE(offered(u"a.py"_s, u"import modelos\nmodelos."_s), u"Coche crear"_s);
+        QCOMPARE(offered(u"a.py"_s, u"import modelos as m\nc = m.crear()\nc."_s), u"arrancar ruedas"_s);
+        QCOMPARE(offered(u"a.ts"_s, u"import { nuevo } from './lib/util';\nconst r = nuevo();\nr."_s), u"hora parar"_s);
+        QCOMPARE(offered(u"a.cpp"_s, u"#include \"coche.h\"\nint main() {\n    Coche c;\n    c."_s), u"arrancar ruedas"_s);
+        QVERIFY(offered(u"A.java"_s, u"class A {\n    Rueda r = new Rueda();\n    void f() {\n        r."_s).startsWith(u"girar radio"));
+        // It changes: what it says now.
+        write(u"modelos.py"_s, "class Coche:\n    def frenar_del_todo(self): pass\n");
+        QCOMPARE(offered(u"a.py"_s, u"from modelos import Coche\nc = Coche()\nc."_s), u"frenar_del_todo"_s);
+        // Also through another file, and two that import each other.
+        write(u"uno.py"_s, "from dos import B\nclass A(B):\n    def a(self): pass\n");
+        write(u"dos.py"_s, "from uno import A\nclass B:\n    def b(self): pass\n");
+        QCOMPARE(offered(u"a.py"_s, u"from uno import A\nA()."_s), u"a b"_s);
+        write(u"dos.py"_s, "from uno import A\nclass B:\n    def bastante_distinto(self): pass\n");
+        QCOMPARE(offered(u"a.py"_s, u"from uno import A\nA()."_s), u"a bastante_distinto"_s);
+        // Only what is asked for, and nothing without a file.
+        QVERIFY(!offered(u"a.py"_s, u"c = Coche()\nc."_s).contains(u"frenar"));
+    }
+
+    // The list comes with the dot, goes on with what is written and is taken with Tab.
+    void codeMembersTyping()
+    {
+        auto *d = new QTextDocument(this);
+        d->setDocumentLayout(new QPlainTextDocumentLayout(d));
+        d->setPlainText(u"nombre = 'x'\n"_s);
+        auto *e = new PlainEditor(d);
+        EditorConfig c = cfg;
+        c.language = syntax::findLanguage(u"python");
+        e->applyConfig(c);
+        e->resize(700, 500);
+        e->show();
+        e->moveCursor(QTextCursor::End);
+        type(e, u"nombre"_s);
+        type(e, u"."_s);
+        auto *popup = e->findChild<QListWidget *>(u"Suggest"_s);
+        QVERIFY(popup && popup->isVisible());
+        QCOMPARE(popup->item(0)->text(), u"capitalize"_s);
+        type(e, u"upp"_s);
+        QVERIFY(popup->isVisible());
+        QCOMPARE(popup->item(0)->text(), u"upper"_s);
+        QTest::keyClick(e, Qt::Key_Tab);
+        QCOMPARE(d->toPlainText(), u"nombre = 'x'\nnombre.upper"_s);
+        type(e, u"()."_s);
+        QVERIFY(popup->isVisible());
+        // Not after a number, in a comment nor in a text.
+        for (const QString &text : {u"x = 3."_s, u"# nombre."_s, u"'nombre."_s, u"x = nombre.."_s}) {
+            e->moveCursor(QTextCursor::End);
+            key(e, Qt::Key_Escape);
+            key(e, Qt::Key_Return);
+            type(e, text);
+            QVERIFY2(!popup->isVisible(), qPrintable(text));
+        }
+        c.suggest = false;
+        e->applyConfig(c);
+        key(e, Qt::Key_Return);
+        type(e, u"nombre."_s);
+        QVERIFY(!popup->isVisible());
         delete e;
     }
 };

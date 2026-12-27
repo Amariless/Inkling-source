@@ -58,6 +58,7 @@ add_library(inkling_core STATIC
     src/spell.h src/spell.cpp
     src/syntax.h src/syntax.cpp src/languages.inc
     src/codeedit.h src/codeedit.cpp
+    src/members.h src/members.cpp src/members.inc
     src/images.h src/images.cpp
 )
 target_include_directories(inkling_core PUBLIC src)

@@ -13,6 +13,9 @@
 #include <QStringList>
 #include <QSyntaxHighlighter>
 #include <QTextCharFormat>
+#include <QTimer>
+
+class QTextBlock;
 
 namespace syntax {
 
@@ -84,6 +87,10 @@ bool insideTag(int lang, int state);
 const Traits &traits(int lang);
 const QList<Word> &words(int lang);  // what the language brings, by name
 
+// The colours of a line of a document: those it has or, in a large file where
+// only what is seen has them, those it would have.
+QList<Span> spansOf(const QTextBlock &b);
+
 // Highlights one line. `state` is what the previous line returned (0 at the
 // start of a block); the return value is the state for the next line.
 int highlightLine(int lang, QStringView line, int state, QList<Span> *out);
@@ -114,4 +121,37 @@ private:
     QTextCharFormat m_formats[syntax::KindCount];
     QColor m_colors[syntax::KindCount];
     QColor m_link, m_code, m_math;
+};
+
+// The same for a large file of code. A colour costs twice the memory of the text
+// it is on, so only the lines on screen have theirs. What each line begins
+// inside of (a comment, a text) is found out for all of them, little by little.
+class LargeHighlighter : public QObject
+{
+    Q_OBJECT
+public:
+    explicit LargeHighlighter(QTextDocument *doc);
+
+    void setOptions(const syntax::Palette &palette, int language);
+    void show(int first, int last); // the lines on screen
+    void stop();                    // before it goes: the document without colours
+    bool done() const { return m_next >= m_doc->blockCount(); }
+
+private:
+    void changed(int pos, int removed, int added);
+    void advance(int budgetMs);
+    void paint();
+    void clear(int first, int last);
+
+    QTextDocument *m_doc;
+    QTimer m_timer;
+    int m_language = -1;
+    int m_next = 0;          // the first line whose beginning is not known
+    int m_until = 0;         // from it to here they were, before a change
+    int m_dirty = 0;         // the last line that changed
+    int m_lines = 0;
+    int m_first = 0, m_last = -1;          // on screen
+    int m_paintedFrom = 0, m_paintedTo = -1;
+    bool m_painting = false;
+    QTextCharFormat m_formats[syntax::KindCount];
 };

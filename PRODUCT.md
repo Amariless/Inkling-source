@@ -41,7 +41,7 @@ What a neighbouring app can't honestly claim all at once:
 
 ## Capabilities and Constraints
 
-- **Files of code** open as code by themselves, by their name or how they start: colours, line numbers, automatic indentation, closing brackets and quotes, matching brackets, commenting lines and simple word suggestions (the language's words and the names already in the file). Always plain text. It does not run, debug or analyse code, and has no projects or terminal.
+- **Files of code** open as code by themselves, by their name or how they start: colours, line numbers, automatic indentation, closing brackets and quotes, matching brackets, commenting lines and simple suggestions (the language's words, the names already in the file and, after a dot, the methods and fields of what is before it). Always plain text. It does not run, debug or analyse code, and has no projects or terminal.
 - **Editing:** rich Markdown editor and plain-text editor; tabs that tear off into windows; split view; find and replace; command palette; outline; several cursors; tables; code blocks with highlighting for 171 languages; images; spell checking.
 - **Safety net:** autosave, session restore, reopen closed tabs, version history with a line diff, external change detection.
 - **Appearance:** ten colour themes (Light, Dark, Paper, Solarized, Mint, Nord, Dusk, Midnight, and High contrast light and dark), following the system (including its high-contrast setting) or fixed, with an optional accent colour; focus mode, focused writing (dimming, typewriter scrolling).

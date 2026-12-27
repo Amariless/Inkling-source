@@ -3,6 +3,7 @@
 #include "spell.h"
 #include "textops.h"
 
+#include <QElapsedTimer>
 #include <QHash>
 #include <QRegularExpression>
 #include <QSet>
@@ -2706,6 +2707,195 @@ int highlightLine(int lang, QStringView line, int state, QList<Span> *out)
 
 // ============================================================================
 
+namespace {
+
+constexpr char kLargeProp[] = "largeCode"; // the language of a large file, in its document
+constexpr int kLongLine = 20000;           // a minified file: colours would cost more than they help
+
+int stateBefore(const QTextBlock &b, int lang)
+{
+    const QTextBlock p = b.previous();
+    return p.isValid() && p.userState() >= 0 ? p.userState() : syntax::startState(lang);
+}
+
+QTextCharFormat formatFor(int kind, const QColor &ink)
+{
+    QTextCharFormat f;
+    if (ink.isValid())
+        f.setForeground(ink);
+    if (kind == syntax::Comment)
+        f.setFontItalic(true);
+    f.setProperty(syntax::KindProp, kind);
+    return f;
+}
+
+} // namespace
+
+QList<syntax::Span> syntax::spansOf(const QTextBlock &b)
+{
+    QList<Span> out;
+    if (!b.isValid())
+        return out;
+    const QVariant large = b.document()->property(kLargeProp);
+    if (large.isValid()) {
+        const QString text = b.text();
+        if (text.size() <= kLongLine)
+            highlightLine(large.toInt(), text, stateBefore(b, large.toInt()), &out);
+        return out;
+    }
+    for (const QTextLayout::FormatRange &r : b.layout()->formats()) {
+        if (r.format.hasProperty(KindProp))
+            out.append({r.start, r.length, Kind(r.format.intProperty(KindProp))});
+    }
+    return out;
+}
+
+LargeHighlighter::LargeHighlighter(QTextDocument *doc)
+    : QObject(doc), m_doc(doc), m_lines(doc->blockCount())
+{
+    m_timer.setInterval(0);
+    connect(&m_timer, &QTimer::timeout, this, [this] { advance(12); });
+    connect(doc, &QTextDocument::contentsChange, this, &LargeHighlighter::changed);
+}
+
+void LargeHighlighter::stop()
+{
+    m_timer.stop();
+    m_doc->disconnect(this);
+    m_doc->setProperty(kLargeProp, QVariant());
+    clear(m_paintedFrom, m_paintedTo);
+}
+
+void LargeHighlighter::setOptions(const syntax::Palette &palette, int language)
+{
+    for (int k = 0; k < syntax::KindCount; ++k)
+        m_formats[k] = formatFor(k, palette.colors[k]);
+    if (language != m_language) {
+        m_language = language;
+        m_doc->setProperty(kLargeProp, language);
+        m_next = m_until = 0;
+        m_dirty = m_doc->blockCount();
+        advance(12);
+    } else {
+        paint();
+    }
+}
+
+void LargeHighlighter::show(int first, int last)
+{
+    if (m_painting || (first == m_first && last == m_last))
+        return;
+    m_first = first;
+    m_last = last;
+    paint();
+}
+
+void LargeHighlighter::changed(int pos, int, int added)
+{
+    if (m_painting)
+        return;
+    const int first = m_doc->findBlock(pos).blockNumber();
+    const QTextBlock end = m_doc->findBlock(pos + added);
+    const int last = end.isValid() ? end.blockNumber() : m_doc->blockCount() - 1;
+    // What is below has moved with the lines that came or went.
+    const int moved = m_doc->blockCount() - m_lines;
+    m_lines = m_doc->blockCount();
+    for (int *line : {&m_next, &m_until, &m_dirty, &m_paintedFrom, &m_paintedTo}) {
+        if (*line > first)
+            *line = qMax(first, *line + moved);
+    }
+    if (first < m_next) {
+        m_until = qMax(m_next, m_until);
+        m_dirty = last;
+        m_next = qMax(0, first);
+    } else {
+        m_dirty = qMax(m_dirty, last);
+    }
+    advance(8);
+}
+
+void LargeHighlighter::advance(int budgetMs)
+{
+    QElapsedTimer t;
+    t.start();
+    QTextBlock b = m_doc->findBlockByNumber(m_next);
+    int state = b.isValid() ? stateBefore(b, m_language) : 0;
+    QList<syntax::Span> spans;
+    for (int n = 0; b.isValid(); b = b.next(), ++n) {
+        if (n % 64 == 63 && t.elapsed() >= budgetMs)
+            break;
+        const QString text = b.text();
+        if (text.size() <= kLongLine) {
+            spans.clear();
+            state = syntax::highlightLine(m_language, text, state, &spans);
+        }
+        const bool same = b.userState() == state;
+        b.setUserState(state);
+        ++m_next;
+        if (same && m_next > m_dirty && m_next < m_until) { // the rest is as it was
+            m_next = m_until;
+            b = m_doc->findBlockByNumber(m_next - 1);
+            state = b.userState();
+        }
+    }
+    if (m_next >= m_doc->blockCount()) {
+        m_until = 0;
+        m_dirty = 0;
+        m_timer.stop();
+    } else if (!m_timer.isActive()) {
+        m_timer.start();
+    }
+    paint();
+}
+
+void LargeHighlighter::clear(int first, int last)
+{
+    QTextBlock b = m_doc->findBlockByNumber(qMax(0, first));
+    for (int n = qMax(0, first); n <= last && b.isValid(); ++n, b = b.next()) {
+        if (!b.layout()->formats().isEmpty())
+            b.layout()->clearFormats();
+    }
+}
+
+void LargeHighlighter::paint()
+{
+    // Some more than what is seen, for a wheel that turns slowly.
+    const int from = qMax(0, m_first - 40), to = qMin(m_last + 40, m_doc->blockCount() - 1);
+    if (m_last < 0 || from >= m_next)
+        return;
+    m_painting = true;
+    // Those left behind, once they are many.
+    if (m_paintedTo >= m_paintedFrom && (to < m_paintedFrom || from > m_paintedTo || m_paintedTo - m_paintedFrom > 3000)) {
+        clear(m_paintedFrom, qMin(m_paintedTo, from - 1));
+        clear(qMax(m_paintedFrom, to + 1), m_paintedTo);
+        m_paintedFrom = from;
+        m_paintedTo = to;
+    } else {
+        m_paintedFrom = m_paintedTo < m_paintedFrom ? from : qMin(from, m_paintedFrom);
+        m_paintedTo = qMax(to, m_paintedTo);
+    }
+    QTextBlock b = m_doc->findBlockByNumber(from);
+    int state = b.isValid() ? stateBefore(b, m_language) : 0;
+    for (int n = from; n <= to && n < m_next && b.isValid(); ++n, b = b.next()) {
+        const QString text = b.text();
+        QList<syntax::Span> spans;
+        if (text.size() <= kLongLine)
+            state = syntax::highlightLine(m_language, text, state, &spans);
+        QTextLayout *layout = b.layout();
+        if (!layout->preeditAreaText().isEmpty())
+            continue; // being written with an input method, which has its own
+        QList<QTextLayout::FormatRange> ranges;
+        ranges.reserve(spans.size());
+        for (const syntax::Span &sp : std::as_const(spans))
+            ranges.append({sp.start, sp.length, m_formats[sp.kind]});
+        if (ranges == layout->formats())
+            continue;
+        layout->setFormats(ranges);
+        m_doc->markContentsDirty(b.position(), b.length());
+    }
+    m_painting = false;
+}
+
 Highlighter::Highlighter(QTextDocument *doc)
     : QSyntaxHighlighter(doc)
 {
@@ -2725,13 +2915,7 @@ void Highlighter::setOptions(bool spell, const syntax::Palette &palette, int lan
     m_math = palette.math;
     for (int k = 0; k < syntax::KindCount; ++k) {
         m_colors[k] = palette.colors[k];
-        QTextCharFormat f;
-        if (m_colors[k].isValid())
-            f.setForeground(m_colors[k]);
-        if (k == syntax::Comment)
-            f.setFontItalic(true);
-        f.setProperty(syntax::KindProp, k);
-        m_formats[k] = f;
+        m_formats[k] = formatFor(k, m_colors[k]);
     }
     highlightAll();
 }
@@ -2772,7 +2956,7 @@ void Highlighter::highlightBlock(const QString &text)
 {
     if (m_language >= 0) { // the whole file is code
         const int before = previousBlockState() < 0 ? syntax::startState(m_language) : previousBlockState();
-        if (text.size() > 20000) { // a minified file: colours would cost more than they help
+        if (text.size() > kLongLine) {
             setCurrentBlockState(before);
             return;
         }

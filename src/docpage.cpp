@@ -56,7 +56,10 @@ DocPage::DocPage(Document *doc, QWidget *parent)
     });
     // Saved or renamed with another ending: from a text to code, or the reverse.
     auto named = [this] {
-        if (!m_editor || m_editor->isRich() || m_editor->config().language == m_doc->codeLanguage())
+        if (!m_editor || m_editor->isRich())
+            return;
+        const EditorConfig &now = m_editor->config();
+        if (now.language == m_doc->codeLanguage() && (now.language < 0 || now.path == m_doc->path))
             return;
         m_editor->applyConfig(inkApp()->editorConfig(m_doc));
         Q_EMIT languageChanged();

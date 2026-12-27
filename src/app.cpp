@@ -1120,6 +1120,7 @@ EditorConfig App::editorConfig(const Document *d) const
         return c;
 
     // A file of code: its own font and margins, and none of the help for prose.
+    c.path = d->path;
     c.suggest = s.codeSuggest;
     c.autoPairs = s.codePairs;
     c.bracket = theme::mix(t.editor, t.text, t.dark ? 0.24 : 0.17);

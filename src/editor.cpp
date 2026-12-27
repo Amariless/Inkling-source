@@ -278,6 +278,14 @@ bool Editor::isReserved(const QKeyEvent *e)
 Editor::~Editor()
 {
     delete m_hl;
+    dropLarge();
+}
+
+void Editor::dropLarge()
+{
+    if (m_large)
+        m_large->stop();
+    delete m_large;
 }
 
 void Editor::applyConfig(const EditorConfig &cfg)
@@ -709,11 +717,20 @@ void Editor::paintExtraCursors(QPainter &p)
 void Editor::attachHighlighter()
 {
     // Formatted notes always get one for their code blocks; plain text only
-    // needs it for spelling, or for its colours when it is code (up to a size:
-    // past it they would take seconds and more memory than the text).
+    // needs it for spelling, or for its colours when it is code. A large file has
+    // them only where it is seen: in all of it they take more than the text.
     const qint64 size = qMax<qint64>(document()->characterCount(), document()->property("fullLength").toLongLong());
     const bool spell = m_cfg.spellcheck && SpellChecker::compiledIn() && size < m_cfg.spellLimit;
-    const int language = !isRich() && size < 8 * 1024 * 1024 ? m_cfg.language : -1;
+    const bool large = !isRich() && m_cfg.language >= 0 && size >= 2 * 1024 * 1024;
+    const int language = !isRich() && !large ? m_cfg.language : -1;
+    if (large) {
+        if (!m_large)
+            m_large = new LargeHighlighter(document());
+        m_large->setOptions(m_cfg.syntax, m_cfg.language);
+        showLines();
+    } else {
+        dropLarge();
+    }
     if (!isRich() && !spell && language < 0) {
         delete m_hl;
         return;
@@ -2561,6 +2578,7 @@ PlainEditor::PlainEditor(QTextDocument *doc, QWidget *parent)
             setSideMargins(m_side);
     });
     connect(this, &QPlainTextEdit::updateRequest, this, [this](const QRect &r, int dy) {
+        showLines();
         if (!m_gutter->isVisible())
             return;
         if (dy)
@@ -2569,6 +2587,7 @@ PlainEditor::PlainEditor(QTextDocument *doc, QWidget *parent)
             m_gutter->update(0, r.y(), m_gutter->width(), r.height());
     });
     connect(verticalScrollBar(), &QScrollBar::valueChanged, this, [this] {
+        showLines();
         if (!m_typing)
             hideSuggestions();
     });
@@ -2583,6 +2602,14 @@ int PlainEditor::gutterWidth() const
     for (int n = blockCount(); n >= 100; n /= 10)
         ++digits;
     return fontMetrics().horizontalAdvance(u'9') * digits + 24;
+}
+
+void PlainEditor::showLines()
+{
+    if (!m_large)
+        return;
+    const int first = firstVisibleBlock().blockNumber();
+    m_large->show(first, first + viewport()->height() / qMax(1, fontMetrics().height()) + 1);
 }
 
 void PlainEditor::placeGutter()
@@ -2758,7 +2785,7 @@ void PlainEditor::hideSuggestions()
 
 void PlainEditor::suggest(int minLength)
 {
-    const code::Typed t = code::suggestions(textCursor(), m_cfg.language, minLength);
+    const code::Typed t = code::suggestions(textCursor(), m_cfg.language, minLength, m_cfg.path);
     if (t.words.isEmpty()) {
         hideSuggestions();
         return;
@@ -2921,6 +2948,8 @@ bool PlainEditor::handleCodeKey(QKeyEvent *e)
         suggest(2);
     else if (m_cfg.suggest && ch == u'<' && syntax::isMarkup(code::languageAt(textCursor().block(), 0, lang)))
         suggest(0); // the tags
+    else if (m_cfg.suggest && (ch == u'.' || ch == u'>' || ch == u':') && code::afterDot(textCursor(), lang))
+        suggest(0); // the methods and fields
     else
         hideSuggestions();
     return true;

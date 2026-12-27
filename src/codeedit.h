@@ -47,8 +47,11 @@ struct Typed {
     bool exact = false;  // it is already a whole word that exists
     QList<syntax::Word> words;
 };
-// The words that may follow what is written before the caret.
-Typed suggestions(const QTextCursor &c, int fileLang, int minLength);
+// The words that may follow what is written before the caret; after a dot, the
+// methods and fields of what is before it. path: where the file is.
+Typed suggestions(const QTextCursor &c, int fileLang, int minLength, const QString &path = {});
+// The caret is right after a dot ("->", "::") that asks for them.
+bool afterDot(const QTextCursor &c, int fileLang);
 
 // The list under the caret.
 class Popup : public QListWidget

@@ -1,4 +1,5 @@
 #include "codeedit.h"
+#include "members.h"
 
 #include <QHash>
 #include <QScrollBar>
@@ -18,12 +19,9 @@ bool wordChar(QChar c) { return c.isLetterOrNumber() || c == u'_'; }
 QByteArray kinds(const QTextBlock &b)
 {
     QByteArray out(b.length(), char(syntax::Plain));
-    for (const QTextLayout::FormatRange &r : b.layout()->formats()) {
-        if (!r.format.hasProperty(syntax::KindProp))
-            continue;
-        const char k = char(r.format.intProperty(syntax::KindProp));
-        for (int i = qMax(0, r.start), e = qMin(int(out.size()), r.start + r.length); i < e; ++i)
-            out[i] = k;
+    for (const syntax::Span &sp : syntax::spansOf(b)) {
+        for (int i = qMax(0, sp.start), e = qMin(int(out.size()), sp.start + sp.length); i < e; ++i)
+            out[i] = char(sp.kind);
     }
     return out;
 }
@@ -192,12 +190,11 @@ QChar partner(QChar c)
 
 Kind kindAt(const QTextBlock &b, int col)
 {
-    int kind = syntax::Plain;
-    if (b.isValid() && col >= 0)
-        for (const QTextLayout::FormatRange &r : b.layout()->formats())
-            if (col >= r.start && col < r.start + r.length && r.format.hasProperty(syntax::KindProp))
-                kind = r.format.intProperty(syntax::KindProp);
-    return Kind(kind);
+    for (const syntax::Span &sp : syntax::spansOf(b)) {
+        if (col >= sp.start && col < sp.start + sp.length)
+            return sp.kind;
+    }
+    return syntax::Plain;
 }
 
 bool quoted(const QTextBlock &b, int col)
@@ -217,8 +214,9 @@ bool quoted(const QTextBlock &b, int col)
     const QChar q = line.back();
     if (q != u'"' && q != u'\'' && q != u'`')
         return true;
+    const QByteArray k = kinds(b);
     int from = col - 1;
-    while (from > 0 && kindAt(b, from - 1) == syntax::String)
+    while (from > 0 && k[from - 1] == char(syntax::String))
         --from;
     return col - from < 2;
 }
@@ -573,7 +571,14 @@ QHash<QString, Kind> namesAround(const QTextBlock &at, int skip, bool dashes)
 
 } // namespace
 
-Typed suggestions(const QTextCursor &c, int fileLang, int minLength)
+bool afterDot(const QTextCursor &c, int fileLang)
+{
+    const QTextBlock b = c.block();
+    const int col = c.positionInBlock();
+    return memberDot(b.text(), col, languageAt(b, col, fileLang)) >= 0;
+}
+
+Typed suggestions(const QTextCursor &c, int fileLang, int minLength, const QString &path)
 {
     Typed out;
     const QTextBlock b = c.block();
@@ -597,14 +602,40 @@ Typed suggestions(const QTextCursor &c, int fileLang, int minLength)
             --from;
     }
     const QString typed = line.mid(from, col - from);
-    if (typed.size() < minLength || (!typed.isEmpty() && typed[0].isDigit()))
+    const bool markup = syntax::isMarkup(lang);
+    const bool member = !markup && memberDot(line, from, lang) >= 0;
+    if ((typed.size() < minLength && !member) || (!typed.isEmpty() && typed[0].isDigit()))
         return out;
     // Nothing to suggest while writing a text or a comment.
     const Kind here = from < col ? kindAt(b, from) : col > 0 ? kindAt(b, col - 1) : syntax::Plain;
     if ((here == syntax::Comment || here == syntax::String) && (from < col || quoted(b, col)))
         return out;
 
-    const bool markup = syntax::isMarkup(lang);
+    if (member) {
+        const Members found = membersAt(b, from, fileLang, lang, path);
+        QList<Members::Member> all;
+        for (const Members::Member &m : found.all) {
+            // Those of other things are only a guess: once there is a letter.
+            if (!m.name.startsWith(typed, Qt::CaseInsensitive) || (m.rank >= 4 && !found.known && typed.isEmpty()))
+                continue;
+            out.exact = out.exact || m.name == typed;
+            if (m.name != typed)
+                all.append(m);
+        }
+        std::sort(all.begin(), all.end(), [&](const Members::Member &a, const Members::Member &z) {
+            const int ra = a.rank + (a.name.startsWith(typed) ? 0 : 20), rz = z.rank + (z.name.startsWith(typed) ? 0 : 20);
+            if (ra != rz)
+                return ra < rz;
+            const int by = a.name.compare(z.name, Qt::CaseInsensitive);
+            return by ? by < 0 : a.name < z.name;
+        });
+        for (const Members::Member &m : all.mid(0, 400))
+            out.words.append({m.name, m.kind});
+        out.start = b.position() + from;
+        out.text = typed;
+        return out;
+    }
+
     const QChar before = from > 0 ? line[from - 1] : QChar();
     const bool tagName = markup && (before == u'<' || (before == u'/' && from > 1 && line[from - 2] == u'<'));
     const bool attribute = markup && !tagName && syntax::insideTag(fileLang, state);

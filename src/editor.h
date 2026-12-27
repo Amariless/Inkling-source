@@ -38,6 +38,7 @@ struct EditorConfig {
     bool autoLinks = true;
     bool smartLists = true;
     int language = -1;         // the text is a file of code in this syntax:: language
+    QString path;              // code: where the file is, to follow what it imports
     bool suggest = true;       // code: offers words while typing
     bool autoPairs = true;     // code: closes brackets and quotes
     bool spellcheck = false;
@@ -136,6 +137,8 @@ protected:
     void refreshWrapWidth();
     void applyFont();
     void attachHighlighter();
+    void dropLarge();
+    virtual void showLines() {}     // tells m_large which ones are on screen
     void keepingScroll(const std::function<void()> &fn);
     bool typingStartsGroup(QChar ch);
     bool edgeArrow(QKeyEvent *e);
@@ -152,6 +155,7 @@ protected:
     QList<QTextEdit::ExtraSelection> m_searchSel;
     QList<QTextEdit::ExtraSelection> m_bracketSel;
     QPointer<Highlighter> m_hl;
+    QPointer<LargeHighlighter> m_large;   // instead, in a large file of code
     QElapsedTimer m_lastKey;
     bool m_lastWasBoundary = true;
     QList<QTextCursor> m_extra;           // cursors besides textCursor()
@@ -333,6 +337,7 @@ protected:
     void mouseDoubleClickEvent(QMouseEvent *e) override;
     void keyPressEvent(QKeyEvent *e) override;
     void wheelEvent(QWheelEvent *e) override;
+    void showLines() override;
     void resizeEvent(QResizeEvent *e) override;
     void focusInEvent(QFocusEvent *e) override;
     void contextMenuEvent(QContextMenuEvent *e) override;
