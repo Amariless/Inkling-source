@@ -74,7 +74,7 @@ Q_SIGNALS:
 class Editor
 {
 public:
-    virtual ~Editor();
+    virtual ~Editor() = default;
 
     virtual QWidget *widget() = 0;
     virtual QAbstractScrollArea *area() = 0;
@@ -144,6 +144,10 @@ protected:
     void applyFont();
     void attachHighlighter();
     void dropLarge();
+    // The first thing the destructor of each editor does. In ~Editor it would be
+    // late: by then the functions that they override are gone, and what still
+    // reached them through a signal ended the program when built with MSVC.
+    void letGo();
     virtual void showLines() {}     // tells m_large which ones are on screen
     void keepingScroll(const std::function<void()> &fn);
     bool typingStartsGroup(QChar ch);
@@ -175,6 +179,7 @@ class RichEditor : public QTextEdit, public Editor
     Q_OBJECT
 public:
     explicit RichEditor(QTextDocument *doc, QWidget *parent = nullptr);
+    ~RichEditor() override;
 
     QWidget *widget() override { return this; }
     QAbstractScrollArea *area() override { return this; }
@@ -303,6 +308,7 @@ class PlainEditor : public QPlainTextEdit, public Editor
     Q_OBJECT
 public:
     explicit PlainEditor(QTextDocument *doc, QWidget *parent = nullptr);
+    ~PlainEditor() override;
 
     QWidget *widget() override { return this; }
     QAbstractScrollArea *area() override { return this; }

@@ -275,8 +275,17 @@ bool Editor::isReserved(const QKeyEvent *e)
     return reservedKeys().contains(k);
 }
 
-Editor::~Editor()
+void Editor::letGo()
 {
+    // Taking the colours away changes the document, and it says so. Nobody has
+    // to hear it in an editor that is leaving: not from the document, nor from
+    // the scroll bars or the text widget it reaches through them.
+    QWidget *self = widget();
+    if (QTextDocument *doc = document())
+        doc->disconnect(self);
+    area()->verticalScrollBar()->disconnect(self);
+    area()->horizontalScrollBar()->disconnect(self);
+    self->disconnect(self);
     delete m_hl;
     dropLarge();
 }
@@ -909,6 +918,11 @@ void Editor::addSpellActions(QMenu *menu, const QPoint &pos)
 
 // ============================================================================
 // RichEditor
+
+RichEditor::~RichEditor()
+{
+    letGo();
+}
 
 RichEditor::RichEditor(QTextDocument *doc, QWidget *parent)
     : QTextEdit(parent)
@@ -2548,6 +2562,11 @@ protected:
 private:
     PlainEditor *m_editor;
 };
+
+PlainEditor::~PlainEditor()
+{
+    letGo();
+}
 
 PlainEditor::PlainEditor(QTextDocument *doc, QWidget *parent)
     : QPlainTextEdit(parent)

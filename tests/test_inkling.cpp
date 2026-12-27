@@ -23,6 +23,7 @@
 #include <QTextList>
 #include <QPlainTextDocumentLayout>
 #include <QElapsedTimer>
+#include <typeinfo>
 #include <QTextTable>
 #include <QFile>
 
@@ -1511,6 +1512,58 @@ private Q_SLOTS:
         QVERIFY(open < 8000);
         QVERIFY(typing < 2000);
         delete e;
+    }
+
+    // Its colours go with the editor, and that changes the document: the signals
+    // must find the whole editor, not one of which only the base is left. A
+    // virtual call at that point ends the program where the compiler sees it so.
+    void closingAnEditorIsQuiet_data()
+    {
+        QTest::addColumn<int>("kind");
+        QTest::newRow("note") << 0;
+        QTest::newRow("plain text") << 1;
+        QTest::newRow("code") << 2;
+        QTest::newRow("large code") << 3;
+    }
+    void closingAnEditorIsQuiet()
+    {
+        QFETCH(int, kind);
+        QTextDocument d;
+        const QString line = QStringLiteral("int uno = 1; // `dos`\n");
+        if (kind)
+            d.setDocumentLayout(new QPlainTextDocumentLayout(&d));
+        d.setPlainText(kind == 3 ? line.repeated(3 * 1024 * 1024 / line.size()) : kind == 2 ? line : QString());
+        RichEditor *rich = kind ? nullptr : new RichEditor(&d);
+        PlainEditor *plain = kind ? new PlainEditor(&d) : nullptr;
+        Editor *e = rich ? static_cast<Editor *>(rich) : plain;
+        EditorConfig c = cfg;
+        c.placeholder = QStringLiteral("Escribe");
+        c.language = kind >= 2 ? syntax::findLanguage(u"cpp") : -1;
+        e->applyConfig(c);
+        e->widget()->resize(500, 300);
+        e->widget()->show();
+        QCoreApplication::processEvents();
+        if (kind == 0 || kind == 2)
+            QVERIFY(d.findChild<Highlighter *>());
+
+        QTextEdit *base = rich;
+        if (base)
+            base->setPlaceholderText(QStringLiteral("quieto"));
+        int changes = 0, halfGone = 0;
+        QString shown = QStringLiteral("quieto");
+        connect(&d, &QTextDocument::contentsChanged, this, [&] {
+            ++changes;
+            halfGone += typeid(*e) == typeid(Editor);
+            if (base)
+                shown = base->placeholderText();
+        });
+        delete e;
+        QCOMPARE(halfGone, 0);
+        QCOMPARE(shown, QStringLiteral("quieto")); // it did not react to its own end
+        if (kind == 0 || kind == 2)
+            QVERIFY(changes > 0);
+        QVERIFY(!d.findChild<Highlighter *>() && !d.findChild<LargeHighlighter *>());
+        QVERIFY(!d.property("largeCode").isValid());
     }
 
     // Only what is on screen has colours in a large file, and they are the same.
