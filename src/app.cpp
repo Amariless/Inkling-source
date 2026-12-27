@@ -1097,7 +1097,7 @@ EditorConfig App::editorConfig(const Document *d) const
     c.spellLimit = qMin<qint64>(qint64(s.largeFileMB) * 1024 * 1024, 768 * 1024);
     c.currentLine = t.currentLine();
     QColor bar = t.accent;
-    bar.setAlphaF(0.55);
+    bar.setAlphaF(0.55f);
     c.quoteBar = bar;
     c.codeBackground = theme::mix(t.editor, t.text, t.dark ? 0.07 : 0.04);
     c.codeBorder = theme::mix(t.editor, t.text, t.dark ? 0.13 : 0.1);

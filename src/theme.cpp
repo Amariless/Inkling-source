@@ -223,9 +223,9 @@ void apply(const Theme &t, int uiFontSize)
     const QString text = css(t.text), muted = css(t.muted), border = css(t.border), accent = css(t.accent);
     const QString surface = css(t.surface), editor = css(t.editor), chrome = css(t.chrome), hover = css(t.hover());
     QColor handle = t.text;
-    handle.setAlphaF(0.22);
+    handle.setAlphaF(0.22f);
     QColor handleHover = t.text;
-    handleHover.setAlphaF(0.4);
+    handleHover.setAlphaF(0.4f);
 
     QString s = QStringLiteral(R"(
 QToolTip { background: %surface; color: %text; border: 1px solid %border; border-radius: 6px; padding: 4px 8px; }
@@ -336,7 +336,7 @@ QTabBar QToolButton { background: %chrome; border-radius: 4px; }
 QColor Theme::hover() const
 {
     QColor c = dark ? QColor(255, 255, 255) : QColor(0, 0, 0);
-    c.setAlphaF(dark ? 0.08 : 0.06);
+    c.setAlphaF(dark ? 0.08f : 0.06f);
     return c;
 }
 
@@ -348,21 +348,21 @@ QColor Theme::selection() const
 QColor Theme::currentLine() const
 {
     QColor c = dark ? QColor(255, 255, 255) : QColor(0, 0, 0);
-    c.setAlphaF(dark ? 0.035 : 0.03);
+    c.setAlphaF(dark ? 0.035f : 0.03f);
     return c;
 }
 
 QColor Theme::match() const
 {
     QColor c(0xf5, 0xc2, 0x2e);
-    c.setAlphaF(dark ? 0.35 : 0.45);
+    c.setAlphaF(dark ? 0.35f : 0.45f);
     return c;
 }
 
 QColor Theme::matchCurrent() const
 {
     QColor c(0xff, 0x8c, 0x1a);
-    c.setAlphaF(dark ? 0.7 : 0.75);
+    c.setAlphaF(dark ? 0.7f : 0.75f);
     return c;
 }
 

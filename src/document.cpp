@@ -644,12 +644,12 @@ QString Document::eolName(Eol e)
     return {};
 }
 
-bool Document::loadFile(const md::Style &st, QString *error, bool allowBinary)
+bool Document::loadFile(const md::Style &st, QString *error, bool evenBinary)
 {
     QByteArray raw;
     if (!readWhole(path, &raw, error))
         return false;
-    if (!allowBinary && looksBinary(raw)) {
+    if (!evenBinary && looksBinary(raw)) {
         *error = QStringLiteral("binary");
         return false;
     }

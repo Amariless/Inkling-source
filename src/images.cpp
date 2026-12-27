@@ -94,9 +94,9 @@ QImage placeholder(const QString &text)
     QPainter p(&img);
     p.setRenderHint(QPainter::Antialiasing);
     QColor muted = QGuiApplication::palette().color(QPalette::Text);
-    muted.setAlphaF(0.55);
+    muted.setAlphaF(0.55f);
     QColor border = muted;
-    border.setAlphaF(0.3);
+    border.setAlphaF(0.3f);
     p.setPen(QPen(border, 1, Qt::DashLine));
     p.drawRoundedRect(QRectF(0.5, 0.5, size.width() - 1, size.height() - 1), 6, 6);
     // A small picture: frame, sun and hill.

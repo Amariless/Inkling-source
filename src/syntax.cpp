@@ -640,8 +640,8 @@ int scanGeneric(const Lang &L, QStringView s, int state, Out *out, int depth, in
                 i += alone ? 2 : 1;
                 inTag = false;
                 // "<string>value" in TypeScript opens nothing.
-                const QStringView after = s.mid(i);
-                if (alone || closingTag || !(after.trimmed().isEmpty() || after.contains(u"</") || after.startsWith(u'{')))
+                const QStringView rest = s.mid(i);
+                if (alone || closingTag || !(rest.trimmed().isEmpty() || rest.contains(u"</") || rest.startsWith(u'{')))
                     elements = qMax(0, elements - 1);
                 elementText = elements > 0;
                 operand = true;

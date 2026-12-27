@@ -1762,8 +1762,8 @@ void RichEditor::mousePressEvent(QMouseEvent *e)
                     const int open = int(span.indexOf(QStringLiteral("[[")));
                     Q_EMIT m_hub.noteLinkActivated(span.mid(open + 2, span.size() - open - 4));
                 } else {
-                    const QTextBlock b = cursorForPosition(pos).block();
-                    const bool definition = start == 0 && b.text().mid(span.size()).startsWith(u':');
+                    const QTextBlock line = cursorForPosition(pos).block();
+                    const bool definition = start == 0 && line.text().mid(span.size()).startsWith(u':');
                     followFootnote(span.mid(span.indexOf(u'[')), definition);
                 }
                 e->accept();
@@ -2054,7 +2054,7 @@ void RichEditor::paintCodeHeaders(QPainter &p)
         const QRectF pill(boxRight - 6 - langW - copyW, top, langW + copyW, h);
         const QRectF langR(pill.left(), top, langW, h), copyR(langR.right(), top, copyW, h);
         QColor fill = m_cfg.text;
-        fill.setAlphaF(0.045);
+        fill.setAlphaF(0.045f);
         p.setPen(QPen(m_cfg.codeBorder, 1));
         p.setBrush(m_cfg.codeBackground);
         p.drawRoundedRect(pill.adjusted(0.5, 0.5, -0.5, -0.5), 6, 6);

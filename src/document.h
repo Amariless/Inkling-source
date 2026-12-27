@@ -60,7 +60,7 @@ public:
 
     // --- content ---
     void setContent(const QString &text, Mode m, const md::Style &st, bool modified);
-    bool loadFile(const md::Style &st, QString *error, bool allowBinary = false);
+    bool loadFile(const md::Style &st, QString *error, bool evenBinary = false);
     // Reads the file again as another encoding.
     bool reopenAs(Enc e, bool withBom, const md::Style &st, QString *error);
     QString contentText() const;
