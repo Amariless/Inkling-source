@@ -1746,6 +1746,11 @@ private Q_SLOTS:
         row("a colon in the middle", "python", "if a: |b", "\n", "if a: \n    |b");
         row("in a text", "python", "    a = \"\"\"uno|\"\"\"", "\n", "    a = \"\"\"uno\n    |\"\"\"");
         row("over a selection", "python", "    a«bc»|d", "\n", "    a\n    |d");
+        row("over several lines", "python", "if a:\n    b«c\n    d\n  e»|f", "\n", "if a:\n    b\n    |f");
+        row("over what is in braces", "c", "f() {«a;\n  b;»|}", "\n", "f() {\n  |\n}");
+        row("over whole lines", "c", "{\n«    a;\n    b;»|\n}", "\n", "{\n\n|\n}");
+        row("over a comment", "c", "/* uno «dos\n * tres»|", "\n", "/* uno \n * |");
+        row("over a word that closes", "ruby", "def f\n  x\n  end«abc»|", "\n", "def f\n  x\nend\n|");
         // Backspace
         row("back, one level", "python", "if a:\n    if b:\n        |", "\b", "if a:\n    if b:\n    |");
         row("back, tabs", "c", "{\n\t{\n\t\t|", "\b", "{\n\t{\n\t|");
@@ -1861,6 +1866,16 @@ private Q_SLOTS:
         while (d->isUndoAvailable())
             d->undo();
         QCOMPARE(d->toPlainText(), before);
+        // The same with the keys: one Ctrl+Z after writing over a selection.
+        if (from >= 0) {
+            cur.setPosition(from);
+            cur.setPosition(at, QTextCursor::KeepAnchor);
+            e->setTextCursor(cur);
+            key(e, Qt::Key_Return);
+            QVERIFY(d->toPlainText() != before);
+            key(e, Qt::Key_Z, Qt::ControlModifier);
+            QCOMPARE(d->toPlainText(), before);
+        }
         delete e;
     }
 
