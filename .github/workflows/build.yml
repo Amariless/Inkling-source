@@ -57,6 +57,17 @@ jobs:
           modules: 'qtimageformats'
           aqtsource: ${{ env.AQT_SOURCE }}
           cache: true
+      - name: Tests
+        shell: pwsh
+        timeout-minutes: 15
+        run: |
+          cmake -S . -B build-tests -G Ninja -DCMAKE_BUILD_TYPE=RelWithDebInfo -DINKLING_TESTS=ON -DINKLING_LTO=OFF -DINKLING_SPELLCHECK=OFF -DCMAKE_PREFIX_PATH="$env:QT_ROOT_DIR"
+          if ($LASTEXITCODE) { exit 1 }
+          cmake --build build-tests
+          if ($LASTEXITCODE) { exit 1 }
+          $env:QT_QPA_PLATFORM = 'windows'
+          $env:QT_FORCE_STDERR_LOGGING = '1'
+          ctest --test-dir build-tests --output-on-failure --timeout 300
       - name: Build
         shell: pwsh
         run: |
