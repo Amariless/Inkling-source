@@ -304,8 +304,7 @@ void newLine(QTextCursor &c, int fileLang, const QString &unit)
         return;
     }
     if (indent.size() == before.size()) {
-        // Nothing written yet: the line stays empty instead of keeping spaces.
-        c.setPosition(b.position(), QTextCursor::KeepAnchor);
+        // Nothing written yet: the line keeps its indentation, to come back to it.
         c.insertText(u'\n' + indent);
         return;
     }
@@ -340,17 +339,17 @@ void newLine(QTextCursor &c, int fileLang, const QString &unit)
     c.insertText(u'\n' + indent);
 }
 
-void alignClosingWord(QTextCursor &c, int fileLang)
+bool alignClosingWord(QTextCursor &c, int fileLang)
 {
     const QTextBlock b = c.block();
     const int col = c.positionInBlock();
     const QString before = b.text().left(col);
     if (c.hasSelection() || before.trimmed().isEmpty())
-        return;
+        return false;
     const syntax::Traits &t = syntax::traits(languageAt(b, 0, fileLang));
     if (t.closes.isEmpty() || !t.closes.contains(before.trimmed(), caseOf(t)) || kindAt(b, col - 1) == syntax::String
         || kindAt(b, col - 1) == syntax::Comment)
-        return;
+        return false;
     const int here = columns(indentOf(before), 8);
     int closed = 0, lines = 0;
     for (QTextBlock p = b.previous(); p.isValid() && lines < 3000; p = p.previous(), ++lines) {
@@ -365,13 +364,14 @@ void alignClosingWord(QTextCursor &c, int fileLang)
         if (w < here) {
             if (opens)
                 setIndent(c, text.left(n));
-            return;
+            return opens;
         }
         if (opens && !closed)
-            return; // already at its level
+            return false; // already at its level
         closed -= opens;
         closed += closesBlock(text, t);
     }
+    return false;
 }
 
 void alignClosingBracket(QTextCursor &c)
@@ -396,6 +396,73 @@ bool backspaceIndent(QTextCursor &c, const QString &unit)
     c.setPosition(c.position() - ((col - 1) % n + 1), QTextCursor::KeepAnchor);
     c.removeSelectedText();
     return true;
+}
+
+void indentTab(QTextCursor &c, const QString &unit)
+{
+    c.beginEditBlock();
+    c.removeSelectedText();
+    const int n = int(unit.size());
+    c.insertText(unit == u"\t" ? unit : QString(n - c.positionInBlock() % n, u' ')); // to the next stop
+    c.endEditBlock();
+}
+
+bool indentLines(QTextCursor &c, bool outdent, const QString &unit)
+{
+    QTextDocument *doc = c.document();
+    const QTextBlock first = doc->findBlock(c.selectionStart());
+    QTextBlock last = doc->findBlock(c.selectionEnd());
+    if (last != first && c.selectionEnd() == last.position()) // it only touches the last one
+        last = last.previous();
+    const bool several = last != first;
+    if (!outdent && !several) {
+        // Part of a line is replaced; the whole of it goes further in.
+        const int from = c.selectionStart() - first.position(), to = c.selectionEnd() - first.position();
+        if (!c.hasSelection() || from > leading(first.text()) || to < first.length() - 1)
+            return false;
+    }
+    const bool selected = c.hasSelection();
+    QTextCursor e(doc);
+    e.beginEditBlock();
+    for (QTextBlock b = first; b.isValid(); b = b.next()) {
+        const QString text = b.text(), now = indentOf(text);
+        e.setPosition(b.position());
+        if (outdent) {
+            // From the end: a tab after spaces is what sets it further in.
+            const QString less = outdented(now, unit);
+            e.setPosition(b.position() + int(less.size()));
+            e.setPosition(b.position() + int(now.size()), QTextCursor::KeepAnchor);
+            e.removeSelectedText();
+        } else if (now.size() < text.size() || !several) {
+            e.insertText(unit);
+        }
+        if (b == last)
+            break;
+    }
+    e.endEditBlock();
+    if (selected) {
+        c.setPosition(first.position());
+        c.setPosition(last.position() + last.length() - 1, QTextCursor::KeepAnchor);
+    }
+    return true;
+}
+
+QString pasted(const QTextCursor &c, QString text, int fileLang)
+{
+    QTextCursor at = c;
+    at.setPosition(c.selectionStart());
+    const QTextBlock b = at.block();
+    const int col = at.positionInBlock();
+    const QString mine = b.text().left(col), theirs = indentOf(text);
+    if (mine.isEmpty() || theirs.isEmpty() || leading(mine) != col || theirs.size() == text.size() || text[theirs.size()] == u'\n'
+        || text[theirs.size()] == u'\r' || languageAt(b, col, fileLang) < 0 || quoted(b, col))
+        return text;
+    QStringList lines = text.replace(QLatin1String("\r\n"), QLatin1String("\n")).split(u'\n');
+    for (qsizetype i = 0; i < lines.size(); ++i) {
+        if (lines[i].startsWith(theirs))
+            lines[i] = (i ? mine : QString()) + lines[i].mid(theirs.size());
+    }
+    return lines.join(u'\n');
 }
 
 int matchingBracket(const QTextDocument *doc, int pos)
@@ -618,7 +685,6 @@ Typed suggestions(const QTextCursor &c, int fileLang, int minLength, const QStri
             // Those of other things are only a guess: once there is a letter.
             if (!m.name.startsWith(typed, Qt::CaseInsensitive) || (m.rank >= 4 && !found.known && typed.isEmpty()))
                 continue;
-            out.exact = out.exact || m.name == typed;
             if (m.name != typed)
                 all.append(m);
         }
@@ -664,11 +730,8 @@ Typed suggestions(const QTextCursor &c, int fileLang, int minLength, const QStri
             word = word.toUpper();
         if (!word.startsWith(typed, Qt::CaseInsensitive) || seen.contains(word))
             return;
-        if (word.size() == typed.size()) {
-            out.exact = out.exact || word.compare(typed, caseOf(t)) == 0;
-            if (word == typed || t.noCase)
-                return;
-        }
+        if (word == typed || (t.noCase && word.size() == typed.size()))
+            return;
         seen.insert(word);
         found.append({word, kind, (word.startsWith(typed) ? 0 : 2) + (mine ? 0 : 1)});
     };
@@ -731,7 +794,7 @@ void Popup::show(const Typed &typed, const QRect &where, const QFont &font, cons
             item->setForeground(palette.colors[w.kind]);
         widest = qMax(widest, fm.horizontalAdvance(w.text));
     }
-    setCurrentRow(0);
+    setCurrentRow(-1); // none is chosen yet: Enter is a new line, Tab takes the first
     ensurePolished(); // the style decides how tall a row is
     const int rows = qMin(8, count()), frame = 10; // its border and padding, as in the theme
     const QWidget *around = parentWidget();
@@ -748,11 +811,11 @@ void Popup::show(const Typed &typed, const QRect &where, const QFont &font, cons
 
 bool Popup::handleKey(int key)
 {
-    const int n = count(), row = currentRow();
+    const int n = count(), row = m_moved ? currentRow() : -1;
     int to = row;
     switch (key) {
     case Qt::Key_Down: to = (row + 1) % n; break;
-    case Qt::Key_Up: to = (row + n - 1) % n; break;
+    case Qt::Key_Up: to = row > 0 ? row - 1 : n - 1; break;
     case Qt::Key_PageDown: to = qMin(n - 1, row + 8); break;
     case Qt::Key_PageUp: to = qMax(0, row - 8); break;
     default: return false;

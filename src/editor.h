@@ -18,6 +18,8 @@
 
 class Highlighter;
 
+class QListWidgetItem;
+
 namespace code {
 class Popup;
 }
@@ -129,7 +131,11 @@ protected:
     template<class Op> void forEachCursor(Op op, bool edit = true);
     // One level of indentation, and Enter for one of several cursors.
     virtual QString indentUnit() const;
+    // The keys that write, for each of several cursors.
     virtual void newLineAt(QTextCursor &c) const { c.insertBlock(); }
+    virtual void typeAt(QTextCursor &c, const QString &text) const { c.insertText(text); }
+    virtual void backspaceAt(QTextCursor &c) const { c.deletePreviousChar(); }
+    virtual void tabAt(QTextCursor &c) const { c.insertText(indentUnit()); }
     virtual void applyConfigImpl() = 0;
     virtual void setSideMargins(int side) = 0;
     void updateCurrentLine();
@@ -356,6 +362,9 @@ protected:
     void focusOutEvent(QFocusEvent *e) override;
     QString indentUnit() const override;
     void newLineAt(QTextCursor &c) const override;
+    void typeAt(QTextCursor &c, const QString &text) const override;
+    void backspaceAt(QTextCursor &c) const override;
+    void tabAt(QTextCursor &c) const override;
 
 private:
     friend class LineNumbers;
@@ -363,7 +372,7 @@ private:
     bool handleCodeKey(QKeyEvent *e);
     bool typeInCode(const QString &text);
     bool popupKey(QKeyEvent *e);
-    void acceptSuggestion();
+    void acceptSuggestion(const QListWidgetItem *item);
     void hideSuggestions();
     void updateBrackets();
     int gutterWidth() const;

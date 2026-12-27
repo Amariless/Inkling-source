@@ -257,6 +257,26 @@ private Q_SLOTS:
         QCOMPARE(readFile(file), QByteArray("uno\ndos\nnueva\ntres\ncuatro\n"));
     }
 
+    // Code: the indentation of an empty line is saved as it is seen, and the
+    // breaks stay as they were.
+    void codeKeepsItsSpacesAndBreaks()
+    {
+        const QString file = path("sangria.py");
+        writeFile(file, "def f():\r\n    a = 1\r\n  \r\nb = 2\r\n");
+        Document *d = open(file);
+        QVERIFY(d->codeLanguage() >= 0);
+        Editor *e = win()->currentPage()->ensureEditor();
+        QTRY_VERIFY(e->widget()->isVisible());
+        QTextCursor c(d->text()->findBlockByNumber(1));
+        c.movePosition(QTextCursor::EndOfBlock);
+        e->setTextCursor(c);
+        for (const Qt::Key k : {Qt::Key_Return, Qt::Key_Return, Qt::Key_Up})
+            QTest::keyClick(e->widget(), k);
+        QCOMPARE(e->textCursor().positionInBlock(), 4);
+        QVERIFY(win()->saveDocument(d, false));
+        QCOMPARE(readFile(file), QByteArray("def f():\r\n    a = 1\r\n    \r\n    \r\n  \r\nb = 2\r\n"));
+    }
+
     void touchedFileIsNotAChange()
     {
         const QString file = path("tocado.txt");

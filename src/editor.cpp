@@ -497,19 +497,19 @@ bool Editor::multiCursorKey(QKeyEvent *e)
         return false;
     if (isTyping(e)) {
         const QString text = e->text();
-        forEachCursor([&text](QTextCursor &c) { c.insertText(text); });
+        forEachCursor([this, &text](QTextCursor &c) { typeAt(c, text); });
         return true;
     }
     switch (key) {
     case Qt::Key_Backspace:
     case Qt::Key_Delete:
-        forEachCursor([key, ctrl](QTextCursor &c) {
+        forEachCursor([this, key, ctrl](QTextCursor &c) {
             if (!c.hasSelection() && ctrl)
                 c.movePosition(key == Qt::Key_Backspace ? QTextCursor::PreviousWord : QTextCursor::NextWord, QTextCursor::KeepAnchor);
             if (c.hasSelection())
                 c.removeSelectedText();
             else if (key == Qt::Key_Backspace)
-                c.deletePreviousChar();
+                backspaceAt(c);
             else
                 c.deleteChar();
         });
@@ -521,8 +521,7 @@ bool Editor::multiCursorKey(QKeyEvent *e)
     case Qt::Key_Tab: {
         if (mods != Qt::NoModifier)
             break;
-        const QString unit = indentUnit();
-        forEachCursor([&unit](QTextCursor &c) { c.insertText(unit); });
+        forEachCursor([this](QTextCursor &c) { tabAt(c); });
         return true;
     }
     case Qt::Key_Left:
@@ -2747,6 +2746,27 @@ void PlainEditor::newLineAt(QTextCursor &c) const
         c.insertBlock();
 }
 
+void PlainEditor::typeAt(QTextCursor &c, const QString &text) const
+{
+    c.insertText(text);
+    if (isCode() && (text == u"}" || text == u")" || text == u"]"))
+        code::alignClosingBracket(c);
+}
+
+void PlainEditor::backspaceAt(QTextCursor &c) const
+{
+    if (!isCode() || !code::backspaceIndent(c, indentUnit()))
+        c.deletePreviousChar();
+}
+
+void PlainEditor::tabAt(QTextCursor &c) const
+{
+    if (isCode())
+        code::indentTab(c, indentUnit());
+    else
+        c.insertText(indentUnit());
+}
+
 void PlainEditor::toggleComment()
 {
     QTextCursor c = textCursor();
@@ -2790,8 +2810,10 @@ void PlainEditor::suggest(int minLength)
         hideSuggestions();
         return;
     }
-    if (!m_popup)
+    if (!m_popup) {
         m_popup = new code::Popup(this);
+        connect(m_popup, &QListWidget::itemClicked, this, [this](const QListWidgetItem *item) { acceptSuggestion(item); });
+    }
     QTextCursor start = textCursor();
     start.setPosition(t.start);
     QRect r = QPlainTextEdit::cursorRect(start);
@@ -2799,9 +2821,8 @@ void PlainEditor::suggest(int minLength)
     m_popup->show(t, r, font(), m_cfg.syntax);
 }
 
-void PlainEditor::acceptSuggestion()
+void PlainEditor::acceptSuggestion(const QListWidgetItem *item)
 {
-    const QListWidgetItem *item = m_popup->currentItem();
     const int from = m_popup->typed().start;
     QTextCursor c = textCursor();
     const QString word = item ? item->text() : QString();
@@ -2834,9 +2855,9 @@ bool PlainEditor::popupKey(QKeyEvent *e)
     if (m_popup->handleKey(key))
         return true;
     const bool enter = key == Qt::Key_Return || key == Qt::Key_Enter;
-    // Enter after a whole word is a new line, unless one of the list was picked.
-    if (key == Qt::Key_Tab || (enter && (!m_popup->typed().exact || m_popup->chosen()))) {
-        acceptSuggestion();
+    // Enter is a new line, unless one of the list was picked.
+    if (key == Qt::Key_Tab || (enter && m_popup->chosen())) {
+        acceptSuggestion(m_popup->chosen() ? m_popup->currentItem() : m_popup->item(0));
         return true;
     }
     if (enter)
@@ -2863,13 +2884,13 @@ bool PlainEditor::handleCodeKey(QKeyEvent *e)
         ensureCursorVisible();
         return true;
     }
-    if (key == Qt::Key_Tab && mods == Qt::NoModifier) {
+    if ((key == Qt::Key_Tab && mods == Qt::NoModifier) || key == Qt::Key_Backtab) {
         QTextCursor c = textCursor();
-        const QString unit = indentUnit();
-        if (unit == u"\t" || c.hasSelection())
-            return false;
-        const int n = int(unit.size());
-        c.insertText(QString(n - c.positionInBlock() % n, u' ')); // to the next stop
+        m_lastWasBoundary = true;
+        if (!code::indentLines(c, key == Qt::Key_Backtab, indentUnit()))
+            code::indentTab(c, indentUnit());
+        setTextCursor(c);
+        ensureCursorVisible();
         return true;
     }
     if (key == Qt::Key_Backspace && mods == Qt::NoModifier) {
@@ -2927,20 +2948,27 @@ bool PlainEditor::handleCodeKey(QKeyEvent *e)
         return false;
     const QString text = e->text();
     m_typing = true;
+    QTextCursor c = textCursor();
+    const QChar typed = text.back();
+    // What moves the line goes with the character: one undo for both.
+    const bool closes = text == u"}" || text == u")" || text == u"]";
+    const bool aligned = !typed.isLetterOrNumber() && typed != u'_' && !c.hasSelection() && c.atBlockEnd() && code::alignClosingWord(c, lang);
+    if (aligned)
+        c.joinPreviousEditBlock();
     if (!typeInCode(text)) {
-        QTextCursor c = textCursor();
-        if (typingStartsGroup(text.back())) {
+        const bool group = !aligned && (typingStartsGroup(typed) || closes);
+        if (group)
             c.beginEditBlock();
-            QPlainTextEdit::keyPressEvent(e);
+        QPlainTextEdit::keyPressEvent(e);
+        if (closes) {
+            QTextCursor now = textCursor();
+            code::alignClosingBracket(now);
+        }
+        if (group)
             c.endEditBlock();
-        } else {
-            QPlainTextEdit::keyPressEvent(e);
-        }
-        if (text == u"}" || text == u")" || text == u"]") {
-            c = textCursor();
-            code::alignClosingBracket(c);
-        }
     }
+    if (aligned)
+        c.endEditBlock();
     ensureCursorVisible();
     m_typing = false;
     const QChar ch = text.back();
@@ -2963,8 +2991,6 @@ bool PlainEditor::typeInCode(const QString &text)
     const QChar ch = text[0];
     QTextCursor c = textCursor();
     const int lang = m_cfg.language;
-    if (!ch.isLetterOrNumber() && ch != u'_' && !c.hasSelection() && c.atBlockEnd())
-        code::alignClosingWord(c, lang);
     if (!m_cfg.autoPairs)
         return false;
 
@@ -2994,9 +3020,25 @@ bool PlainEditor::typeInCode(const QString &text)
     const QChar before = c.atBlockStart() ? QChar() : document()->characterAt(c.position() - 1);
     // Writing over a closing one that came by itself.
     m_autoClosed.removeIf([&](const QTextCursor &a) {
-        return a.block() != c.block() || !QStringView(u")]}\"'`").contains(document()->characterAt(a.position()));
+        const QChar there = document()->characterAt(a.position());
+        return !QStringView(u")]}\"'`").contains(there) || (a.block() != c.block() && !QStringView(u")]}").contains(there));
     });
+    if (m_autoClosed.size() > 200)
+        m_autoClosed.remove(0, 100);
     for (qsizetype i = 0; i < m_autoClosed.size(); ++i) {
+        // On an empty line above it: the one below is the one being written.
+        const QTextBlock below = m_autoClosed[i].block();
+        if (document()->characterAt(m_autoClosed[i].position()) == ch && below == c.block().next() && c.block().text().trimmed().isEmpty()
+            && below.text().left(m_autoClosed[i].positionInBlock()).trimmed().isEmpty()) {
+            QTextCursor line(c.block());
+            line.setPosition(below.position(), QTextCursor::KeepAnchor);
+            line.removeSelectedText();
+            c.setPosition(m_autoClosed[i].position() + 1);
+            m_autoClosed.removeAt(i);
+            setTextCursor(c);
+            m_lastWasBoundary = true;
+            return true;
+        }
         if (next == ch && m_autoClosed[i].position() == c.position()) {
             m_autoClosed.removeAt(i);
             c.movePosition(QTextCursor::NextCharacter);
@@ -3214,7 +3256,8 @@ void PlainEditor::insertFromMimeData(const QMimeData *source)
         return;
     }
     if (source->hasText()) {
-        c.insertText(dropTrailingBreak(source->text().replace(QChar::LineSeparator, u'\n'), c));
+        const QString text = dropTrailingBreak(source->text().replace(QChar::LineSeparator, u'\n'), c);
+        c.insertText(isCode() ? code::pasted(c, text, m_cfg.language) : text);
         ensureCursorVisible();
         return;
     }

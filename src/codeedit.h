@@ -27,10 +27,19 @@ QString indentUnit(const QTextDocument *doc, int lang, int width, bool spaces);
 void newLine(QTextCursor &c, int fileLang, const QString &unit);
 // Before the character that ends a word ("end", "else") alone in its line, or
 // after a closing bracket: the line goes back to the level it closes.
-void alignClosingWord(QTextCursor &c, int fileLang);
+bool alignClosingWord(QTextCursor &c, int fileLang);
 void alignClosingBracket(QTextCursor &c);
 // Backspace in the indentation: one level less. False when it is not there.
 bool backspaceIndent(QTextCursor &c, const QString &unit);
+
+// Tab: to the next stop, in place of what is selected.
+void indentTab(QTextCursor &c, const QString &unit);
+// The lines of the selection one level in or out; out, also that of the caret.
+// False when there are none to move and Tab is to be written.
+bool indentLines(QTextCursor &c, bool outdent, const QString &unit);
+// What is pasted where only the indentation is written: its own does not add
+// to it, and the rest of its lines follow the first.
+QString pasted(const QTextCursor &c, QString text, int fileLang);
 
 // The bracket that pairs with the one at pos, or -1.
 int matchingBracket(const QTextDocument *doc, int pos);
@@ -44,7 +53,6 @@ bool toggleComment(QTextCursor &c, int fileLang);
 struct Typed {
     int start = -1;      // where the word being written begins
     QString text;
-    bool exact = false;  // it is already a whole word that exists
     QList<syntax::Word> words;
 };
 // The words that may follow what is written before the caret; after a dot, the

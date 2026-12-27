@@ -1317,7 +1317,7 @@ private Q_SLOTS:
         row("types are not tags", "typescript", "let a: Array<number|", ">\n", "let a: Array<number>\n|");
         row("empty tags", "html", "|", "<br>", "<br>|");
         row("words split in the middle", "c", "    a; |b;", "\n", "    a; \n    |b;");
-        row("empty line keeps no spaces", "c", "    |", "\n", "\n    |");
+        row("empty line keeps its spaces", "c", "    |", "\n", "    \n    |");
         // Tab and Backspace
         row("tab stop", "python", "    ab|", "\t", "    ab  |");
         row("tabs of the file", "c", "if (a) {\n\tb;\n}\n|", "\t", "if (a) {\n\tb;\n}\n\t|");
@@ -1345,12 +1345,12 @@ private Q_SLOTS:
         row("json has none", "json", "[1]|", "\x04", "[1]|");
         // Suggestions
         row("suggested word", "python", "|", "ret\t", "return|");
-        row("suggested name", "python", "contador = 1\n|", "cont\n", "contador = 1\ncontador|");
-        row("second one", "c", "numero_uno; numero_dos;\n|", "num\x03\t", "numero_uno; numero_dos;\nnumero_uno|");
+        row("suggested name", "python", "contador = 1\n|", "cont\t", "contador = 1\ncontador|");
+        row("second one", "c", "numero_uno; numero_dos;\n|", "num\x03\x03\t", "numero_uno; numero_dos;\nnumero_uno|");
         row("escape", "python", "|", "ret\x02\t", "ret |");
         row("whole word then enter", "ruby", "|", "end\n", "end\n|");
         row("not in a comment", "python", "# |", "ret\t", "# ret   |");
-        row("css property", "css", "a {\n  |", "backgr\n", "a {\n  background|");
+        row("css property", "css", "a {\n  |", "backgr\t", "a {\n  background|");
         row("html tag", "html", "|", "<butt\t", "<button|");
         // A file with no language stays as it was
         row("notes", "", "|", "f(\"", "f(\"|");
@@ -1692,6 +1692,10 @@ private Q_SLOTS:
         QCOMPARE(d->toPlainText(), u"nombre = 'x'\nnombre.upper"_s);
         type(e, u"()."_s);
         QVERIFY(popup->isVisible());
+        type(e, u"low"_s);
+        QTest::mouseClick(popup->viewport(), Qt::LeftButton, {}, popup->visualItemRect(popup->item(0)).center());
+        QVERIFY(!popup->isVisible());
+        QCOMPARE(d->toPlainText(), u"nombre = 'x'\nnombre.upper().lower"_s);
         // Not after a number, in a comment nor in a text.
         for (const QString &text : {u"x = 3."_s, u"# nombre."_s, u"'nombre."_s, u"x = nombre.."_s}) {
             e->moveCursor(QTextCursor::End);
@@ -1706,6 +1710,191 @@ private Q_SLOTS:
         type(e, u"nombre."_s);
         QVERIFY(!popup->isVisible());
         delete e;
+    }
+
+    // The help while writing code never takes away what was there, and a single
+    // undo takes back each one. "|" is the caret and "«»" what is selected.
+    // Keys: ^ up, v down, < Shift+Tab, @ pastes clip.
+    void codeCareful_data()
+    {
+        QTest::addColumn<QString>("lang");
+        QTest::addColumn<QString>("before");
+        QTest::addColumn<QString>("keys");
+        QTest::addColumn<QString>("after");
+        QTest::addColumn<QString>("clip");
+        auto row = [](const char *what, const char *lang, const char *before, const char *keys, const char *after, const char *clip = "") {
+            QTest::newRow(what) << QString::fromUtf8(lang) << QString::fromUtf8(before) << QString::fromUtf8(keys) << QString::fromUtf8(after) << QString::fromUtf8(clip);
+        };
+        // The line in the middle keeps its indentation, with the caret in it.
+        row("enter twice and up", "python", "def f():\n    a = 1|", "\n\n^", "def f():\n    a = 1\n    |\n    ");
+        row("enter twice and up, tabs", "go", "func f() {\n\ta := 1|\n}", "\n\n^", "func f() {\n\ta := 1\n\t|\n\t\n}");
+        row("enter twice after a colon", "python", "if x:|", "\n\n^", "if x:\n    |\n    ");
+        row("enter twice in braces", "cpp", "int f() {|}", "\n\n^", "int f() {\n    |\n    \n}");
+        row("enter three times", "python", "    a|", "\n\n\n^^", "    a\n    |\n    \n    ");
+        row("enter, write above", "python", "    a|", "\n\n^b", "    a\n    b|\n    ");
+        // Enter
+        row("in braces", "javascript", "if (a) {\n  f({|});\n}", "\n", "if (a) {\n  f({\n    |\n  });\n}");
+        row("in brackets", "python", "a = [|]", "\n", "a = [\n    |\n]");
+        row("in parentheses", "python", "f(|)", "\n", "f(\n    |\n)");
+        row("in braces, tabs", "c", "void f()\n{\n\tif (a) {|}\n}", "\n", "void f()\n{\n\tif (a) {\n\t\t|\n\t}\n}");
+        row("at the start of a line", "python", "if a:\n|    b", "\n", "if a:\n\n|    b");
+        row("before the first letter", "python", "if a:\n    |b", "\n", "if a:\n    \n    |b");
+        row("inside the indentation", "python", "if a:\n  |  b", "\n", "if a:\n  \n  |  b");
+        row("in the middle", "python", "    f(a, |b)", "\n", "    f(a, \n    |b)");
+        row("after a colon", "python", "    if a:|", "\n", "    if a:\n        |");
+        row("after a colon, tabs", "python", "if b:\n\tif a:|", "\n", "if b:\n\tif a:\n\t\t|");
+        row("a colon in the middle", "python", "if a: |b", "\n", "if a: \n    |b");
+        row("in a text", "python", "    a = \"\"\"uno|\"\"\"", "\n", "    a = \"\"\"uno\n    |\"\"\"");
+        row("over a selection", "python", "    a«bc»|d", "\n", "    a\n    |d");
+        // Backspace
+        row("back, one level", "python", "if a:\n    if b:\n        |", "\b", "if a:\n    if b:\n    |");
+        row("back, tabs", "c", "{\n\t{\n\t\t|", "\b", "{\n\t{\n\t|");
+        row("back, to the stop", "python", "    a\n      |", "\b", "    a\n    |");
+        row("back, before a word", "python", "    a\n        |b", "\b", "    a\n    |b");
+        row("back, up to the line above", "python", "a\n|", "\b", "a|");
+        row("back, after a word", "python", "    a |", "\b", "    a|");
+        // Pairs
+        row("closing one written", "c", "f|", "(a)", "f(a)|");
+        row("closing ones written", "c", "f|", "([{}])", "f([{}])|");
+        row("closing brace after enter", "c", "f() |", "{\na;\n}", "f() {\n    a;\n}|");
+        row("closing brace right after enter", "javascript", "f() |", "{\n}", "f() {\n}|");
+        row("closing brace, nested", "c", "|", "{\n{\n}\n}", "{\n    {\n    }\n}|");
+        row("a brace that was there", "c", "{\n    |\n}", "}", "{\n}|\n}");
+        row("a word that closes", "python", "if x:\n    y\n    else|", ":", "if x:\n    y\nelse:|");
+        row("quote written", "python", "a = |", "'b'", "a = 'b'|");
+        row("empty text", "python", "a = |", "''", "a = ''|");
+        row("three quotes", "python", "a = |", "'''b'''", "a = '''b'''|");
+        row("apostrophe in a comment", "python", "# |", "it's (a", "# it's (a|");
+        row("apostrophe in a text", "python", "a = \"|\"", "it's (a", "a = \"it's (a|\"");
+        row("apostrophe after a word", "python", "don|", "'t", "don't|");
+        row("quote before a word", "python", "a = |b", "'", "a = '|b");
+        row("quote after a text", "python", "a = 'b'|", "'", "a = 'b''|");
+        row("around a selection", "python", "a = «bc»|", "(", "a = («bc»|)");
+        // Tab
+        row("tab", "python", "    |", "\t", "        |");
+        row("tab in the middle", "python", "ab|c", "\t", "ab  |c");
+        row("tab over a selection", "python", "a«b»|c", "\t", "a   |c");
+        row("tab on a whole line", "python", "if a:\n    b\n«c»|", "\t", "if a:\n    b\n«    c»|");
+        row("tab on lines", "python", "«a\n\nb»|", "\t", "«    a\n\n    b»|");
+        row("tab on lines, tabs", "c", "{\n\tx\n}\n«a\nb»|", "\t", "{\n\tx\n}\n«\ta\n\tb»|");
+        row("tab, the last line not reached", "python", "«a\nb\n»|c", "\t", "«    a\n    b»|\nc");
+        row("back tab", "python", "    a\n        b|", "<", "    a\n    b|");
+        row("back tab, less than a level", "python", "if x:\n    a\n  bc|d", "<", "if x:\n    a\nbc|d");
+        row("back tab, tabs", "c", "{\n\ta|b", "<", "{\na|b");
+        row("back tab on lines", "python", "«    a\n\n        b»|", "<", "«a\n\n    b»|");
+        row("back tab, nothing to take", "python", "a|b", "<", "a|b");
+        // Paste
+        row("paste whole lines", "python", "if a:\n    |", "@", "if a:\n    b\n    if c:\n        d|", "    b\n    if c:\n        d\n");
+        row("paste from the first letter", "python", "if a:\n    |", "@", "if a:\n    b\n    if c:\n        d|", "b\n    if c:\n        d");
+        row("paste lines of another level", "python", "if a:\n    |", "@", "if a:\n    b\n\n    if c:\n        d|", "        b\n\n        if c:\n            d");
+        row("paste lines with tabs", "c", "{\n\t|", "@", "{\n\tif (a)\n\t\tb;|", "\tif (a)\n\t\tb;\r\n");
+        row("paste at the start", "python", "|", "@", "    a\n    b|", "    a\n    b");
+        row("paste in a line", "python", "x = |", "@", "x =     a\n    b|", "    a\n    b");
+        row("paste in a text", "python", "a = \"\"\"\n  |", "@", "a = \"\"\"\n      a\n    b|", "    a\n    b");
+        // Suggestions
+        row("enter picks nothing", "python", "contador = 1\n|", "cont\n", "contador = 1\ncont\n|");
+        row("enter after a dot", "python", "s = ''\ns|", ".\n", "s = ''\ns.\n|");
+        row("enter picks what was chosen", "python", "contador = 1\n|", "contv\n", "contador = 1\ncontador|");
+        row("tab takes the first", "python", "contador = 1\n|", "cont\t", "contador = 1\ncontador|");
+        // Notes and texts, as always
+        row("note, enter", "", "    a|", "\n\n^", "    a\n    |\n    ");
+        row("note, paste", "", "    |", "@", "        a\n    b|", "    a\n    b");
+        row("note, pairs", "", "|", "({'", "({'|");
+    }
+    void codeCareful()
+    {
+        QFETCH(QString, lang);
+        QFETCH(QString, before);
+        QFETCH(QString, keys);
+        QFETCH(QString, after);
+        QFETCH(QString, clip);
+        auto *d = new QTextDocument(this);
+        d->setDocumentLayout(new QPlainTextDocumentLayout(d));
+        int from = int(before.indexOf(u'«'));
+        before.remove(u'«').remove(u'»');
+        const int at = int(before.indexOf(u'|'));
+        d->setPlainText(before.remove(u'|'));
+        auto *e = new PlainEditor(d);
+        EditorConfig c = cfg;
+        c.language = lang.isEmpty() ? -1 : syntax::findLanguage(lang);
+        c.useSpaces = true;
+        e->applyConfig(c);
+        e->resize(700, 500);
+        e->show();
+        QTextCursor cur(d);
+        cur.setPosition(from >= 0 ? from : at);
+        cur.setPosition(at, QTextCursor::KeepAnchor);
+        e->setTextCursor(cur);
+        QGuiApplication::clipboard()->setText(clip);
+        auto shown = [&] {
+            QString t = d->toPlainText();
+            const QTextCursor now = e->textCursor();
+            const int a = now.selectionStart(), z = now.selectionEnd(), p = now.position();
+            if (!now.hasSelection())
+                return t.insert(p, u'|');
+            t.insert(z, u'»');
+            t.insert(p == z ? z + 1 : a, u'|');
+            return t.insert(p == z ? a : a + 1, u'«');
+        };
+        QString previous;
+        for (const QChar k : std::as_const(keys)) {
+            previous = d->toPlainText();
+            switch (k.unicode()) {
+            case u'\n': key(e, Qt::Key_Return); break;
+            case u'\t': key(e, Qt::Key_Tab); break;
+            case u'\b': key(e, Qt::Key_Backspace); break;
+            case u'^': key(e, Qt::Key_Up); break;
+            case u'v': key(e, Qt::Key_Down); break;
+            case u'<': key(e, Qt::Key_Backtab, Qt::ShiftModifier); break;
+            case u'@': e->paste(); break;
+            default: type(e, QString(k));
+            }
+        }
+        QCOMPARE(shown(), after);
+        // One undo for the last thing that was done.
+        if (QStringView(u"\n\t\b<@}):").contains(keys.back()) && d->toPlainText() != previous) {
+            d->undo();
+            QCOMPARE(d->toPlainText(), previous);
+            d->redo();
+            QCOMPARE(d->toPlainText(), QString(after).remove(u'|').remove(u'«').remove(u'»'));
+        }
+        while (d->isUndoAvailable())
+            d->undo();
+        QCOMPARE(d->toPlainText(), before);
+        delete e;
+    }
+
+    // Several cursors get the same help as one.
+    void codeSeveralCursors()
+    {
+        auto run = [&](const char *lang, const QString &text, const QList<int> &at, const std::function<void(PlainEditor *)> &fn) {
+            auto *d = new QTextDocument(this);
+            d->setDocumentLayout(new QPlainTextDocumentLayout(d));
+            d->setPlainText(text);
+            auto *e = new PlainEditor(d);
+            EditorConfig c = cfg;
+            c.language = syntax::findLanguage(QString::fromLatin1(lang));
+            c.useSpaces = true;
+            e->applyConfig(c);
+            e->resize(700, 500);
+            e->show();
+            QTextCursor cur(d);
+            cur.setPosition(at.first());
+            e->setTextCursor(cur);
+            for (qsizetype i = 1; i < at.size(); ++i)
+                e->addCursorVertically(1);
+            fn(e);
+            const QString got = d->toPlainText();
+            d->undo();
+            const QString undone = d->toPlainText();
+            delete e;
+            return got + (undone == text ? QString() : u"\nUNDO: "_s + undone);
+        };
+        auto press = [](Qt::Key k) { return [k](PlainEditor *e) { key(e, k); }; };
+        QCOMPARE(run("python", u"    a\n    b"_s, {5, 11}, press(Qt::Key_Return)), u"    a\n    \n    b\n    "_s);
+        QCOMPARE(run("python", u"x\n    y\n        a\n        b"_s, {16, 26}, press(Qt::Key_Backspace)), u"x\n    y\n    a\n    b"_s);
+        QCOMPARE(run("python", u"  a\n  b"_s, {2, 6}, press(Qt::Key_Tab)), u"    a\n    b"_s);
+        QCOMPARE(run("c", u"{\n\ta\n\tb\n}"_s, {3, 6}, press(Qt::Key_Tab)), u"{\n\t\ta\n\t\tb\n}"_s);
     }
 };
 

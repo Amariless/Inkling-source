@@ -1038,11 +1038,13 @@ private Q_SLOTS:
             if (l->isVisible())
                 list = l;
         QVERIFY(list);
-        QCOMPARE(list->currentItem()->text(), QStringLiteral("return"));
+        QVERIFY(!list->currentItem()); // Enter picks none until one is chosen
+        QCOMPARE(list->item(0)->text(), QStringLiteral("return"));
         QTest::keyClick(view, Qt::Key_Escape);
         QVERIFY(!list->isVisible());
         QTest::keyClick(view, Qt::Key_Space, Qt::ControlModifier);
         QVERIFY(list->isVisible());
+        QTest::keyClick(view, Qt::Key_Down);
         QTest::keyClick(view, Qt::Key_Return);
         QCOMPARE(d->text()->lastBlock().text(), QStringLiteral("return"));
         comment->trigger();
