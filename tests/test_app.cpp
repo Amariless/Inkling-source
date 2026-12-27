@@ -20,6 +20,7 @@
 #include "i18n.h"
 
 #include <QComboBox>
+#include <QFileDialog>
 #include <QPushButton>
 #include <QSplitter>
 #include <QScrollArea>
@@ -984,6 +985,121 @@ private Q_SLOTS:
         QCOMPARE(d->path, txt);
         QVERIFY(!QFileInfo::exists(md));
         w->closeTab(w->currentIndex());
+    }
+
+    void filesOfCode()
+    {
+        MainWindow *w = win();
+        QAction *rich = w->findChild<QAction *>(QStringLiteral("format.richMode"));
+        QAction *wrap = w->findChild<QAction *>(QStringLiteral("view.wordWrap"));
+        QAction *comment = w->findChild<QAction *>(QStringLiteral("edit.comment"));
+        auto modeButton = [w](const QString &text) {
+            for (QToolButton *b : w->findChildren<QToolButton *>())
+                if (b->text() == text)
+                    return b;
+            return static_cast<QToolButton *>(nullptr);
+        };
+        const QString py = dir + QStringLiteral("/hola.py");
+        writeFile(py, "def f():\n    return 1\n");
+        cfg().setFileMode(py, QStringLiteral("rich")); // chosen before code was known
+        inkApp()->openFiles({py}, w);
+        Document *d = w->currentDoc();
+        QCOMPARE(d->path, py);
+        QCOMPARE(d->mode, Document::Mode::Plain);
+        const EditorConfig c = w->currentEditor()->config();
+        QCOMPARE(syntax::languageId(c.language), QStringLiteral("python"));
+        QVERIFY(c.lineNumbers && !c.wordWrap && !c.spellcheck && c.maxWidth == 0);
+        QCOMPARE(w->currentEditor()->widget()->font().family(), cfg().codeFontFamily.isEmpty() ? inkApp()->defaultMonoFamily() : cfg().codeFontFamily);
+        // It cannot become Markdown: the button and the menu are off.
+        QToolButton *b = modeButton(QStringLiteral("Python"));
+        QVERIFY(b && !b->isEnabled());
+        QVERIFY(!rich->isEnabled() && comment->isEnabled());
+        rich->setEnabled(true);
+        rich->setChecked(false);
+        rich->trigger();
+        QCOMPARE(d->mode, Document::Mode::Plain);
+        // Wrapping code is a setting of its own.
+        QVERIFY(!wrap->isChecked());
+        wrap->trigger();
+        QVERIFY(cfg().codeWrap && w->currentEditor()->config().wordWrap);
+        wrap->trigger();
+        QVERIFY(!cfg().codeWrap && cfg().wordWrap);
+        // Its keys work with the menus and shortcuts of the window around.
+        QWidget *view = w->currentEditor()->widget();
+        w->activateWindow();
+        view->setFocus();
+        QTextCursor end(d->text());
+        end.movePosition(QTextCursor::End);
+        w->currentEditor()->setTextCursor(end);
+        QTRY_VERIFY(view->isVisible());
+        QTest::keyClicks(view, QStringLiteral("ret"));
+        QListWidget *list = nullptr;
+        for (QListWidget *l : view->findChildren<QListWidget *>())
+            if (l->isVisible())
+                list = l;
+        QVERIFY(list);
+        QCOMPARE(list->currentItem()->text(), QStringLiteral("return"));
+        QTest::keyClick(view, Qt::Key_Escape);
+        QVERIFY(!list->isVisible());
+        QTest::keyClick(view, Qt::Key_Space, Qt::ControlModifier);
+        QVERIFY(list->isVisible());
+        QTest::keyClick(view, Qt::Key_Return);
+        QCOMPARE(d->text()->lastBlock().text(), QStringLiteral("return"));
+        comment->trigger();
+        QCOMPARE(d->text()->lastBlock().text(), QStringLiteral("# return"));
+        comment->trigger();
+        while (d->text()->isUndoAvailable())
+            d->text()->undo();
+        QTextCursor start(d->text());
+        w->currentEditor()->setTextCursor(start);
+        // Saved as it was, byte by byte.
+        QTextCursor(d->text()).insertText(QStringLiteral("# *a*\n"));
+        QVERIFY(w->saveDocument(d, false));
+        QCOMPARE(readFile(py), QStringLiteral("# *a*\ndef f():\n    return 1\n"));
+
+        // The note beside it is what it was.
+        const QString txt = dir + QStringLiteral("/hola.txt");
+        writeFile(txt, "def f():\n");
+        inkApp()->openFiles({txt}, w);
+        QCOMPARE(w->currentEditor()->config().language, -1);
+        QVERIFY(!w->currentEditor()->config().lineNumbers && w->currentEditor()->config().wordWrap);
+        QVERIFY(rich->isEnabled() && wrap->isChecked() && !comment->isEnabled());
+        QVERIFY(modeButton(QStringLiteral("Plain text"))->isEnabled());
+        w->closeTab(w->currentIndex());
+
+        // Closed with changes and opened again.
+        w->activateDocument(d);
+        QTextCursor(d->text()).insertText(QStringLiteral("y"));
+        w->closeTab(w->currentIndex());
+        inkApp()->reopenClosed(w, 0);
+        QCOMPARE(w->currentDoc()->path, py);
+        QCOMPARE(syntax::languageId(w->currentEditor()->config().language), QStringLiteral("python"));
+        w->closeTab(w->currentIndex());
+
+        // A formatted note saved as code stops being Markdown.
+        w->newTab();
+        d = w->currentDoc();
+        QCOMPARE(d->mode, Document::Mode::Rich);
+        QTextCursor(d->text()).insertText(QStringLiteral("x = 1"));
+        const QString js = dir + QStringLiteral("/nota.js");
+        QTimer::singleShot(300, w, [js] {
+            auto *dlg = qobject_cast<QFileDialog *>(QApplication::activeModalWidget());
+            QVERIFY(dlg);
+            dlg->findChild<QLineEdit *>()->setText(js);
+            QMetaObject::invokeMethod(dlg, "accept");
+        });
+        QVERIFY(w->saveDocument(d, true));
+        QCOMPARE(d->path, js);
+        QCOMPARE(readFile(js), QStringLiteral("x = 1"));
+        QCOMPARE(d->mode, Document::Mode::Plain);
+        QCOMPARE(syntax::languageId(w->currentEditor()->config().language), QStringLiteral("javascript"));
+        // Renamed to a text, it is a text.
+        d->path = dir + QStringLiteral("/nota.txt");
+        Q_EMIT d->titleChanged();
+        QCOMPARE(w->currentEditor()->config().language, -1);
+        QVERIFY(rich->isEnabled());
+        w->closeTab(w->currentIndex());
+        cfg().fileModes.remove(py);
     }
 
     void imagesInNotes()

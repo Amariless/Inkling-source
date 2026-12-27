@@ -586,6 +586,8 @@ void Session::applyMeta(Document *d, const QJsonObject &o)
     d->autoTitle = o.value(QStringLiteral("auto")).toString();
     d->pinned = o.value(QStringLiteral("pinned")).toBool();
     d->mode = o.value(QStringLiteral("mode")).toString() == u"plain" ? Document::Mode::Plain : Document::Mode::Rich;
+    if (Document::isCodePath(d->path)) // from before code had its own colours
+        d->mode = Document::Mode::Plain;
     d->enc = Document::Enc(qBound(0, o.value(QStringLiteral("enc")).toInt(), 4));
     d->bom = o.value(QStringLiteral("bom")).toBool();
     d->eol = Document::Eol(qBound(0, o.value(QStringLiteral("eol")).toInt(), 2));

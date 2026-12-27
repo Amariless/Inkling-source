@@ -136,7 +136,6 @@
     {"Could not save", "Échec de l'enregistrement"},
     {"“%1” could not be saved:\n%2", "Impossible d'enregistrer « %1 » :\n%2"},
     {"Open", "Ouvrir"},
-    {"Text and Markdown (*.txt *.md *.markdown *.log *.ini *.cfg *.conf *.json *.xml *.csv);;All files (*)", "Texte et Markdown (*.txt *.md *.markdown *.log *.ini *.cfg *.conf *.json *.xml *.csv);;Tous les fichiers (*)"},
     {"This window has %1 note(s) with unsaved changes.", "Cette fenêtre contient %1 note(s) avec des modifications non enregistrées."},
     {"Notes you close can be recovered from File ▸ Recently closed.", "Les notes fermées peuvent être récupérées depuis Fichier ▸ Fermés récemment."},
     {"Close without saving", "Fermer sans enregistrer"},
@@ -523,3 +522,14 @@
     {"“%1” could not be read, so its text is not in this tab.", "« %1 » n’a pas pu être lu : son texte n’est pas dans cet onglet."},
     {"Saving now replaces all of it with what you see here.", "Enregistrer maintenant remplace tout par ce que vous voyez ici."},
     {"Saving now replaces that version with yours. A copy of it stays in the version history.", "Enregistrer maintenant remplace cette version par la vôtre. Une copie reste dans l’historique des versions."},
+
+    // Files of code
+    {"Close brackets and quotes automatically", "Fermer automatiquement les parenthèses et les guillemets"},
+    {"Code files", "Fichiers de code"},
+    {"Comment or uncomment lines", "Commenter ou décommenter les lignes"},
+    {"File of code (%1). It is always plain text.", "Fichier de code (%1). C’est toujours du texte brut."},
+    {"More languages", "Autres langages"},
+    {"Show line numbers in code", "Afficher les numéros de ligne dans le code"},
+    {"Suggest words while typing code", "Suggérer des mots en écrivant du code"},
+    {"The indentation follows what each file already uses. In a new one, the tab width above.", "Le retrait suit celui que chaque fichier utilise déjà. Dans un nouveau, la largeur de tabulation ci-dessus."},
+    {"Wrap long lines of code", "Renvoyer à la ligne les longues lignes de code"},

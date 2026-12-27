@@ -18,6 +18,7 @@
 #include "images.h"
 #include "settings.h"
 #include "statusbar.h"
+#include "syntax.h"
 #include "tabbar.h"
 #include "textops.h"
 #include "theme.h"
@@ -440,7 +441,7 @@ void MainWindow::buildMenus()
     add(edit, {"edit.undo", "edit.redo", "", "edit.cut", "edit.copy", "edit.paste", "edit.pastePlain", "edit.selectAll", "",
                "edit.find", "edit.findNext", "edit.findPrev", "edit.replace", "edit.findAll", ""});
     QMenu *lines = edit->addMenu(tr("Lines"));
-    add(lines, {"edit.duplicateLine", "edit.deleteLine", "edit.moveUp", "edit.moveDown", "", "edit.sortAsc", "edit.sortDesc", "edit.unique"});
+    add(lines, {"edit.duplicateLine", "edit.deleteLine", "edit.moveUp", "edit.moveDown", "edit.comment", "", "edit.sortAsc", "edit.sortDesc", "edit.unique"});
     QMenu *cursors = edit->addMenu(tr("Cursors"));
     add(cursors, {"edit.addCursorAbove", "edit.addCursorBelow", "edit.selectOccurrences"});
     QMenu *cases = edit->addMenu(tr("Change case"));
@@ -621,6 +622,10 @@ void MainWindow::onAction(const QString &id)
     else if (id == u"edit.sortAsc") withCursor([&](QTextCursor &c) { ops::sortLines(c, ops::SortMode::Ascending, e->isRich(), st); });
     else if (id == u"edit.sortDesc") withCursor([&](QTextCursor &c) { ops::sortLines(c, ops::SortMode::Descending, e->isRich(), st); });
     else if (id == u"edit.unique") withCursor([&](QTextCursor &c) { ops::sortLines(c, ops::SortMode::Unique, e->isRich(), st); });
+    else if (id == u"edit.comment") {
+        if (auto *p = e ? qobject_cast<PlainEditor *>(e->widget()) : nullptr)
+            p->toggleComment();
+    }
     else if (id == u"edit.upper") withCursor([&](QTextCursor &c) { ops::changeCase(c, ops::CaseMode::Upper); });
     else if (id == u"edit.lower") withCursor([&](QTextCursor &c) { ops::changeCase(c, ops::CaseMode::Lower); });
     else if (id == u"edit.title") withCursor([&](QTextCursor &c) { ops::changeCase(c, ops::CaseMode::Title); });
@@ -671,8 +676,14 @@ void MainWindow::onAction(const QString &id)
     else if (id == u"view.zoomIn") { if (e) e->setZoom(e->zoom() + 10); }
     else if (id == u"view.zoomOut") { if (e) e->setZoom(e->zoom() - 10); }
     else if (id == u"view.zoomReset") { if (e) e->setZoom(100); }
-    else if (id == u"view.wordWrap") { cfg().wordWrap = act("view.wordWrap")->isChecked(); inkApp()->applySettings(); }
-    else if (id == u"view.lineNumbers") { cfg().lineNumbers = act("view.lineNumbers")->isChecked(); inkApp()->applySettings(); }
+    else if (id == u"view.wordWrap") {
+        (inCode(true) ? cfg().codeWrap : cfg().wordWrap) = act("view.wordWrap")->isChecked();
+        inkApp()->applySettings();
+    }
+    else if (id == u"view.lineNumbers") {
+        (inCode() ? cfg().codeLineNumbers : cfg().lineNumbers) = act("view.lineNumbers")->isChecked();
+        inkApp()->applySettings();
+    }
     else if (id == u"view.readingWidth") {
         // Full width works like a code editor: no wrapping, long lines scroll sideways.
         cfg().limitWidth = cfg().wordWrap = act("view.readingWidth")->isChecked();
@@ -847,6 +858,12 @@ void MainWindow::addDocument(Document *d, int index, bool activate, DocPage *pag
         page->setParent(m_stack);
     m_stack->addWidget(page);
     connect(page, &DocPage::editorCreated, this, [this, page](Editor *e) { onEditorCreated(page, e); });
+    connect(page, &DocPage::languageChanged, this, [this, page] {
+        if (page->doc() == currentDoc()) {
+            updateStatusFile();
+            updateChrome();
+        }
+    });
     connect(page, &DocPage::closeRequested, this, [this, page] {
         if (page->doc())
             closeTab(m_tabs->indexOf(page->doc()));
@@ -965,14 +982,18 @@ bool MainWindow::saveDocument(Document *d, bool saveAs)
                                         : (cfg().saveDir.isEmpty() ? QStandardPaths::writableLocation(QStandardPaths::DocumentsLocation) : cfg().saveDir);
         const QString name = d->isUntitled() ? d->suggestedFileName() : d->fileName();
         const QString md = tr("Markdown (*.md)"), txt = tr("Text (*.txt)"), all = tr("All files (*)");
-        QString selected = d->mode == Document::Mode::Rich ? md : txt;
-        const QString filters = d->mode == Document::Mode::Rich ? md + QStringLiteral(";;") + txt + QStringLiteral(";;") + all
+        const bool code = d->codeLanguage() >= 0;
+        QString selected = code ? all : d->mode == Document::Mode::Rich ? md : txt;
+        const QString filters = code ? all + QStringLiteral(";;") + txt + QStringLiteral(";;") + md : d->mode == Document::Mode::Rich ? md + QStringLiteral(";;") + txt + QStringLiteral(";;") + all
                                                                 : txt + QStringLiteral(";;") + md + QStringLiteral(";;") + all;
         path = QFileDialog::getSaveFileName(this, saveAs ? tr("Save as") : tr("Save"), dir + u'/' + name, filters, &selected);
         if (path.isEmpty())
             return false;
         if (QFileInfo(path).suffix().isEmpty() && selected != all)
             path += selected == md ? QStringLiteral(".md") : QStringLiteral(".txt");
+        // A note saved as code stops being Markdown.
+        if (d->mode == Document::Mode::Rich && Document::isCodePath(path))
+            d->switchMode(Document::Mode::Plain, inkApp()->style());
     }
     const bool sameFile = !d->isUntitled() && !saveAs;
     if (sameFile && QFileInfo::exists(d->path) && (d->unreadable || d->fileChanged())) {
@@ -1281,16 +1302,28 @@ void MainWindow::updateFormatState()
     m_updatingFormat = false;
 }
 
+// The tab in front is a file of code; unwrapped, one that is not a text with
+// marks like LaTeX, which keeps the margins and the wrapping of a note.
+bool MainWindow::inCode(bool unwrapped) const
+{
+    const Document *d = currentDoc();
+    const int lang = d ? d->codeLanguage() : -1;
+    return lang >= 0 && !(unwrapped && syntax::traits(lang).prose);
+}
+
 void MainWindow::updateStatusFile()
 {
     Document *d = currentDoc();
     Editor *e = currentEditor();
-    m_status->mode()->setText(d ? (d->mode == Document::Mode::Rich ? QStringLiteral("Markdown") : tr("Plain text")) : QString());
+    const int lang = d ? d->codeLanguage() : -1;
+    m_status->mode()->setText(!d ? QString() : lang >= 0 ? syntax::languageName(lang) : d->mode == Document::Mode::Rich ? QStringLiteral("Markdown") : tr("Plain text"));
+    m_status->mode()->setEnabled(lang < 0);
+    act("format.richMode")->setEnabled(lang < 0);
     m_status->encoding()->setText(d ? Document::encName(d->enc, d->bom) : QString());
     m_status->eol()->setText(d ? Document::eolName(d->eol) : QString());
     m_status->zoom()->setText(e ? QStringLiteral("%1%").arg(e->zoom()) : QString());
     const bool richDoc = d && d->mode == Document::Mode::Rich;
-    m_status->mode()->setToolTip(richDoc
+    m_status->mode()->setToolTip(lang >= 0 ? tr("File of code (%1). It is always plain text.").arg(syntax::languageName(lang)) : richDoc
         ? tr("Formatted text (Markdown). Click to switch this file to plain text.")
         : tr("Plain text. Click to switch this file to formatted text (Markdown)."));
     m_status->encoding()->setToolTip(tr("Encoding of this file: how its letters are stored as bytes. It is detected when "
@@ -1359,9 +1392,12 @@ void MainWindow::updateChrome()
     for (auto it = m_act.cbegin(); it != m_act.cend(); ++it)
         if (it.key().startsWith(u"format.") && it.key() != u"format.richMode")
             it.value()->setEnabled(richDoc);
-    act("view.wordWrap")->setChecked(cfg().wordWrap);
-    act("view.lineNumbers")->setChecked(cfg().lineNumbers);
+    act("view.wordWrap")->setChecked(inCode(true) ? cfg().codeWrap : cfg().wordWrap);
+    act("view.lineNumbers")->setChecked(inCode() ? cfg().codeLineNumbers : cfg().lineNumbers);
     act("view.readingWidth")->setChecked(cfg().limitWidth);
+    act("view.readingWidth")->setEnabled(!inCode(true)); // code uses the whole width
+    m_status->widthButton()->setVisible(!inCode(true));
+    act("edit.comment")->setEnabled(inCode());
     m_status->widthButton()->setIcon(icons::get(cfg().limitWidth ? Icon::LayoutCentered : Icon::LayoutFull, theme::current().text));
     m_status->widthButton()->setToolTip(cfg().limitWidth
         ? tr("Centred: the text sits in a column with margins at the sides and lines wrap. Click to use the whole width of the window.")
@@ -1381,10 +1417,9 @@ void MainWindow::updateChrome()
 void MainWindow::applySettings()
 {
     applyShortcuts();
-    const EditorConfig c = inkApp()->editorConfig();
     for (DocPage *p : pages())
         if (p->editor())
-            p->editor()->applyConfig(c);
+            p->editor()->applyConfig(inkApp()->editorConfig(p->doc()));
     updateChrome();
     m_tabs->update();
 }
@@ -1829,10 +1864,10 @@ void MainWindow::showHistory()
     dlg.exec();
 }
 
-static void printTo(QPrinter *printer, const QTextDocument *doc)
+static void printTo(QPrinter *printer, const QTextDocument *doc, const Document *d)
 {
     std::unique_ptr<QTextDocument> copy(doc->clone());
-    copy->setDefaultFont(inkApp()->editorConfig().font);
+    copy->setDefaultFont(inkApp()->editorConfig(d).font);
     copy->print(printer);
 }
 
@@ -1856,7 +1891,7 @@ void MainWindow::printDocument(bool pdf)
     QPrintDialog dlg(&printer, this);
     dlg.setWindowTitle(tr("Print"));
     if (dlg.exec() == QDialog::Accepted)
-        printTo(&printer, e->document());
+        printTo(&printer, e->document(), currentDoc());
 }
 
 bool MainWindow::exportPdf(const QString &target)
@@ -1874,7 +1909,7 @@ bool MainWindow::exportPdf(const QString &target)
     const QString made = tmp.filePath(QStringLiteral("note.pdf"));
     printer.setOutputFileName(made);
     printer.setDocName(d->displayName());
-    printTo(&printer, e->document());
+    printTo(&printer, e->document(), currentDoc());
     QFile f(made);
     const QByteArray data = f.open(QIODevice::ReadOnly) ? f.readAll() : QByteArray();
     QString err;
@@ -2049,6 +2084,8 @@ void MainWindow::duplicateTab(Document *d)
     copy->eol = d->eol;
     const QString base = d->isUntitled() ? d->displayName() : QFileInfo(d->path).completeBaseName();
     copy->customTitle = tr("%1 (copy)").arg(base);
+    if (d->codeLanguage() >= 0) // the ending keeps its colours
+        copy->customTitle += u'.' + QFileInfo(d->isUntitled() ? d->displayName() : d->path).suffix();
     addDocument(copy, m_tabs->indexOf(d) + 1, true);
     inkApp()->session()->touch(copy);
 }
@@ -2147,7 +2184,7 @@ void MainWindow::openDialog()
     if (Document *d = currentDoc(); d && !d->isUntitled())
         dir = QFileInfo(d->path).absolutePath();
     const QStringList files = QFileDialog::getOpenFileNames(this, tr("Open"), dir,
-        tr("Text and Markdown (*.txt *.md *.markdown *.log *.ini *.cfg *.conf *.json *.xml *.csv);;All files (*)"));
+        tr("All files (*)") + QStringLiteral(";;") + tr("Markdown (*.md)") + QStringLiteral(";;") + tr("Text (*.txt)"));
     if (!files.isEmpty())
         inkApp()->openFiles(files, this);
 }
@@ -2157,6 +2194,10 @@ void MainWindow::switchMode(bool toRich)
     Document *d = currentDoc();
     if (!d || !inkApp()->ensureLoaded(d, currentPage()))
         return;
+    if (d->codeLanguage() >= 0) {
+        updateStatusFile();
+        return;
+    }
     const Document::Mode m = toRich ? Document::Mode::Rich : Document::Mode::Plain;
     if (d->mode == m) {
         updateStatusFile();

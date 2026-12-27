@@ -70,7 +70,8 @@ public:
     DocPage *pageOf(const Document *d) const;
 
     // --- settings ---
-    EditorConfig editorConfig() const;
+    // For a file of code, with what code needs.
+    EditorConfig editorConfig(const Document *d = nullptr) const;
     md::Style style() const;
     void applySettings();
     void applyTheme();

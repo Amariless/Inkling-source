@@ -97,6 +97,7 @@ private:
     void updatePosition();
     void updateCounts();
     void updateFormatState();
+    bool inCode(bool unwrapped = false) const;
     void updateStatusFile();
     void updateChrome();
     RichEditor *rich() const;

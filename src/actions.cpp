@@ -50,6 +50,7 @@ const QList<ActionDef> &all()
         {"edit.addCursorAbove", QT_TRANSLATE_NOOP("Inkling", "Add cursor above"), "Ctrl+Alt+Up"},
         {"edit.addCursorBelow", QT_TRANSLATE_NOOP("Inkling", "Add cursor below"), "Ctrl+Alt+Down"},
         {"edit.selectOccurrences", QT_TRANSLATE_NOOP("Inkling", "Select all occurrences"), "Ctrl+Shift+L"},
+        {"edit.comment", QT_TRANSLATE_NOOP("Inkling", "Comment or uncomment lines"), "Ctrl+/"},
         {"edit.sortAsc", QT_TRANSLATE_NOOP("Inkling", "Sort lines A→Z"), ""},
         {"edit.sortDesc", QT_TRANSLATE_NOOP("Inkling", "Sort lines Z→A"), ""},
         {"edit.unique", QT_TRANSLATE_NOOP("Inkling", "Remove duplicate lines"), ""},

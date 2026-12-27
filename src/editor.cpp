@@ -1,4 +1,5 @@
 #include "editor.h"
+#include "codeedit.h"
 #include "images.h"
 #include "spell.h"
 #include "textops.h"
@@ -422,7 +423,7 @@ void Editor::refreshSelections()
     const QPalette pal = area()->palette();
     QList<QTextEdit::ExtraSelection> all = dimmedRest(textCursor(), m_cfg.focusDim, m_cfg.text.isValid() ? m_cfg.text : pal.color(QPalette::Text),
                                                       pal.color(QPalette::Base))
-        + m_lineSel + m_searchSel;
+        + m_lineSel + m_bracketSel + m_searchSel;
     for (const QTextCursor &c : std::as_const(m_extra)) {
         if (!c.hasSelection())
             continue;
@@ -507,12 +508,12 @@ bool Editor::multiCursorKey(QKeyEvent *e)
         return true;
     case Qt::Key_Return:
     case Qt::Key_Enter:
-        forEachCursor([](QTextCursor &c) { c.insertBlock(); });
+        forEachCursor([this](QTextCursor &c) { newLineAt(c); });
         return true;
     case Qt::Key_Tab: {
         if (mods != Qt::NoModifier)
             break;
-        const QString unit = m_cfg.useSpaces ? QString(m_cfg.tabWidth, u' ') : QStringLiteral("\t");
+        const QString unit = indentUnit();
         forEachCursor([&unit](QTextCursor &c) { c.insertText(unit); });
         return true;
     }
@@ -554,6 +555,11 @@ bool Editor::multiCursorKey(QKeyEvent *e)
         return false;
     clearExtraCursors(); // anything else works on the one cursor
     return false;
+}
+
+QString Editor::indentUnit() const
+{
+    return m_cfg.useSpaces ? QString(m_cfg.tabWidth, u' ') : QStringLiteral("\t");
 }
 
 void Editor::addCursorVertically(int direction)
@@ -703,16 +709,18 @@ void Editor::paintExtraCursors(QPainter &p)
 void Editor::attachHighlighter()
 {
     // Formatted notes always get one for their code blocks; plain text only
-    // needs it for spelling.
-    const bool spell = m_cfg.spellcheck && SpellChecker::compiledIn()
-        && qMax<qint64>(document()->characterCount(), document()->property("fullLength").toLongLong()) < m_cfg.spellLimit;
-    if (!isRich() && !spell) {
+    // needs it for spelling, or for its colours when it is code (up to a size:
+    // past it they would take seconds and more memory than the text).
+    const qint64 size = qMax<qint64>(document()->characterCount(), document()->property("fullLength").toLongLong());
+    const bool spell = m_cfg.spellcheck && SpellChecker::compiledIn() && size < m_cfg.spellLimit;
+    const int language = !isRich() && size < 8 * 1024 * 1024 ? m_cfg.language : -1;
+    if (!isRich() && !spell && language < 0) {
         delete m_hl;
         return;
     }
     if (!m_hl)
         m_hl = new Highlighter(document());
-    keepingScroll([&] { m_hl->setOptions(spell, m_cfg.syntax); });
+    keepingScroll([&] { m_hl->setOptions(spell, m_cfg.syntax, language); });
 }
 
 // Highlighting a long note lays it out from the start again.
@@ -2111,18 +2119,39 @@ void RichEditor::chooseCodeLanguage(int firstBlock, const QPoint &globalPos)
     const QString current = document()->findBlockByNumber(firstBlock).blockFormat().stringProperty(md::CodeLangProp);
     const int known = syntax::findLanguage(current);
     QMenu menu(this);
-    auto add = [&menu](const QString &text, const QString &id, bool checked) {
-        QAction *a = menu.addAction(text);
+    auto add = [](QMenu &to, const QString &text, const QString &id, bool checked) {
+        QAction *a = to.addAction(text);
         a->setCheckable(true);
         a->setChecked(checked);
         a->setData(id);
     };
-    add(T("Plain text"), QString(), current.isEmpty());
+    add(menu, T("Plain text"), QString(), current.isEmpty());
     if (known < 0 && !current.isEmpty())
-        add(current, current, true); // a fence name Inkling does not know
+        add(menu, current, current, true); // a fence name Inkling does not know
     menu.addSeparator();
     for (int i = 0; i < syntax::languageCount(); ++i)
-        add(syntax::languageName(i), syntax::languageId(i), i == known);
+        if (syntax::isCommon(i) || i == known)
+            add(menu, syntax::languageName(i), syntax::languageId(i), i == known);
+    // The rest, by their first letter.
+    menu.addSeparator();
+    QMenu *more = menu.addMenu(T("More languages"));
+    QMenu *letter = nullptr;
+    int inLetter = 0;
+    QString from;
+    for (int i = 0; i < syntax::languageCount(); ++i) {
+        if (syntax::isCommon(i) || i == known)
+            continue;
+        const QString name = syntax::languageName(i), first = name.left(1).toUpper();
+        if (!letter || (inLetter >= 12 && first != from)) {
+            letter = more->addMenu(first);
+            inLetter = 0;
+        } else if (first != from) {
+            letter->setTitle(letter->title().left(1) + QStringLiteral(" – ") + first);
+        }
+        from = first;
+        ++inLetter;
+        add(*letter, name, syntax::languageId(i), false);
+    }
     QAction *chosen = menu.exec(globalPos);
     const QTextBlock start = document()->findBlockByNumber(firstBlock);
     if (!chosen || !ops::isCodeBlock(start))
@@ -2515,6 +2544,9 @@ PlainEditor::PlainEditor(QTextDocument *doc, QWidget *parent)
     setCursor(Qt::IBeamCursor);
     installSlimBars(this);
     connect(this, &QPlainTextEdit::cursorPositionChanged, this, [this] {
+        if (!m_typing)
+            hideSuggestions();
+        updateBrackets();
         updateCurrentLine();
         if (m_cfg.typewriter && QGuiApplication::mouseButtons() == Qt::NoButton)
             QTimer::singleShot(0, this, [this] { centerCursor(); });
@@ -2535,6 +2567,10 @@ PlainEditor::PlainEditor(QTextDocument *doc, QWidget *parent)
             m_gutter->scroll(0, dy);
         else
             m_gutter->update(0, r.y(), m_gutter->width(), r.height());
+    });
+    connect(verticalScrollBar(), &QScrollBar::valueChanged, this, [this] {
+        if (!m_typing)
+            hideSuggestions();
     });
     connect(this, &QPlainTextEdit::cursorPositionChanged, m_gutter, qOverload<>(&QWidget::update));
 }
@@ -2591,13 +2627,15 @@ void PlainEditor::applyConfigImpl()
     setCursorWidth(m_cfg.cursorWidth);
     setPlaceholderText(m_cfg.placeholder);
     setCenterOnScroll(m_cfg.typewriter);
+    hideSuggestions();
+    updateBrackets();
 }
 
 bool PlainEditor::handleSpecialKey(QKeyEvent *e)
 {
     const int key = e->key();
     const auto mods = e->modifiers() & ~Qt::KeypadModifier;
-    const QString unit = m_cfg.useSpaces ? QString(m_cfg.tabWidth, u' ') : QStringLiteral("\t");
+    const QString unit = indentUnit();
 
     if (key == Qt::Key_Backspace && mods == Qt::NoModifier) {
         // Backspace on an empty first line pulls the next line up.
@@ -2667,9 +2705,325 @@ bool PlainEditor::handleSpecialKey(QKeyEvent *e)
     return false;
 }
 
+// --- code
+
+QString PlainEditor::indentUnit() const
+{
+    return isCode() ? code::indentUnit(document(), m_cfg.language, m_cfg.tabWidth, m_cfg.useSpaces) : Editor::indentUnit();
+}
+
+void PlainEditor::newLineAt(QTextCursor &c) const
+{
+    if (isCode())
+        code::newLine(c, m_cfg.language, indentUnit());
+    else
+        c.insertBlock();
+}
+
+void PlainEditor::toggleComment()
+{
+    QTextCursor c = textCursor();
+    if (isCode() && !isReadOnly())
+        code::toggleComment(c, m_cfg.language);
+}
+
+// The bracket at the caret and the one it pairs with.
+void PlainEditor::updateBrackets()
+{
+    m_bracketSel.clear();
+    if (!isCode() || !m_cfg.bracket.isValid() || textCursor().hasSelection())
+        return;
+    const int at = textCursor().position();
+    for (const int pos : {at - 1, at}) {
+        const int other = pos >= 0 ? code::matchingBracket(document(), pos) : -1;
+        if (other < 0)
+            continue;
+        for (const int p : {pos, other}) {
+            QTextEdit::ExtraSelection s;
+            s.cursor = QTextCursor(document());
+            s.cursor.setPosition(p);
+            s.cursor.setPosition(p + 1, QTextCursor::KeepAnchor);
+            s.format.setBackground(m_cfg.bracket);
+            m_bracketSel.append(s);
+        }
+        return;
+    }
+}
+
+void PlainEditor::hideSuggestions()
+{
+    if (m_popup)
+        m_popup->hide();
+}
+
+void PlainEditor::suggest(int minLength)
+{
+    const code::Typed t = code::suggestions(textCursor(), m_cfg.language, minLength);
+    if (t.words.isEmpty()) {
+        hideSuggestions();
+        return;
+    }
+    if (!m_popup)
+        m_popup = new code::Popup(this);
+    QTextCursor start = textCursor();
+    start.setPosition(t.start);
+    QRect r = QPlainTextEdit::cursorRect(start);
+    r.moveTopLeft(viewport()->mapToParent(r.topLeft()));
+    m_popup->show(t, r, font(), m_cfg.syntax);
+}
+
+void PlainEditor::acceptSuggestion()
+{
+    const QListWidgetItem *item = m_popup->currentItem();
+    const int from = m_popup->typed().start;
+    QTextCursor c = textCursor();
+    const QString word = item ? item->text() : QString();
+    hideSuggestions();
+    if (word.isEmpty() || from > c.position())
+        return;
+    c.setPosition(from, QTextCursor::KeepAnchor);
+    c.insertText(word);
+    m_lastWasBoundary = true;
+    setTextCursor(c);
+}
+
+// Keys for the list of suggestions; what they do not use goes on as usual.
+bool PlainEditor::popupKey(QKeyEvent *e)
+{
+    if (!m_popup || !m_popup->isVisible())
+        return false;
+    const int key = e->key();
+    if (key == Qt::Key_Shift || key == Qt::Key_Control || key == Qt::Key_Alt || key == Qt::Key_Meta || key == Qt::Key_AltGr)
+        return false;
+    if ((e->modifiers() & ~Qt::KeypadModifier) != Qt::NoModifier) {
+        if (!isTyping(e))
+            hideSuggestions();
+        return false;
+    }
+    if (key == Qt::Key_Escape) {
+        hideSuggestions();
+        return true;
+    }
+    if (m_popup->handleKey(key))
+        return true;
+    const bool enter = key == Qt::Key_Return || key == Qt::Key_Enter;
+    // Enter after a whole word is a new line, unless one of the list was picked.
+    if (key == Qt::Key_Tab || (enter && (!m_popup->typed().exact || m_popup->chosen()))) {
+        acceptSuggestion();
+        return true;
+    }
+    if (enter)
+        hideSuggestions();
+    return false;
+}
+
+bool PlainEditor::handleCodeKey(QKeyEvent *e)
+{
+    const int key = e->key();
+    const auto mods = e->modifiers() & ~Qt::KeypadModifier;
+    const int lang = m_cfg.language;
+    if (key == Qt::Key_Space && mods == Qt::ControlModifier) {
+        suggest(0);
+        return true;
+    }
+    if ((key == Qt::Key_Return || key == Qt::Key_Enter) && !(mods & (Qt::ControlModifier | Qt::AltModifier | Qt::MetaModifier))) {
+        m_lastWasBoundary = true;
+        QTextCursor c = textCursor();
+        c.beginEditBlock();
+        code::newLine(c, lang, indentUnit());
+        c.endEditBlock();
+        setTextCursor(c);
+        ensureCursorVisible();
+        return true;
+    }
+    if (key == Qt::Key_Tab && mods == Qt::NoModifier) {
+        QTextCursor c = textCursor();
+        const QString unit = indentUnit();
+        if (unit == u"\t" || c.hasSelection())
+            return false;
+        const int n = int(unit.size());
+        c.insertText(QString(n - c.positionInBlock() % n, u' ')); // to the next stop
+        return true;
+    }
+    if (key == Qt::Key_Backspace && mods == Qt::NoModifier) {
+        QTextCursor c = textCursor();
+        const bool popup = m_popup && m_popup->isVisible();
+        m_typing = popup;
+        m_lastWasBoundary = true;
+        bool done = false;
+        const bool something = c.hasSelection() || c.position() > 0;
+        if (!c.hasSelection()) {
+            // An empty pair just written goes away whole.
+            for (const QTextCursor &a : std::as_const(m_autoClosed)) {
+                if (a.position() != c.position() || c.positionInBlock() == 0)
+                    continue;
+                const QChar open = document()->characterAt(c.position() - 1), close = document()->characterAt(c.position());
+                static const QString pairs = QStringLiteral("()[]{}\"\"''``");
+                const int at = int(pairs.indexOf(QString(open) + close));
+                if (at >= 0 && at % 2 == 0) {
+                    c.beginEditBlock();
+                    c.deletePreviousChar();
+                    c.deleteChar();
+                    c.endEditBlock();
+                    done = true;
+                    break;
+                }
+            }
+            done = done || code::backspaceIndent(c, indentUnit());
+        }
+        if (done)
+            setTextCursor(c);
+        else if (something)
+            QPlainTextEdit::keyPressEvent(e);
+        m_typing = false;
+        if (popup)
+            suggest(1);
+        return something;
+    }
+    if (key == Qt::Key_Home && (mods == Qt::NoModifier || mods == Qt::ShiftModifier)) {
+        // To the first letter of the line, and from there to its start.
+        QTextCursor c = textCursor();
+        const QTextBlock b = c.block();
+        const QString line = b.text();
+        const QTextLine shown = b.layout()->lineForTextPosition(c.positionInBlock());
+        if (shown.isValid() && shown.lineNumber() > 0)
+            return false; // a wrapped line: to where it begins
+        int first = 0;
+        while (first < line.size() && line[first].isSpace())
+            ++first;
+        const int to = c.positionInBlock() == first ? 0 : first;
+        c.setPosition(b.position() + to, mods & Qt::ShiftModifier ? QTextCursor::KeepAnchor : QTextCursor::MoveAnchor);
+        setTextCursor(c);
+        return true;
+    }
+    if (!isTyping(e))
+        return false;
+    const QString text = e->text();
+    m_typing = true;
+    if (!typeInCode(text)) {
+        QTextCursor c = textCursor();
+        if (typingStartsGroup(text.back())) {
+            c.beginEditBlock();
+            QPlainTextEdit::keyPressEvent(e);
+            c.endEditBlock();
+        } else {
+            QPlainTextEdit::keyPressEvent(e);
+        }
+        if (text == u"}" || text == u")" || text == u"]") {
+            c = textCursor();
+            code::alignClosingBracket(c);
+        }
+    }
+    ensureCursorVisible();
+    m_typing = false;
+    const QChar ch = text.back();
+    if (m_cfg.suggest && (ch.isLetterOrNumber() || ch == u'_' || ch == u'-' || ch == u'\\'))
+        suggest(2);
+    else if (m_cfg.suggest && ch == u'<' && syntax::isMarkup(code::languageAt(textCursor().block(), 0, lang)))
+        suggest(0); // the tags
+    else
+        hideSuggestions();
+    return true;
+}
+
+// Brackets, quotes and words that do more than write themselves.
+bool PlainEditor::typeInCode(const QString &text)
+{
+    if (text.size() != 1)
+        return false;
+    const QChar ch = text[0];
+    QTextCursor c = textCursor();
+    const int lang = m_cfg.language;
+    if (!ch.isLetterOrNumber() && ch != u'_' && !c.hasSelection() && c.atBlockEnd())
+        code::alignClosingWord(c, lang);
+    if (!m_cfg.autoPairs)
+        return false;
+
+    const syntax::Traits &t = syntax::traits(code::languageAt(c.block(), c.positionInBlock(), lang));
+    const int opening = t.brackets ? int(QStringView(u"([{").indexOf(ch)) : -1;
+    const bool quote = (ch == u'"' && t.doubleQuotes) || (ch == u'\'' && t.singleQuotes) || (ch == u'`' && t.backticks);
+    const QChar close = opening >= 0 ? QStringView(u")]}").at(opening) : quote ? ch : QChar();
+    if (c.hasSelection()) { // around what is selected
+        if (close.isNull())
+            return false;
+        const int a = c.selectionStart(), z = c.selectionEnd();
+        c.beginEditBlock();
+        QTextCursor w(document());
+        w.setPosition(z);
+        w.insertText(close);
+        w.setPosition(a);
+        w.insertText(ch);
+        c.endEditBlock();
+        c.setPosition(a + 1);
+        c.setPosition(z + 1, QTextCursor::KeepAnchor);
+        setTextCursor(c);
+        m_lastWasBoundary = true;
+        return true;
+    }
+
+    const QChar next = c.atBlockEnd() ? QChar() : document()->characterAt(c.position());
+    const QChar before = c.atBlockStart() ? QChar() : document()->characterAt(c.position() - 1);
+    // Writing over a closing one that came by itself.
+    m_autoClosed.removeIf([&](const QTextCursor &a) {
+        return a.block() != c.block() || !QStringView(u")]}\"'`").contains(document()->characterAt(a.position()));
+    });
+    for (qsizetype i = 0; i < m_autoClosed.size(); ++i) {
+        if (next == ch && m_autoClosed[i].position() == c.position()) {
+            m_autoClosed.removeAt(i);
+            c.movePosition(QTextCursor::NextCharacter);
+            setTextCursor(c);
+            return true;
+        }
+    }
+    if (ch == u'>') {
+        const QString tag = code::closingTag(c, lang);
+        if (!tag.isEmpty() && !document()->findBlock(c.position()).text().mid(c.positionInBlock()).startsWith(tag)) {
+            c.beginEditBlock();
+            c.insertText(ch + tag);
+            c.endEditBlock();
+            c.setPosition(c.position() - int(tag.size()));
+            setTextCursor(c);
+            m_lastWasBoundary = true;
+            return true;
+        }
+    }
+    if (close.isNull() || code::quoted(c.block(), c.positionInBlock()))
+        return false;
+    if (!next.isNull() && !next.isSpace() && !QStringView(u")]},;:>").contains(next))
+        return false; // in front of something: it is not a pair yet
+    if (quote) {
+        if (before == ch || before == u'\\')
+            return false; // """ and escapes
+        if (before.isLetterOrNumber() || before == u'_') {
+            // "don't" closes nothing, f"" does.
+            const QString line = c.block().text().left(c.positionInBlock());
+            int from = int(line.size());
+            while (from > 0 && (line[from - 1].isLetterOrNumber() || line[from - 1] == u'_'))
+                --from;
+            static const QStringList prefixes = {QStringLiteral("r"), QStringLiteral("b"), QStringLiteral("f"), QStringLiteral("u"),
+                                                 QStringLiteral("br"), QStringLiteral("rb"), QStringLiteral("fr"), QStringLiteral("rf"),
+                                                 QStringLiteral("l"), QStringLiteral("u8"), QStringLiteral("s")};
+            if (!prefixes.contains(line.mid(from).toLower()))
+                return false;
+        }
+    }
+    c.beginEditBlock();
+    c.insertText(QString(ch) + close);
+    c.endEditBlock();
+    c.setPosition(c.position() - 1);
+    setTextCursor(c);
+    QTextCursor mark(document());
+    mark.setPosition(c.position());
+    m_autoClosed.append(mark);
+    m_lastWasBoundary = true;
+    return true;
+}
+
 void PlainEditor::keyPressEvent(QKeyEvent *e)
 {
     if (multiCursorKey(e))
+        return;
+    if (popupKey(e))
         return;
     if (edgeArrow(e))
         return;
@@ -2677,6 +3031,8 @@ void PlainEditor::keyPressEvent(QKeyEvent *e)
         QPlainTextEdit::keyPressEvent(e);
         return;
     }
+    if (isCode() && handleCodeKey(e))
+        return;
     if (handleSpecialKey(e))
         return;
     if (isTyping(e)) {
@@ -2771,8 +3127,21 @@ void PlainEditor::focusInEvent(QFocusEvent *e)
     Q_EMIT m_hub.focused();
 }
 
+void PlainEditor::focusOutEvent(QFocusEvent *e)
+{
+    hideSuggestions();
+    QPlainTextEdit::focusOutEvent(e);
+}
+
 bool PlainEditor::event(QEvent *e)
 {
+    if (e->type() == QEvent::ShortcutOverride && m_popup && m_popup->isVisible()) {
+        const auto *k = static_cast<QKeyEvent *>(e);
+        if (k->key() == Qt::Key_Escape) {
+            e->accept(); // closes the suggestions, nothing else
+            return true;
+        }
+    }
     if (e->type() == QEvent::ShortcutOverride && cursorCount() > 1 && static_cast<QKeyEvent *>(e)->key() == Qt::Key_Escape) {
         e->accept(); // Escape first drops the extra cursors
         return true;

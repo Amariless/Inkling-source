@@ -136,7 +136,6 @@
     {"Could not save", "Speichern fehlgeschlagen"},
     {"“%1” could not be saved:\n%2", "„%1“ konnte nicht gespeichert werden:\n%2"},
     {"Open", "Öffnen"},
-    {"Text and Markdown (*.txt *.md *.markdown *.log *.ini *.cfg *.conf *.json *.xml *.csv);;All files (*)", "Text und Markdown (*.txt *.md *.markdown *.log *.ini *.cfg *.conf *.json *.xml *.csv);;Alle Dateien (*)"},
     {"This window has %1 note(s) with unsaved changes.", "Dieses Fenster enthält %1 Notiz(en) mit ungespeicherten Änderungen."},
     {"Notes you close can be recovered from File ▸ Recently closed.", "Geschlossene Notizen lassen sich unter Datei ▸ Kürzlich geschlossen wiederherstellen."},
     {"Close without saving", "Ohne Speichern schließen"},
@@ -523,3 +522,14 @@
     {"“%1” could not be read, so its text is not in this tab.", "„%1“ konnte nicht gelesen werden, der Text ist daher nicht in diesem Tab."},
     {"Saving now replaces all of it with what you see here.", "Wenn du jetzt speicherst, wird alles durch das ersetzt, was du hier siehst."},
     {"Saving now replaces that version with yours. A copy of it stays in the version history.", "Beim Speichern ersetzt deine Version diese. Eine Kopie davon bleibt im Versionsverlauf."},
+
+    // Files of code
+    {"Close brackets and quotes automatically", "Klammern und Anführungszeichen automatisch schließen"},
+    {"Code files", "Codedateien"},
+    {"Comment or uncomment lines", "Zeilen ein- oder auskommentieren"},
+    {"File of code (%1). It is always plain text.", "Codedatei (%1). Sie ist immer reiner Text."},
+    {"More languages", "Weitere Sprachen"},
+    {"Show line numbers in code", "Zeilennummern im Code anzeigen"},
+    {"Suggest words while typing code", "Beim Schreiben von Code Wörter vorschlagen"},
+    {"The indentation follows what each file already uses. In a new one, the tab width above.", "Die Einrückung folgt dem, was die Datei schon verwendet. In einer neuen gilt die Tabulatorbreite oben."},
+    {"Wrap long lines of code", "Lange Codezeilen umbrechen"},

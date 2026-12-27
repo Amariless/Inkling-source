@@ -54,6 +54,15 @@ DocPage::DocPage(Document *doc, QWidget *parent)
         m_editor = nullptr;
         createEditor();
     });
+    // Saved or renamed with another ending: from a text to code, or the reverse.
+    auto named = [this] {
+        if (!m_editor || m_editor->isRich() || m_editor->config().language == m_doc->codeLanguage())
+            return;
+        m_editor->applyConfig(inkApp()->editorConfig(m_doc));
+        Q_EMIT languageChanged();
+    };
+    connect(doc, &Document::titleChanged, this, named);
+    connect(doc, &Document::metaChanged, this, named);
 }
 
 DocPage::~DocPage()
@@ -190,7 +199,7 @@ void DocPage::createEditor()
     td->setLayoutEnabled(!rich); // plain text is laid out line by line as needed
     Editor *e = rich ? static_cast<Editor *>(new RichEditor(td, this)) : static_cast<Editor *>(new PlainEditor(td, this));
     m_editor = e;
-    e->applyConfig(inkApp()->editorConfig());
+    e->applyConfig(inkApp()->editorConfig(m_doc));
     e->setZoom(m_doc->zoom);
     m_layout->addWidget(e->widget(), 1);
     if (rich && isVisible()) {

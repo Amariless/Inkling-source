@@ -56,7 +56,8 @@ add_library(inkling_core STATIC
     src/textops.h src/textops.cpp
     src/editor.h src/editor.cpp
     src/spell.h src/spell.cpp
-    src/syntax.h src/syntax.cpp
+    src/syntax.h src/syntax.cpp src/languages.inc
+    src/codeedit.h src/codeedit.cpp
     src/images.h src/images.cpp
 )
 target_include_directories(inkling_core PUBLIC src)

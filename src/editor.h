@@ -1,5 +1,5 @@
 // The two text views: RichEditor (Markdown-backed, formatted) and
-// PlainEditor (QPlainTextEdit, lazy layout, for .txt and very large files).
+// PlainEditor (QPlainTextEdit, lazy layout, for .txt, code and very large files).
 // Both expose the same Editor interface so the rest of the app never cares
 // which one it is talking to.
 #pragma once
@@ -18,6 +18,10 @@
 
 class Highlighter;
 
+namespace code {
+class Popup;
+}
+
 struct EditorConfig {
     QFont font;
     md::Style style;
@@ -33,6 +37,9 @@ struct EditorConfig {
     bool autoFormat = true;
     bool autoLinks = true;
     bool smartLists = true;
+    int language = -1;         // the text is a file of code in this syntax:: language
+    bool suggest = true;       // code: offers words while typing
+    bool autoPairs = true;     // code: closes brackets and quotes
     bool spellcheck = false;
     qint64 spellLimit = 2 * 1024 * 1024;
     QColor currentLine;
@@ -40,6 +47,7 @@ struct EditorConfig {
     QColor codeBackground;
     QColor codeBorder;
     QColor inlineCode;         // rounded background behind `code`
+    QColor bracket;            // code: behind the bracket at the caret and its pair
     QColor text;
     QColor muted;
     syntax::Palette syntax;
@@ -118,6 +126,9 @@ protected:
     void paintExtraCursors(class QPainter &p);
     void refreshSelections();
     template<class Op> void forEachCursor(Op op, bool edit = true);
+    // One level of indentation, and Enter for one of several cursors.
+    virtual QString indentUnit() const;
+    virtual void newLineAt(QTextCursor &c) const { c.insertBlock(); }
     virtual void applyConfigImpl() = 0;
     virtual void setSideMargins(int side) = 0;
     void updateCurrentLine();
@@ -139,6 +150,7 @@ protected:
     bool m_plainPaste = false;
     QList<QTextEdit::ExtraSelection> m_lineSel;
     QList<QTextEdit::ExtraSelection> m_searchSel;
+    QList<QTextEdit::ExtraSelection> m_bracketSel;
     QPointer<Highlighter> m_hl;
     QElapsedTimer m_lastKey;
     bool m_lastWasBoundary = true;
@@ -312,6 +324,10 @@ public:
     QTextCursor cursorAt(const QPoint &p) const override { return cursorForPosition(p); }
     void centerOnCursor() override { QPlainTextEdit::centerCursor(); }
 
+    bool isCode() const { return m_cfg.language >= 0; }
+    void toggleComment();
+    void suggest(int minLength); // shows the words that may go at the caret, or hides them
+
 protected:
     void mousePressEvent(QMouseEvent *e) override;
     void mouseDoubleClickEvent(QMouseEvent *e) override;
@@ -332,14 +348,26 @@ protected:
     void applyConfigImpl() override;
     void setSideMargins(int side) override;
     void showEvent(QShowEvent *e) override;
+    void focusOutEvent(QFocusEvent *e) override;
+    QString indentUnit() const override;
+    void newLineAt(QTextCursor &c) const override;
 
 private:
     friend class LineNumbers;
     bool handleSpecialKey(QKeyEvent *e);
+    bool handleCodeKey(QKeyEvent *e);
+    bool typeInCode(const QString &text);
+    bool popupKey(QKeyEvent *e);
+    void acceptSuggestion();
+    void hideSuggestions();
+    void updateBrackets();
     int gutterWidth() const;
     void placeGutter();
     void paintLineNumbers(QPaintEvent *e);
 
     QWidget *m_gutter = nullptr;
     int m_side = 0;
+    code::Popup *m_popup = nullptr;
+    bool m_typing = false;              // the caret moves because of a key that writes
+    QList<QTextCursor> m_autoClosed;    // brackets and quotes written by themselves
 };

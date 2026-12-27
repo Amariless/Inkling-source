@@ -305,6 +305,10 @@ void PreferencesDialog::resetSection(int page)
         s.autoFormat = d.autoFormat;
         s.autoLinks = d.autoLinks;
         s.smartLists = d.smartLists;
+        s.codeWrap = d.codeWrap;
+        s.codeLineNumbers = d.codeLineNumbers;
+        s.codeSuggest = d.codeSuggest;
+        s.codePairs = d.codePairs;
         s.tabWidth = d.tabWidth;
         s.useSpaces = d.useSpaces;
         s.dateFormat = d.dateFormat;
@@ -497,6 +501,13 @@ QWidget *PreferencesDialog::buildEditor()
         changed();
     });
     f->addRow(tr("Date format (F5)"), date);
+
+    b.section(tr("Code files"));
+    b.check(tr("Wrap long lines of code"), s.codeWrap);
+    b.check(tr("Show line numbers in code"), s.codeLineNumbers);
+    b.check(tr("Suggest words while typing code"), s.codeSuggest);
+    b.check(tr("Close brackets and quotes automatically"), s.codePairs);
+    b.hint(tr("The indentation follows what each file already uses. In a new one, the tab width above."));
     addReset(f, EditorPage);
     return w;
 }

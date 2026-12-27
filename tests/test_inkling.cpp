@@ -1206,6 +1206,309 @@ private Q_SLOTS:
         ops::changeCase(c, ops::CaseMode::Title);
         QCOMPARE(md::save(d), QStringLiteral("Hola **Mundo** Feliz"));
     }
+
+    // --- code ---------------------------------------------------------------
+
+    // Every language: any text from any state gives spans inside the line and
+    // the same answer twice, and a very long line does not hang it.
+    void codeScannersNeverBreak()
+    {
+        QRandomGenerator r(11);
+        const QString letters = QStringLiteral("abxEOFR019 \t\"\"''``(){}[]<>/\\*#$%&|;:,.=+-_!?@~^\u00e9");
+        const QStringList pieces = QStringLiteral("<<EOF <<< /* */ \"\"\" ''' <script> </script> <style> {% %} <?php ?> ${ #{ --[[ ]] =begin =end <!-- --> {- -} R\"x( qw( ~r/ `${ r#\" \\( {{ }} $$ \\[ | <a (* *) #| |# %[")
+                                       .split(u' ');
+        QVERIFY(syntax::languageCount() > 150);
+        for (int l = 0; l < syntax::languageCount(); ++l) {
+            int state = syntax::startState(l);
+            for (int n = 0; n < 400; ++n) {
+                QString s;
+                for (int k = r.bounded(9); k > 0; --k) {
+                    if (r.bounded(3) == 0)
+                        s += pieces[r.bounded(int(pieces.size()))];
+                    else
+                        for (int j = r.bounded(6); j >= 0; --j)
+                            s += letters[r.bounded(int(letters.size()))];
+                }
+                if (n % 40 == 0)
+                    state = int(r.bounded(65536));
+                QList<syntax::Span> a, b;
+                const int next = syntax::highlightLine(l, s, state, &a);
+                QCOMPARE(syntax::highlightLine(l, s, state, &b), next);
+                QVERIFY(next >= 0 && next <= 0xffff);
+                for (const syntax::Span &x : std::as_const(a))
+                    QVERIFY2(x.start >= 0 && x.length > 0 && x.start + x.length <= s.size() && x.kind < syntax::KindCount, qPrintable(syntax::languageId(l) + s));
+                state = next;
+                syntax::languageAt(l, state);
+            }
+        }
+    }
+
+    void codeLanguageOfAFile_data()
+    {
+        QTest::addColumn<QString>("name");
+        QTest::addColumn<QString>("head");
+        QTest::addColumn<QString>("id");
+        auto row = [](const char *name, const char *head, const char *id) { QTest::newRow(name + QByteArray(" ") + id) << QString::fromUtf8(name) << QString::fromUtf8(head) << QString::fromUtf8(id); };
+        row("a.py", "", "python");
+        row("A.CPP", "", "cpp");
+        row("a.h", "int a(void);", "c");
+        row("a.h", "namespace x {", "cpp");
+        row("a.tsx", "", "typescript");
+        row("a.json", "", "json");
+        row("Dockerfile", "", "dockerfile");
+        row("Makefile", "", "makefile");
+        row("CMakeLists.txt", "", "cmake");
+        row(".bashrc", "", "bash");
+        row("a.m", "#import <X.h>", "objective-c");
+        row("a.m", "x = 1;", "matlab");
+        row("a.pl", "use strict;", "perl");
+        row("guion", "#!/usr/bin/env python3\n", "python");
+        row("guion", "#!/bin/sh\n", "bash");
+        row("a.desktop", "", "ini");
+        row("a.yml", "", "yaml");
+        // Notes are never code, whatever they say.
+        row("nota.md", "#!/bin/sh\n", "");
+        row("nota.markdown", "", "");
+        row("nota.txt", "#!/bin/sh\n", "");
+        row("nota", "hola", "");
+        row("", "", "");
+    }
+    void codeLanguageOfAFile()
+    {
+        QFETCH(QString, name);
+        QFETCH(QString, head);
+        QFETCH(QString, id);
+        const int lang = syntax::languageForFile(name, head);
+        QCOMPARE(lang < 0 ? QString() : syntax::languageId(lang), id);
+    }
+
+    // Writing code: "|" is the caret; in the keys, \n Enter, \t Tab, \b
+    // Backspace, \x01 Home, \x02 Escape, \x03 Down, \x04 comment.
+    void codeTyping_data()
+    {
+        QTest::addColumn<QString>("lang");
+        QTest::addColumn<QString>("before");
+        QTest::addColumn<QString>("keys");
+        QTest::addColumn<QString>("after");
+        auto row = [](const char *what, const char *lang, const char *before, const char *keys, const char *after) {
+            QTest::newRow(what) << QString::fromUtf8(lang) << QString::fromUtf8(before) << QString::fromUtf8(keys) << QString::fromUtf8(after);
+        };
+        // Enter
+        row("colon", "python", "if x:|", "\ny", "if x:\n    y|");
+        row("same level", "python", "    a = 1|", "\n", "    a = 1\n    |");
+        row("after return", "python", "def f():\n    return 1|", "\n", "def f():\n    return 1\n|");
+        row("colon in a comment", "python", "a = 1  # x:|", "\n", "a = 1  # x:\n|");
+        row("else", "python", "if x:\n    y\n    |", "else:", "if x:\n    y\nelse:|");
+        row("else of the inner if", "python", "for a in b:\n    if x:\n        return 1\n    |", "else:", "for a in b:\n    if x:\n        return 1\n    else:|");
+        row("braces", "cpp", "int f() |", "{\n", "int f() {\n    |\n}");
+        row("closing brace", "javascript", "if (x) {\n  y;\n  |", "}", "if (x) {\n  y;\n}|");
+        row("brace in a string", "javascript", "a = \"{\"|", "\n", "a = \"{\"\n|");
+        row("comment stars", "c", "/* uno|", "\ndos", "/* uno\n * dos|");
+        row("doc comment", "java", "/**|", "\nx", "/**\n * x|\n */");
+        row("ruby end", "ruby", "def f\n  x\n  |", "end\n", "def f\n  x\nend\n|");
+        row("ruby inner end", "ruby", "def f\n  if x\n    y\n  end\n  |", "end\n", "def f\n  if x\n    y\n  end\nend\n|");
+        row("bash", "bash", "if a; then|", "\nb\nfi\n", "if a; then\n    b\nfi\n|");
+        row("lua function", "lua", "local f = function(a)|", "\n", "local f = function(a)\n    |");
+        row("tags", "html", "|", "<div>\n", "<div>\n  |\n</div>");
+        row("tags in JSX", "javascript", "  return |", "<b>\n", "  return <b>\n    |\n  </b>");
+        row("types are not tags", "typescript", "let a: Array<number|", ">\n", "let a: Array<number>\n|");
+        row("empty tags", "html", "|", "<br>", "<br>|");
+        row("words split in the middle", "c", "    a; |b;", "\n", "    a; \n    |b;");
+        row("empty line keeps no spaces", "c", "    |", "\n", "\n    |");
+        // Tab and Backspace
+        row("tab stop", "python", "    ab|", "\t", "    ab  |");
+        row("tabs of the file", "c", "if (a) {\n\tb;\n}\n|", "\t", "if (a) {\n\tb;\n}\n\t|");
+        row("two spaces of the file", "python", "if a:\n  b\n|", "\t", "if a:\n  b\n  |");
+        row("go uses tabs", "go", "func f() |", "{\n", "func f() {\n\t|\n}");
+        row("one level back", "python", "        |", "\b", "    |");
+        row("home", "python", "    abc|", "\x01x", "    x|abc");
+        row("home twice", "python", "    abc|", "\x01\x01x", "x|    abc");
+        // Pairs
+        row("pair", "c", "f|", "(a", "f(a|)");
+        row("over the closing one", "c", "f|", "(a)", "f(a)|");
+        row("empty pair", "c", "f|", "(\b", "f|");
+        row("quotes", "javascript", "a = |", "\"x\"", "a = \"x\"|");
+        row("apostrophe", "javascript", "// don|", "'t", "// don't|");
+        row("apostrophe in a string", "javascript", "a = |", "\"don't\"", "a = \"don't\"|");
+        row("f-string", "python", "a = f|", "\"x", "a = f\"x|\"");
+        row("triple quotes", "python", "|", "\"\"\"", "\"\"\"|");
+        row("before a word", "c", "|abc", "(", "(|abc");
+        row("rust lifetime", "rust", "fn f<|", "'a", "fn f<'a|");
+        // Comments
+        row("comment", "python", "    a|", "\x04", "    # a|");
+        row("uncomment", "python", "    # a|", "\x04", "    a|");
+        row("comment css", "css", "a|", "\x04", "/* a */|");
+        row("uncomment html", "html", "<!-- <b> -->|", "\x04", "<b>|");
+        row("json has none", "json", "[1]|", "\x04", "[1]|");
+        // Suggestions
+        row("suggested word", "python", "|", "ret\t", "return|");
+        row("suggested name", "python", "contador = 1\n|", "cont\n", "contador = 1\ncontador|");
+        row("second one", "c", "numero_uno; numero_dos;\n|", "num\x03\t", "numero_uno; numero_dos;\nnumero_uno|");
+        row("escape", "python", "|", "ret\x02\t", "ret |");
+        row("whole word then enter", "ruby", "|", "end\n", "end\n|");
+        row("not in a comment", "python", "# |", "ret\t", "# ret   |");
+        row("css property", "css", "a {\n  |", "backgr\n", "a {\n  background|");
+        row("html tag", "html", "|", "<butt\t", "<button|");
+        // A file with no language stays as it was
+        row("notes", "", "|", "f(\"", "f(\"|");
+    }
+    void codeTyping()
+    {
+        QFETCH(QString, lang);
+        QFETCH(QString, before);
+        QFETCH(QString, keys);
+        QFETCH(QString, after);
+        auto *d = new QTextDocument(this);
+        d->setDocumentLayout(new QPlainTextDocumentLayout(d));
+        const int at = int(before.indexOf(u'|'));
+        d->setPlainText(QString(before).remove(at, 1));
+        auto *e = new PlainEditor(d);
+        EditorConfig c = cfg;
+        c.language = lang.isEmpty() ? -1 : syntax::findLanguage(lang);
+        QVERIFY(lang.isEmpty() || c.language >= 0);
+        c.syntax = syntax::palette(false);
+        c.bracket = Qt::yellow;
+        c.smartLists = false;
+        e->applyConfig(c);
+        e->resize(700, 500);
+        e->show();
+        QTextCursor cur(d);
+        cur.setPosition(at);
+        e->setTextCursor(cur);
+        QStringList steps{d->toPlainText()};
+        for (const QChar k : std::as_const(keys)) {
+            switch (k.unicode()) {
+            case u'\n': key(e, Qt::Key_Return); break;
+            case u'\t': key(e, Qt::Key_Tab); break;
+            case u'\b': key(e, Qt::Key_Backspace); break;
+            case 1: key(e, Qt::Key_Home); break;
+            case 2: key(e, Qt::Key_Escape); break;
+            case 3: key(e, Qt::Key_Down); break;
+            case 4: e->toggleComment(); break;
+            default: type(e, QString(k));
+            }
+        }
+        QString got = d->toPlainText();
+        got.insert(e->textCursor().position(), u'|');
+        QCOMPARE(got, after);
+        // All of it can be undone.
+        while (d->isUndoAvailable())
+            d->undo();
+        QCOMPARE(d->toPlainText(), steps.first());
+        delete e;
+    }
+
+    // The text of a JSX element is not code, also in the lines that follow.
+    void codeJsxText()
+    {
+        const int js = syntax::findLanguage(u"jsx");
+        QCOMPARE(syntax::languageId(js), QStringLiteral("javascript"));
+        int state = 0;
+        auto kinds = [&](const char *line) {
+            QList<syntax::Span> sp;
+            state = syntax::highlightLine(js, QString::fromLatin1(line), state, &sp);
+            QString out(qstrlen(line), u'.');
+            for (const syntax::Span &x : std::as_const(sp))
+                for (int i = x.start; i < x.start + x.length; ++i)
+                    out[i] = QLatin1Char(".KTSNCFMcvgaOid"[x.kind]);
+            return out;
+        };
+        QCOMPARE(kinds("return <p>"), QStringLiteral("KKKKKK..g."));
+        QCOMPARE(kinds("for Don't {a + 1} if"), QStringLiteral(".............O.N...."));
+        QCOMPARE(kinds("</p>; return"), QStringLiteral("..g...KKKKKK"));
+        QCOMPARE(state, 0);
+        QCOMPARE(kinds("if (a < b) return"), QStringLiteral("KK....O....KKKKKK"));
+    }
+
+    void codeCommentsSeveralLines()
+    {
+        auto *d = new QTextDocument(this);
+        d->setDocumentLayout(new QPlainTextDocumentLayout(d));
+        d->setPlainText(QStringLiteral("a\n  b\n\nc\nd"));
+        auto *e = new PlainEditor(d);
+        EditorConfig c = cfg;
+        c.language = syntax::findLanguage(u"javascript");
+        e->applyConfig(c);
+        QTextCursor cur(d);
+        cur.setPosition(int(d->toPlainText().indexOf(u'd')), QTextCursor::KeepAnchor);
+        e->setTextCursor(cur); // up to where "d" begins: not that line
+        e->toggleComment();
+        QCOMPARE(d->toPlainText(), QStringLiteral("// a\n//   b\n\n// c\nd"));
+        e->toggleComment();
+        QCOMPARE(d->toPlainText(), QStringLiteral("a\n  b\n\nc\nd"));
+        d->undo();
+        QCOMPARE(d->toPlainText(), QStringLiteral("// a\n//   b\n\n// c\nd"));
+        delete e;
+    }
+
+    void codeColoursAndBrackets()
+    {
+        auto *d = new QTextDocument(this);
+        d->setDocumentLayout(new QPlainTextDocumentLayout(d));
+        d->setPlainText(QStringLiteral("f(\")\", /* ) */\n  [1])\n/* x\n y */ return"));
+        auto *e = new PlainEditor(d);
+        EditorConfig c = cfg;
+        c.highlightLine = false;
+        c.syntax = syntax::palette(true);
+        c.language = syntax::findLanguage(u"c");
+        c.bracket = Qt::yellow;
+        e->applyConfig(c);
+        e->show();
+        const QTextBlock last = d->lastBlock();
+        bool comment = false, keyword = false;
+        for (const QTextLayout::FormatRange &r : last.layout()->formats()) {
+            comment |= r.start == 0 && r.format.foreground().color() == c.syntax.colors[syntax::Comment];
+            keyword |= last.text().mid(r.start, r.length) == u"return" && r.format.foreground().color() == c.syntax.colors[syntax::Keyword];
+        }
+        QVERIFY(comment && keyword);
+        // The bracket at the caret goes with the real one, on the next line.
+        QTextCursor cur(d);
+        cur.setPosition(2);
+        e->setTextCursor(cur);
+        QList<int> marked;
+        for (const QTextEdit::ExtraSelection &s : e->extraSelections())
+            if (s.format.background().color() == QColor(Qt::yellow))
+                marked << s.cursor.selectionStart();
+        QCOMPARE(marked, (QList<int>{1, int(d->toPlainText().indexOf(QStringLiteral("])"))) + 1}));
+        // Back to a note, nothing of that is left.
+        c.language = -1;
+        c.spellcheck = false;
+        e->applyConfig(c);
+        QVERIFY(e->extraSelections().isEmpty());
+        QVERIFY(last.layout()->formats().isEmpty());
+        delete e;
+    }
+
+    // A long file opens with its colours in well under a second.
+    void codeLongFile()
+    {
+        QString text;
+        for (int i = 0; i < 20000; ++i)
+            text += QStringLiteral("    if (valor_%1 > 0x1F && nombre == \"hola %d\\n\") { salir(%1); } // nota\n").arg(i);
+        auto *d = new QTextDocument(this);
+        d->setDocumentLayout(new QPlainTextDocumentLayout(d));
+        d->setPlainText(text);
+        auto *e = new PlainEditor(d);
+        EditorConfig c = cfg;
+        c.language = syntax::findLanguage(u"cpp");
+        QElapsedTimer t;
+        t.start();
+        e->applyConfig(c);
+        const qint64 open = t.restart();
+        QVERIFY(d->findBlockByNumber(19999).layout()->formats().size() > 5);
+        e->resize(700, 500);
+        e->show();
+        QTextCursor cur(d);
+        cur.setPosition(d->findBlockByNumber(10000).position());
+        e->setTextCursor(cur);
+        t.restart();
+        type(e, QStringLiteral("valor_1"));
+        const qint64 typing = t.elapsed();
+        qInfo() << "1.5 MB of code: opens in" << open << "ms, 7 letters in" << typing << "ms";
+        QVERIFY(open < 8000);
+        QVERIFY(typing < 2000);
+        delete e;
+    }
 };
 
 QTEST_MAIN(TestInkling)

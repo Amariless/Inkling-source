@@ -764,7 +764,7 @@ void App::reopenClosed(MainWindow *w, int index)
         d->customTitle = QFileInfo(c.path).fileName();
     else
         d->path = c.path;
-    d->mode = c.mode == u"plain" ? Document::Mode::Plain : Document::Mode::Rich;
+    d->mode = c.mode == u"plain" || Document::isCodePath(c.path) ? Document::Mode::Plain : Document::Mode::Rich;
     d->enc = Document::Enc(c.enc);
     d->bom = c.bom;
     d->eol = Document::Eol(c.eol);
@@ -1072,7 +1072,7 @@ md::Style App::style() const
     return s;
 }
 
-EditorConfig App::editorConfig() const
+EditorConfig App::editorConfig(const Document *d) const
 {
     const Settings &s = cfg();
     const Theme &t = theme::current();
@@ -1115,6 +1115,29 @@ EditorConfig App::editorConfig() const
     c.scrollHandle = t.text;
     c.placeholder = tr("Start writing…");
     c.linkHint = tr("Ctrl+click to open");
+    c.language = d ? d->codeLanguage() : -1;
+    if (c.language < 0)
+        return c;
+
+    // A file of code: its own font and margins, and none of the help for prose.
+    c.suggest = s.codeSuggest;
+    c.autoPairs = s.codePairs;
+    c.bracket = theme::mix(t.editor, t.text, t.dark ? 0.24 : 0.17);
+    for (QColor &k : c.syntax.colors)
+        if (k.isValid())
+            k = theme::readable(k, t.editor);
+    c.font = QFont(s.codeFontFamily.isEmpty() ? defaultMonoFamily() : s.codeFontFamily);
+    c.font.setPointSizeF(s.fontSize);
+    c.font.setStyleHint(QFont::Monospace);
+    c.lineNumbers = s.codeLineNumbers;
+    c.focusDim = 0;
+    c.smartLists = false;
+    c.placeholder.clear();
+    // LaTeX, AsciiDoc…: a text to read, with marks.
+    const bool prose = syntax::traits(c.language).prose;
+    c.wordWrap = prose ? s.wordWrap : s.codeWrap;
+    c.maxWidth = prose ? c.maxWidth : 0;
+    c.spellcheck = prose && c.spellcheck;
     return c;
 }
 

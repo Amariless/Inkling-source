@@ -288,12 +288,16 @@ QSlider::handle:horizontal { width: 14px; height: 14px; margin: -5px 0; border-r
 #FormatBar { background: %editor; border-bottom: 1px solid %border; }
 #StatusBar { background: %chrome; border-top: 1px solid %border; }
 #StatusBar QToolButton { color: %muted; padding: 2px 8px; border-radius: 5px; }
+#StatusBar QToolButton:disabled { color: %muted; background: transparent; }
 #StatusBar QToolButton:hover { color: %text; background: %hover; }
 #Outline { background: %editor; border: none; border-left: 1px solid %border; border-radius: 0; }
 #Outline::item { padding: 4px 10px; }
 #FindBar, #Palette { background: %surface; border: 1px solid %border; border-radius: 10px; }
 #FindBar QLineEdit, #Palette QLineEdit { background: %editor; }
 #Palette QListWidget { border: none; background: transparent; }
+#Suggest { background: %surface; border: 1px solid %border; border-radius: 8px; padding: 4px; }
+#Suggest::item { padding: 3px 5px; border-radius: 5px; }
+#Suggest::item:selected { background: %pressed; }
 #Banner { background: %bannerBg; border-bottom: 1px solid %border; }
 #Banner QLabel { color: %text; }
 #PrefsNav { background: %chrome; border: none; border-right: 1px solid %border; border-radius: 0; padding: 6px; }

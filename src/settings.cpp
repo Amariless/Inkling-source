@@ -116,6 +116,10 @@ void Settings::loadFrom(QSettings &ini)
     autoFormat = bl("editor/autoFormat", d.autoFormat);
     autoLinks = bl("editor/autoLinks", d.autoLinks);
     smartLists = bl("editor/smartLists", d.smartLists);
+    codeWrap = bl("code/wordWrap", d.codeWrap);
+    codeLineNumbers = bl("code/lineNumbers", d.codeLineNumbers);
+    codeSuggest = bl("code/suggest", d.codeSuggest);
+    codePairs = bl("code/closePairs", d.codePairs);
     dateFormat = str("editor/dateFormat", d.dateFormat);
     spellcheck = bl("editor/spellcheck", d.spellcheck);
     checkUpdates = bl("app/checkUpdates", d.checkUpdates);
@@ -231,6 +235,10 @@ void Settings::saveTo(QSettings &ini) const
     s->setValue(QStringLiteral("editor/autoFormat"), autoFormat);
     s->setValue(QStringLiteral("editor/autoLinks"), autoLinks);
     s->setValue(QStringLiteral("editor/smartLists"), smartLists);
+    s->setValue(QStringLiteral("code/wordWrap"), codeWrap);
+    s->setValue(QStringLiteral("code/lineNumbers"), codeLineNumbers);
+    s->setValue(QStringLiteral("code/suggest"), codeSuggest);
+    s->setValue(QStringLiteral("code/closePairs"), codePairs);
     s->setValue(QStringLiteral("editor/dateFormat"), dateFormat);
     s->setValue(QStringLiteral("editor/spellcheck"), spellcheck);
     s->setValue(QStringLiteral("app/checkUpdates"), checkUpdates);

@@ -30,6 +30,8 @@ flowchart LR
 |---|---|
 | `src/mdcodec.*` | Markdown ↔ `QTextDocument`, one block per line of the file, no external dependencies |
 | `src/textops.*` | Formatting, lists, conversions as you type, line operations |
+| `src/syntax.*`, `src/languages.inc` | Syntax highlighting: one table row per language and the scanners that read it |
+| `src/codeedit.*` | Indentation, bracket pairs, comments and suggestions for files of code |
 | `src/editor.*` | `RichEditor` (QTextEdit) and `PlainEditor` (QPlainTextEdit, lazy layout for huge files) |
 | `src/document.*` | One note: text, file, encoding and line endings |
 | `src/images.*` | Loading note images (relative paths, web, scaling) and saving pasted ones |
@@ -94,7 +96,8 @@ No C++ needed. Copy `src/i18n/TEMPLATE.inc` with the language code (for example 
 
 - On Wayland, apps cannot place their windows, so a tab dragged out opens where the compositor decides.
 - Formulas and Mermaid diagrams are kept and highlighted but not drawn, since that would need a web engine. Exporting with Pandoc converts formulas.
-- Line numbers exist only in plain text mode.
+- Line numbers exist only in plain text mode and in files of code.
+- Suggestions in code are the words of the language and the names already in the file. There is no language server.
 
 ## License
 

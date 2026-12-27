@@ -175,7 +175,6 @@
     {"Could not save", ""},
     {"“%1” could not be saved:\n%2", ""},
     {"Open", ""},
-    {"Text and Markdown (*.txt *.md *.markdown *.log *.ini *.cfg *.conf *.json *.xml *.csv);;All files (*)", ""},
     {"This window has %1 note(s) with unsaved changes.", ""},
     {"Notes you close can be recovered from File ▸ Recently closed.", ""},
     {"Close without saving", ""},
@@ -572,3 +571,14 @@
     {"“%1” could not be read, so its text is not in this tab.", ""},
     {"Saving now replaces all of it with what you see here.", ""},
     {"Saving now replaces that version with yours. A copy of it stays in the version history.", ""},
+
+    // Files of code
+    {"Close brackets and quotes automatically", ""},
+    {"Code files", ""},
+    {"Comment or uncomment lines", ""},
+    {"File of code (%1). It is always plain text.", ""},
+    {"More languages", ""},
+    {"Show line numbers in code", ""},
+    {"Suggest words while typing code", ""},
+    {"The indentation follows what each file already uses. In a new one, the tab width above.", ""},
+    {"Wrap long lines of code", ""},

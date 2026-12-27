@@ -1,6 +1,7 @@
 #include "document.h"
 #include "images.h"
 #include "settings.h"
+#include "syntax.h"
 #include "textops.h"
 
 #include <QCoreApplication>
@@ -83,6 +84,8 @@ QString Document::suggestedFileName() const
         base.chop(1);
     if (base.isEmpty())
         base = QCoreApplication::translate("Inkling", "Untitled");
+    if (!customTitle.isEmpty() && isCodePath(base))
+        return base; // a tab called "script.py"
     return base + (mode == Mode::Rich ? QStringLiteral(".md") : QStringLiteral(".txt"));
 }
 
@@ -349,6 +352,7 @@ void Document::install(QTextDocument *d)
 {
     QTextDocument *old = m_doc;
     m_doc = d;
+    m_languageOf.clear();
     m_lastUndoSteps = d->availableUndoSteps() + d->availableRedoSteps() * 100000;
     connect(d, &QTextDocument::contentsChange, this, [this](int, int removed, int added) {
         // Spell checking re-lays out text as (pos, n, n) without editing it.
@@ -572,10 +576,36 @@ Document::Mode Document::modeForPath(const QString &path, qint64 size)
 {
     if (size > qint64(cfg().largeFileMB) * 1024 * 1024)
         return Mode::Plain;
+    if (isCodePath(path))
+        return Mode::Plain;
     const auto chosen = cfg().fileModes.constFind(QFileInfo(path).absoluteFilePath());
     if (chosen != cfg().fileModes.cend())
         return *chosen == u"rich" ? Mode::Rich : Mode::Plain;
     return isMarkdownSuffix(QFileInfo(path).suffix()) ? Mode::Rich : Mode::Plain;
+}
+
+bool Document::isCodePath(const QString &path)
+{
+    return !path.isEmpty() && syntax::languageForName(QFileInfo(path).fileName()) >= 0;
+}
+
+int Document::codeLanguage() const
+{
+    if (mode != Mode::Plain)
+        return -1;
+    const QString name = path.isEmpty() ? customTitle : QFileInfo(path).fileName();
+    if (name.isEmpty())
+        return -1;
+    if (!m_doc)
+        return syntax::languageForName(name);
+    if (name != m_languageOf) {
+        QString head;
+        for (QTextBlock b = m_doc->begin(); b.isValid() && b.blockNumber() < 60 && head.size() < 4000; b = b.next())
+            head += b.text().left(1000) + u'\n';
+        m_languageOf = name;
+        m_language = syntax::languageForFile(name, head);
+    }
+    return m_language;
 }
 
 QString Document::pathForMode(const QString &path, Mode mode)

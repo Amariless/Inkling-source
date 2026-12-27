@@ -51,6 +51,12 @@ struct Settings {
     bool autoFormat = true;
     bool autoLinks = true;
     bool smartLists = true;
+    // Files of code
+    bool codeWrap = false;
+    bool codeLineNumbers = true;
+    bool codeSuggest = true;        // words while typing
+    bool codePairs = true;          // closes brackets and quotes
+
     QString dateFormat;             // empty = locale long format
     bool spellcheck = true;
     QStringList spellLanguages;     // empty = automatic

@@ -136,7 +136,6 @@
     {"Could not save", "Impossibile salvare"},
     {"“%1” could not be saved:\n%2", "Impossibile salvare «%1»:\n%2"},
     {"Open", "Apri"},
-    {"Text and Markdown (*.txt *.md *.markdown *.log *.ini *.cfg *.conf *.json *.xml *.csv);;All files (*)", "Testo e Markdown (*.txt *.md *.markdown *.log *.ini *.cfg *.conf *.json *.xml *.csv);;Tutti i file (*)"},
     {"This window has %1 note(s) with unsaved changes.", "Questa finestra ha %1 nota/e con modifiche non salvate."},
     {"Notes you close can be recovered from File ▸ Recently closed.", "Le note chiuse si possono recuperare da File ▸ Chiuse di recente."},
     {"Close without saving", "Chiudi senza salvare"},
@@ -523,3 +522,14 @@
     {"“%1” could not be read, so its text is not in this tab.", "Impossibile leggere “%1”: il suo testo non è in questa scheda."},
     {"Saving now replaces all of it with what you see here.", "Se salvi ora, tutto viene sostituito con ciò che vedi qui."},
     {"Saving now replaces that version with yours. A copy of it stays in the version history.", "Se salvi ora, la tua versione sostituisce quella. Una copia resta nella cronologia delle versioni."},
+
+    // Files of code
+    {"Close brackets and quotes automatically", "Chiudi automaticamente parentesi e virgolette"},
+    {"Code files", "File di codice"},
+    {"Comment or uncomment lines", "Commenta o decommenta le righe"},
+    {"File of code (%1). It is always plain text.", "File di codice (%1). È sempre testo semplice."},
+    {"More languages", "Altri linguaggi"},
+    {"Show line numbers in code", "Mostra i numeri di riga nel codice"},
+    {"Suggest words while typing code", "Suggerisci parole mentre scrivi codice"},
+    {"The indentation follows what each file already uses. In a new one, the tab width above.", "Il rientro segue quello già usato da ogni file. In uno nuovo, la larghezza di tabulazione qui sopra."},
+    {"Wrap long lines of code", "Manda a capo le righe di codice lunghe"},

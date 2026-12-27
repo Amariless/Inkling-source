@@ -34,6 +34,7 @@ public:
 Q_SIGNALS:
     void editorCreated(Editor *e);
     void closeRequested();
+    void languageChanged();
 
 private:
     void createEditor();

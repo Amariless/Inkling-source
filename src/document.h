@@ -88,6 +88,10 @@ public:
     // Markdown becomes notes.md and the reverse. Other extensions stay.
     static QString pathForMode(const QString &path, Mode mode);
     static Mode modeForPath(const QString &path, qint64 size);
+    // The syntax:: language of a file of code, by its name and how it starts;
+    // -1 for notes. Code is always plain text.
+    int codeLanguage() const;
+    static bool isCodePath(const QString &path);
     static QString encName(Enc e, bool bom);
     static QString eolName(Eol e);
     static bool looksBinary(const QByteArray &raw);
@@ -146,6 +150,8 @@ private:
     qsizetype m_restPos = 0;
     bool m_appending = false;
     int m_lastPercent = -1;
+    mutable QString m_languageOf;   // the name m_language was worked out for
+    mutable int m_language = -1;
     class QTimer *m_fillTimer = nullptr;
     void fillSome(qint64 budgetMs);
 };
