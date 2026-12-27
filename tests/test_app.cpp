@@ -590,6 +590,11 @@ private Q_SLOTS:
                     return p->currentPage() == 4;
             return false;
         }());
+        // Its lists show names and keep what each one stands for.
+        for (QWidget *top : QApplication::topLevelWidgets())
+            for (QComboBox *b : top->findChildren<QComboBox *>())
+                for (int i = 0; i < b->count(); ++i)
+                    QVERIFY2(b->itemText(i) != u"off" && b->itemText(i) != u"sentence", qPrintable(b->itemText(i)));
         for (QWidget *t : QApplication::topLevelWidgets())
             if (qobject_cast<PreferencesDialog *>(t))
                 t->close();

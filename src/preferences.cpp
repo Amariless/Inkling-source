@@ -478,9 +478,9 @@ QWidget *PreferencesDialog::buildEditor()
     b.check(tr("Show line numbers in plain text"), s.lineNumbers);
     b.check(tr("Highlight the current line"), s.highlightLine);
     b.spin(tr("Cursor width"), s.cursorWidth, 1, 4, QStringLiteral(" px"));
-    b.combo(tr("Dim the rest of the text"), {{QStringLiteral("off"), tr("No")},
-                                             {QStringLiteral("sentence"), tr("All but the current sentence")},
-                                             {QStringLiteral("paragraph"), tr("All but the current paragraph")}},
+    b.combo(tr("Dim the rest of the text"), {{tr("No"), QStringLiteral("off")},
+                                             {tr("All but the current sentence"), QStringLiteral("sentence")},
+                                             {tr("All but the current paragraph"), QStringLiteral("paragraph")}},
             s.focusDim);
     b.check(tr("Typewriter scrolling: keep the current line in the middle"), s.typewriter);
 
